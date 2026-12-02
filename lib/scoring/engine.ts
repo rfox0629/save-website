@@ -154,7 +154,10 @@ export async function runScoringEngine(
     supabase
       .from("external_checks")
       .select("source, status")
-      .eq("application_id", application_id),
+      .eq("application_id", application_id)
+      // Newest first: checks accumulate across runs, and the category reads
+      // the first match per source, which must be the current evidence.
+      .order("checked_at", { ascending: false }),
   ]);
 
   if (inquiryError) {

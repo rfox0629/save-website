@@ -6,6 +6,7 @@ import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { getPathForRole } from "@/lib/auth";
+import { safeRedirectPath } from "@/lib/safe-redirect";
 import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/supabase/types";
 
@@ -168,7 +169,7 @@ export async function login(values: {
 
   const userId = data.user?.id;
   const destination =
-    parsed.data.redirectTo ||
+    safeRedirectPath(parsed.data.redirectTo) ??
     (userId ? await getRoleRedirect(userId) : "/portal");
 
   redirect(destination);
@@ -185,7 +186,7 @@ export async function sendMagicLink(values: {
   }
 
   const supabase = createClient();
-  const nextPath = parsed.data.redirectTo || "/auth/confirm";
+  const nextPath = safeRedirectPath(parsed.data.redirectTo, "/auth/confirm");
   const { error } = await supabase.auth.signInWithOtp({
     email: parsed.data.email,
     options: {

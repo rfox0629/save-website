@@ -52,12 +52,70 @@ async function getMinistryContext() {
   return {
     canPreview: viewer.canPreview,
     currentViewMode: viewer.currentViewMode,
+    isPreviewMinistry,
     organizationId: isPreviewMinistry
       ? PREVIEW_ORGANIZATION_ID
       : viewer.organizationId!,
     supabase: isPreviewMinistry ? createAdminClient() : createClient(),
     userId: viewer.userId,
   };
+}
+
+const PREVIEW_READ_ONLY =
+  "Preview mode is read-only. Staff cannot change a ministry's answers.";
+const INQUIRY_LOCKED =
+  "This inquiry has been submitted and can no longer be edited. SAVE will reopen it if more information is needed.";
+
+/**
+ * The server decides whether the inquiry may be written, not the form. The
+ * application must belong to the signed-in ministry, and the inquiry must be
+ * a draft or reopened by a request for more information.
+ */
+async function resolveEditableInquiry(
+  context: Awaited<ReturnType<typeof getMinistryContext>>,
+  applicationId: string | null | undefined,
+): Promise<{ applicationId: string | null; error?: string }> {
+  if (context.isPreviewMinistry) {
+    return { applicationId: null, error: PREVIEW_READ_ONLY };
+  }
+
+  const query = context.supabase
+    .from("applications")
+    .select("id, status")
+    .eq("organization_id", context.organizationId);
+  const { data: application } = applicationId
+    ? await query.eq("id", applicationId).maybeSingle()
+    : await query
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+  const resolved = application as { id: string; status: string } | null;
+
+  if (applicationId && !resolved) {
+    return { applicationId: null, error: "Application not found." };
+  }
+
+  if (!resolved) {
+    return { applicationId: null };
+  }
+
+  const { data: inquiry } = await context.supabase
+    .from("inquiry_responses")
+    .select("submitted_at")
+    .eq("application_id", resolved.id)
+    .maybeSingle();
+
+  if (
+    isReadOnlyStatus(
+      resolved.status,
+      (inquiry as { submitted_at: string | null } | null)?.submitted_at ??
+        null,
+    )
+  ) {
+    return { applicationId: resolved.id, error: INQUIRY_LOCKED };
+  }
+
+  return { applicationId: resolved.id };
 }
 
 function asFormValue<T>(value: T | null | undefined): T | undefined {
@@ -436,11 +494,18 @@ export async function saveInquiryDraft(
   values: InquiryFormValues,
   applicationId?: string | null,
 ): Promise<InquiryDraftResult> {
-  const { organizationId, supabase } = await getMinistryContext();
+  const context = await getMinistryContext();
+  const { organizationId, supabase } = context;
   const db = supabase;
+  const editable = await resolveEditableInquiry(context, applicationId);
+
+  if (editable.error) {
+    return { error: editable.error };
+  }
+
   const payload = mapDraftToPersistence(values);
 
-  let resolvedApplicationId = applicationId ?? null;
+  let resolvedApplicationId = editable.applicationId;
 
   if (!resolvedApplicationId) {
     const { data: application, error: applicationError } = await db
@@ -548,10 +613,19 @@ export async function submitInquiry(
   // submission and resubmission is also recorded as its own event. A ministry
   // answering a request for information never erases the evidence of what it
   // submitted the first time.
-  await db.from("inquiry_events").insert({
-    application_id: draftResult.applicationId,
-    kind: "submitted",
-  });
+  // Ministries have no insert policy on inquiry_events, so this write was
+  // silently refused and no submission was ever recorded. The application was
+  // verified as this ministry's own above; record the event server-side.
+  const { error: eventError } = await createAdminClient()
+    .from("inquiry_events")
+    .insert({
+      application_id: draftResult.applicationId,
+      kind: "submitted",
+    });
+
+  if (eventError) {
+    console.error("Recording the inquiry submission event failed", eventError);
+  }
 
   return { applicationId: draftResult.applicationId };
 }

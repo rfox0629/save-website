@@ -6,6 +6,7 @@ import { checkIRS } from "@/lib/external/irs";
 import { checkReputation } from "@/lib/external/reputationCheck";
 import { checkWebsite } from "@/lib/external/websiteCheck";
 import { scoreApplication } from "@/lib/scoring/persist";
+import { PIPELINE_MOVABLE_STATUSES } from "@/lib/scoring/rerun";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   Applications,
@@ -78,17 +79,18 @@ export async function runFullVetting(applicationId: string) {
     .eq("application_id", applicationId)
     .eq("severity", "hard_stop");
 
-  if ((hardStops?.length ?? 0) > 0 || score.is_hard_stop) {
-    await db
-      .from("applications")
-      .update({ status: "hard_stop" })
-      .eq("id", applicationId);
-  } else {
-    await db
-      .from("applications")
-      .update({ status: "under_review" })
-      .eq("id", applicationId);
-  }
+  // Only an application still in evaluation may be moved by the pipeline. A
+  // re-run after SAVE has decided must never quietly reopen the decision.
+  await db
+    .from("applications")
+    .update({
+      status:
+        (hardStops?.length ?? 0) > 0 || score.is_hard_stop
+          ? "hard_stop"
+          : "under_review",
+    })
+    .eq("id", applicationId)
+    .in("status", [...PIPELINE_MOVABLE_STATUSES]);
 
   return score;
 }

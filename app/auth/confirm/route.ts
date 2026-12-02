@@ -1,13 +1,14 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { getPathForRole } from "@/lib/auth";
+import { safeRedirectPath } from "@/lib/safe-redirect";
 import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/supabase/types";
 
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get("code");
-  let next = requestUrl.searchParams.get("next");
+  let next = safeRedirectPath(requestUrl.searchParams.get("next"));
 
   if (code) {
     const supabase = createClient();

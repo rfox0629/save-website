@@ -3,62 +3,39 @@ import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 
 import { runFullVetting } from "@/lib/external/orchestrator";
-import { createClient } from "@/lib/supabase/server";
+import { isValidVettingRunToken } from "@/lib/internal-token";
+import { requireReviewerMutationAccess } from "@/lib/review";
 
 export const maxDuration = 60;
 
+/**
+ * Starts SAVE's background evaluation (external checks, then scoring).
+ *
+ * Two callers are legitimate:
+ * - SAVE's own server, immediately after a ministry submits its Complete
+ *   Application, presenting a per-application HMAC token; and
+ * - active staff (admin or reviewer) re-running checks from the workspace.
+ *
+ * A ministry session is deliberately not accepted. Re-running costs paid AI
+ * calls, writes new score and check rows, and moves the application's status,
+ * so a ministry could otherwise re-score itself at will.
+ */
 async function verifyAccess(applicationId: string) {
-  const internalToken = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const requestToken = headers().get("x-save-background-token");
 
-  if (internalToken && requestToken === internalToken) {
+  if (isValidVettingRunToken(applicationId, requestToken)) {
     return { status: 200 as const };
   }
 
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return { error: "Authentication required.", status: 401 as const };
-  }
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("organization_id, role")
-    .eq("id", user.id)
-    .maybeSingle();
-  const resolvedProfile = profile as {
-    organization_id: string | null;
-    role: string;
-  } | null;
-
-  if (!resolvedProfile) {
-    return { error: "Profile not found.", status: 403 as const };
-  }
-
-  if (["admin", "reviewer"].includes(resolvedProfile.role)) {
+  try {
+    await requireReviewerMutationAccess();
     return { status: 200 as const };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unauthorized";
+    return message === "Unauthorized"
+      ? { error: "Authentication required.", status: 401 as const }
+      : { error: "Only SAVE staff can run evaluation checks.", status: 403 as const };
   }
-
-  if (resolvedProfile.role !== "ministry" || !resolvedProfile.organization_id) {
-    return { error: "Unauthorized.", status: 403 as const };
-  }
-
-  const { data: application } = await supabase
-    .from("applications")
-    .select("organization_id")
-    .eq("id", applicationId)
-    .maybeSingle();
-  const organizationId = (application as { organization_id: string } | null)
-    ?.organization_id;
-
-  if (!organizationId || organizationId !== resolvedProfile.organization_id) {
-    return { error: "Unauthorized.", status: 403 as const };
-  }
-
-  return { status: 200 as const };
 }
 
 export async function POST(

@@ -1,18 +1,27 @@
 import "server-only";
 
 import { runScoringEngine } from "@/lib/scoring/engine";
+import {
+  newFlagsOnly,
+  PIPELINE_MOVABLE_STATUSES,
+} from "@/lib/scoring/rerun";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function scoreApplication(applicationId: string) {
   const score = await runScoringEngine(applicationId);
   const supabase = createAdminClient();
   const db = supabase;
-  const { data: irsCheck } = await db
+  // Checks are appended on every run, so read the most recent IRS result. A
+  // single-row read failed outright once a second run existed, which silently
+  // dropped the revoked-status hard stop.
+  const { data: irsChecks } = await db
     .from("external_checks")
     .select("status, summary")
     .eq("application_id", applicationId)
     .eq("source", "irs_teos")
-    .maybeSingle();
+    .order("checked_at", { ascending: false })
+    .limit(1);
+  const irsCheck = irsChecks?.[0] ?? null;
 
   if (irsCheck?.status === "fail") {
     score.is_hard_stop = true;
@@ -58,15 +67,26 @@ export async function scoreApplication(applicationId: string) {
   }
 
   if (score.flags.length > 0) {
-    const { error: flagsError } = await db.from("risk_flags").insert(
-      score.flags.map((flag) => ({
-        ...flag,
-        application_id: applicationId,
-      })),
+    const { data: existingFlags } = await db
+      .from("risk_flags")
+      .select("flag_code")
+      .eq("application_id", applicationId);
+    const freshFlags = newFlagsOnly(
+      score.flags,
+      (existingFlags ?? []).map((flag) => flag.flag_code),
     );
 
-    if (flagsError) {
-      throw new Error(flagsError.message);
+    if (freshFlags.length > 0) {
+      const { error: flagsError } = await db.from("risk_flags").insert(
+        freshFlags.map((flag) => ({
+          ...flag,
+          application_id: applicationId,
+        })),
+      );
+
+      if (flagsError) {
+        throw new Error(flagsError.message);
+      }
     }
   }
 
@@ -75,7 +95,8 @@ export async function scoreApplication(applicationId: string) {
     .update({
       status: score.is_hard_stop ? "hard_stop" : "under_review",
     })
-    .eq("id", applicationId);
+    .eq("id", applicationId)
+    .in("status", [...PIPELINE_MOVABLE_STATUSES]);
 
   if (applicationError) {
     throw new Error(applicationError.message);

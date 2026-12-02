@@ -44,14 +44,19 @@ export async function getViewerContext(): Promise<ViewerContext> {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("organization_id, role")
+    .select("organization_id, role, deactivated_at")
     .eq("id", user.id)
     .maybeSingle();
-  const resolvedProfile = profile as Pick<
-    Profile,
-    "organization_id" | "role"
-  > | null;
-  const realRole = resolvedProfile?.role ?? null;
+  const resolvedProfile = profile as
+    | (Pick<Profile, "organization_id" | "role"> & {
+        deactivated_at?: string | null;
+      })
+    | null;
+  // A deactivated profile keeps its identity and loses every capability,
+  // preview mode included (see lib/auth.ts getCurrentUserRole).
+  const realRole = resolvedProfile?.deactivated_at
+    ? null
+    : (resolvedProfile?.role ?? null);
   const canPreview = canUsePreviewMode(realRole);
   const storedMode = normalizeViewMode(cookies().get(VIEW_MODE_COOKIE)?.value);
 

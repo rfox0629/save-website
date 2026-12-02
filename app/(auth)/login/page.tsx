@@ -41,7 +41,9 @@ export default function LoginPage() {
   const [isPasswordPending, startPasswordTransition] = useTransition();
   const [isMagicLinkPending, startMagicLinkTransition] = useTransition();
 
-  const redirectTo = searchParams.get("redirectTo") ?? "/portal";
+  // No default: without an explicit destination the server sends each role
+  // to its own home (staff to /dashboard, ministries to /portal).
+  const redirectTo = searchParams.get("redirectTo") ?? undefined;
   const messageKey = searchParams.get("message");
   const message =
     messageKey === "check-email"
