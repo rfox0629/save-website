@@ -17,6 +17,9 @@ and Supabase project; never change it from here.
   from project names; the organisation holds other, unrelated projects.
   Auth is email and password plus magic links. Documents live in the private
   bucket `ministry-documents`, under `<organization_id>/…`.
+  The "Supabase Preview" check on pull requests comes from a GitHub
+  integration that still names the deleted original project, so it skips.
+  `save-platform` has no branching: merging never applies a migration.
 - **AI:** OpenAI through `lib/ai/openai.ts` (reviewer summary, Voice Alignment
   synthesis, reputation check, document analysis). The client honours
   `OPENAI_BASE_URL`, which the tests use.
@@ -116,6 +119,15 @@ admin or reviewer.
   4. Prepare and test a rollback script.
   5. Deploy any app code the migration depends on first.
   6. Apply, then verify with a script that rolls itself back.
+- Fingerprint every table (row count and an md5 of its rows in a fixed order)
+  before and after each step, and compare: that is the proof that records are
+  unchanged.
+- A local stack's auth and storage services are older than production's. To
+  restore a production dump into one, leave out the columns and tables it
+  lacks, and load `profiles` with its NOT VALID constraint lifted.
+- Through the Supabase MCP `execute_sql`, write a production check as one
+  `do` block that ends by raising its result: the raise rolls back everything
+  the block touched, and the result comes back as the error message.
 - A local stack listens on every network interface with well-known passwords.
   Before loading production data into one, change its login passwords; when
   done, delete it with `supabase stop --no-backup`. Keep backups outside the
