@@ -104,7 +104,8 @@ test.describe.serial("ministry registration and inquiry", () => {
     await page.locator("#ein").fill(ministry.ein);
     await page.getByRole("button", { name: "Create account" }).click();
 
-    await expect(page.getByText(/couldn.t finish creating your account, and nothing was saved/i)).toBeVisible({
+    // Shown inline and as a toast.
+    await expect(page.getByText(/couldn.t finish creating your account, and nothing was saved/i).first()).toBeVisible({
       timeout: 30_000,
     });
     await expect(page.getByText(/duplicate key|constraint|violates/i)).toHaveCount(0);
