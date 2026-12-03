@@ -508,8 +508,9 @@ export async function saveInquiryDraft(
   let resolvedApplicationId = editable.applicationId;
 
   if (!resolvedApplicationId) {
-    // The application is created on the server. The organisation comes from
-    // the signed-in profile, never from the client.
+    // Ministries cannot insert applications themselves (the database refuses
+    // it, so a ministry cannot create one in any status it likes). The
+    // organisation comes from the signed-in profile, never from the client.
     const { data: application, error: applicationError } = await createAdminClient()
       .from("applications")
       .insert({
