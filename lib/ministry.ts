@@ -31,6 +31,11 @@ export type MinistryPortalContext = {
     message: string | null;
     occurredAt: string;
   } | null;
+  /**
+   * The ministry's inquiry, if it has started one: null until the first save,
+   * then `submittedAt` stays null until it is submitted.
+   */
+  inquiry: { submittedAt: string | null } | null;
   documents: Array<
     Document & {
       signedUrl: string | null;
@@ -123,6 +128,7 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
       canPreview: viewer.canPreview,
       currentViewMode: viewer.currentViewMode,
       documents: [],
+      inquiry: null,
       latestInquiryDecline: null,
       latestInquiryRequest: null,
       organization: resolvedOrganization,
@@ -134,25 +140,33 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
 
   // Ministry-facing columns only: `staff_note` is deliberately not selected, so
   // internal reviewer reasoning cannot reach a ministry through this path.
-  const [{ data: inquiryRequest }, { data: inquiryDecline }] =
-    await Promise.all([
-      admin
-        .from("inquiry_events")
-        .select("ministry_message, occurred_at")
-        .eq("application_id", resolvedApplication.id)
-        .eq("kind", "more_info_requested")
-        .order("occurred_at", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      admin
-        .from("inquiry_events")
-        .select("ministry_message, occurred_at")
-        .eq("application_id", resolvedApplication.id)
-        .eq("kind", "rejected")
-        .order("occurred_at", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-    ]);
+  const [
+    { data: inquiryRequest },
+    { data: inquiryDecline },
+    { data: inquiryResponse },
+  ] = await Promise.all([
+    admin
+      .from("inquiry_events")
+      .select("ministry_message, occurred_at")
+      .eq("application_id", resolvedApplication.id)
+      .eq("kind", "more_info_requested")
+      .order("occurred_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    admin
+      .from("inquiry_events")
+      .select("ministry_message, occurred_at")
+      .eq("application_id", resolvedApplication.id)
+      .eq("kind", "rejected")
+      .order("occurred_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    admin
+      .from("inquiry_responses")
+      .select("submitted_at")
+      .eq("application_id", resolvedApplication.id)
+      .maybeSingle(),
+  ]);
 
   type MinistryFacingEvent = {
     ministry_message: string | null;
@@ -187,6 +201,12 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
     canPreview: viewer.canPreview,
     currentViewMode: viewer.currentViewMode,
     documents: signedDocuments,
+    inquiry: inquiryResponse
+      ? {
+          submittedAt: (inquiryResponse as { submitted_at: string | null })
+            .submitted_at,
+        }
+      : null,
     latestInquiryDecline: resolvedInquiryDecline
       ? {
           message: resolvedInquiryDecline.ministry_message,
@@ -204,6 +224,23 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
     realRole: viewer.realRole,
     userId: viewer.userId,
   };
+}
+
+/**
+ * Whether the ministry has yet to submit its inquiry. A new account's
+ * application starts at `inquiry_submitted` before any inquiry exists, so the
+ * status alone cannot say; the inquiry's own submission time does.
+ */
+export function isInquiryUnsubmitted(
+  status: string | null,
+  inquiry: { submittedAt: string | null } | null,
+) {
+  const normalized = status ?? "inquiry_submitted";
+
+  return (
+    (normalized === "draft" || normalized === "inquiry_submitted") &&
+    !inquiry?.submittedAt
+  );
 }
 
 export function getPortalTimelineStatus(status: string | null) {

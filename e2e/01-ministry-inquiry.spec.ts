@@ -36,6 +36,13 @@ test.describe.serial("ministry registration and inquiry", () => {
 
     await page.waitForURL(/\/portal/, { timeout: 45_000 });
 
+    // Nothing is under review yet: the portal sends the new ministry to its inquiry.
+    await expect(page.getByRole("link", { name: "Start your inquiry" })).toHaveAttribute(
+      "href",
+      "/portal/inquiry",
+    );
+    await expect(page.getByText("Inquiry under review")).toHaveCount(0);
+
     const admin = adminClient();
     const { data: org } = await admin
       .from("organizations")
@@ -78,6 +85,38 @@ test.describe.serial("ministry registration and inquiry", () => {
       .from("organizations")
       .select("id", { count: "exact", head: true })
       .eq("legal_name", "Duplicate Org");
+    expect(count ?? 0).toBe(0);
+  });
+
+  test("a registration that cannot be completed leaves nothing behind", async ({ page }) => {
+    // A new email with an EIN that is already registered: the account Supabase
+    // creates first must be removed again, and the page must not show the
+    // database's error.
+    const { ministry, runId } = loadRunState();
+    const email = `e2e-unfinished-${runId}@example.test`;
+    const organizationName = `E2E Unfinished Registration ${runId}`;
+    await signOut(page);
+    await page.goto("/register");
+    await page.locator("#email").fill(email);
+    await page.locator("#password").fill(ministry.password);
+    await page.locator("#confirmPassword").fill(ministry.password);
+    await page.locator("#organizationLegalName").fill(organizationName);
+    await page.locator("#ein").fill(ministry.ein);
+    await page.getByRole("button", { name: "Create account" }).click();
+
+    await expect(page.getByText(/couldn.t finish creating your account, and nothing was saved/i)).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(page.getByText(/duplicate key|constraint|violates/i)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/register/);
+
+    const admin = adminClient();
+    const { data: users } = await admin.auth.admin.listUsers({ perPage: 1000 });
+    expect(users.users.filter((user) => user.email === email)).toHaveLength(0);
+    const { count } = await admin
+      .from("organizations")
+      .select("id", { count: "exact", head: true })
+      .eq("legal_name", organizationName);
     expect(count ?? 0).toBe(0);
   });
 
@@ -202,5 +241,9 @@ test.describe.serial("ministry registration and inquiry", () => {
     await page.goto("/portal/inquiry");
     await expect(page.getByText(/read-only/i).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Submit Inquiry" })).toHaveCount(0);
+
+    await page.goto("/portal");
+    await expect(page.getByText("Inquiry under review")).toBeVisible();
+    await expect(page.getByRole("link", { name: /your inquiry/i })).toHaveCount(0);
   });
 });

@@ -4,6 +4,7 @@ import { MinistryNav } from "@/components/portal/ministry-nav";
 import { Button } from "@/components/ui/button";
 import {
   getPortalTimelineStatus,
+  isInquiryUnsubmitted,
   requireMinistryContext,
 } from "@/lib/ministry";
 
@@ -73,6 +74,7 @@ export default async function PortalPage({ searchParams }: PortalPageProps) {
     canPreview,
     currentViewMode,
     documents,
+    inquiry,
     latestInquiryDecline,
     latestInquiryRequest,
     organization,
@@ -82,7 +84,31 @@ export default async function PortalPage({ searchParams }: PortalPageProps) {
   const status = application?.status ?? "inquiry_submitted";
   const showWelcome = searchParams?.welcome === "1";
 
+  const inquiryUnsubmitted = isInquiryUnsubmitted(
+    application?.status ?? null,
+    inquiry,
+  );
+
   const statusContent = (() => {
+    // A new account starts here: nothing is under review until the inquiry
+    // has been submitted.
+    if (inquiryUnsubmitted) {
+      const label = inquiry ? "Continue your inquiry" : "Start your inquiry";
+
+      return {
+        action: (
+          <Button
+            asChild
+            className="bg-[#1A4480] text-white hover:bg-[#2A5FA0]"
+          >
+            <Link href="/portal/inquiry">{label}</Link>
+          </Button>
+        ),
+        body: "Your first step is a short inquiry about your ministry. Once you submit it, SAVE reviews it and replies within 5 business days.",
+        title: inquiry ? "Finish your inquiry" : "Start your inquiry",
+      };
+    }
+
     if (status === "inquiry_submitted") {
       return {
         action: null,
@@ -209,8 +235,8 @@ export default async function PortalPage({ searchParams }: PortalPageProps) {
               Welcome
             </p>
             <p className="mt-2 text-base leading-7">
-              Your ministry account is ready. You can now complete your SAVE
-              application from this portal.
+              Your ministry account is ready. Start with the inquiry below: SAVE
+              reviews it before the Complete Application opens.
             </p>
           </section>
         ) : null}
