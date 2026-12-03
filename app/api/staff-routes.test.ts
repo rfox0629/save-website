@@ -33,7 +33,7 @@ const mocks = vi.hoisted(() => {
 
   // A stand-in for a library function: checks access first, like the real one.
   const staffAction = (result: unknown = undefined) =>
-    vi.fn(async (..._args: unknown[]) => {
+    vi.fn(async () => {
       await requireReviewerMutationAccess();
       return result;
     });
