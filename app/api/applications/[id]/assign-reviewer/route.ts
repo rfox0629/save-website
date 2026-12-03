@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import { accessErrorStatus } from "@/lib/access-error";
+
 import { assignReviewer } from "@/lib/review";
 
 export async function POST(
@@ -21,7 +23,7 @@ export async function POST(
         error:
           error instanceof Error ? error.message : "Unable to assign reviewer.",
       },
-      { status: 400 },
+      { status: accessErrorStatus(error) ?? 400 },
     );
   }
 }
