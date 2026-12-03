@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
 
 import { updateDiligenceEngagement } from "@/lib/diligence";
+import { runStaffRoute } from "@/lib/staff-route";
 
 export async function POST(
   request: Request,
   { params }: { params: { engagementId: string; id: string } },
 ) {
-  const body = await request.json().catch(() => null);
+  return runStaffRoute("Unable to update the engagement.", async () => {
+    const body = await request.json().catch(() => null);
 
-  try {
     await updateDiligenceEngagement(
       params.id,
       params.engagementId,
@@ -16,15 +17,5 @@ export async function POST(
     );
 
     return NextResponse.json({ ok: true });
-  } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unable to update the engagement.",
-      },
-      { status: 400 },
-    );
-  }
+  });
 }

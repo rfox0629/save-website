@@ -1,29 +1,24 @@
 import { NextResponse } from "next/server";
 
 import { overrideCategoryScore } from "@/lib/review";
+import { runStaffRoute } from "@/lib/staff-route";
 
 export async function POST(
   request: Request,
   { params }: { params: { id: string } },
 ) {
-  const body = await request.json().catch(() => null);
+  return runStaffRoute("Unable to override score.", async () => {
+    const body = await request.json().catch(() => null);
 
-  try {
+    // The score is passed through as sent: `overrideCategoryScore` decides
+    // whether it is a whole number within the category's range.
     await overrideCategoryScore({
       applicationId: params.id,
       category: body?.category,
       note: body?.note,
-      score: Number(body?.score),
+      score: body?.score,
     });
 
     return NextResponse.json({ ok: true });
-  } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Unable to override score.",
-      },
-      { status: 400 },
-    );
-  }
+  });
 }

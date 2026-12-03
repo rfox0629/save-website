@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
 
 import { saveExternalCheck } from "@/lib/review";
+import { runStaffRoute } from "@/lib/staff-route";
 
 export async function POST(
   request: Request,
   { params }: { params: { id: string } },
 ) {
-  const body = await request.json().catch(() => null);
+  return runStaffRoute("Unable to save external check.", async () => {
+    const body = await request.json().catch(() => null);
 
-  try {
     await saveExternalCheck({
       applicationId: params.id,
       checkId: typeof body?.check_id === "string" ? body.check_id : undefined,
@@ -23,15 +24,5 @@ export async function POST(
     });
 
     return NextResponse.json({ ok: true });
-  } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unable to save external check.",
-      },
-      { status: 400 },
-    );
-  }
+  });
 }

@@ -262,4 +262,31 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     expect(endpoints).toContain("responses.document");
     expect(endpoints).toContain("responses.search");
   });
+
+  test("a score override outside the category's range is refused", async ({ page }) => {
+    const state = loadRunState();
+    const admin = adminClient();
+    const readScore = async () =>
+      (
+        await admin
+          .from("scores")
+          .select("governance_score, total_score, override_by, override_notes")
+          .eq("application_id", state.applicationId!)
+          .single()
+      ).data;
+    const before = await readScore();
+
+    await signIn(page, state.author, `/applications/${state.applicationId}`);
+
+    for (const score of [16, 999, -1, 2.5, "ten"]) {
+      const response = await page.request.post(
+        `/api/applications/${state.applicationId}/scores/override`,
+        { data: { category: "governance", note: "E2E fixture: out-of-range override", score } },
+      );
+      expect(response.status(), String(score)).toBe(400);
+      expect((await response.json()).error).toMatch(/whole number from 0 to 15/);
+    }
+
+    expect(await readScore()).toEqual(before);
+  });
 });

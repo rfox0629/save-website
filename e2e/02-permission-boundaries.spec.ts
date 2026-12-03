@@ -324,6 +324,24 @@ test.describe("permission boundaries", () => {
       expect(response.status(), removed).toBe(404);
     }
 
+    // Staff routes refuse before they read the request: 401 without a
+    // session, 403 for a session that is not staff, never a 400.
+    const staffRoutes = [
+      `/api/applications/${state.applicationId}/notes`,
+      `/api/applications/${state.applicationId}/inquiry-decision`,
+      `/api/applications/${state.applicationId}/status`,
+      `/api/applications/${state.applicationId}/scores/override`,
+      `/api/applications/${state.applicationId}/voice-alignment/requests`,
+      `/api/organizations/${state.organizationId}/library-visibility`,
+      "/api/profile/display-name",
+    ];
+
+    for (const path of staffRoutes) {
+      const response = await request.post(path, { data: {} });
+      expect(response.status(), path).toBe(401);
+      expect(await response.json(), path).toEqual({ error: "Unauthorized" });
+    }
+
     // A ministry session is a real session, but not a staff one.
     await signIn(page, state.ministry, "/portal");
     const ministryRun = await page.request.post(
@@ -335,6 +353,27 @@ test.describe("permission boundaries", () => {
       data: { application_id: state.applicationId, approve: true },
     });
     expect(ministryApprove.status()).toBe(403);
+
+    for (const path of staffRoutes) {
+      const response = await page.request.post(path, {
+        data: { action: "approve", note: "set by the ministry", visible: true },
+      });
+      expect(response.status(), path).toBe(403);
+    }
+
+    // Nothing the ministry sent was acted on.
+    const admin = adminClient();
+    const { data: application } = await admin
+      .from("applications")
+      .select("status")
+      .eq("id", state.applicationId!)
+      .single();
+    expect(application?.status).toBe("inquiry_submitted");
+    const { count: notes } = await admin
+      .from("reviewer_notes")
+      .select("id", { count: "exact", head: true })
+      .eq("application_id", state.applicationId!);
+    expect(notes ?? 0).toBe(0);
   });
 
   test("sign-in never redirects off the site", async ({ page }) => {

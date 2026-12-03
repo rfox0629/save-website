@@ -2,25 +2,15 @@ import { NextResponse } from "next/server";
 
 import { generateReviewerSummary } from "@/lib/ai/reviewerSummary";
 import { revokeBriefApprovalForMaterialChange } from "@/lib/brief-approval";
-import { requireReviewerMutationAccess } from "@/lib/review";
+import { runStaffRoute } from "@/lib/staff-route";
 
 export async function POST(
   _request: Request,
   { params }: { params: { id: string } },
 ) {
-  try {
-    // Staff only: the synthesis is built from internal notes and diligence,
-    // costs a paid AI call, and regenerating it revokes brief approval.
-    await requireReviewerMutationAccess();
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Unauthorized";
-    return NextResponse.json(
-      { error: message === "Unauthorized" ? "Authentication required." : "Forbidden." },
-      { status: message === "Unauthorized" ? 401 : 403 },
-    );
-  }
-
-  try {
+  // Staff only: the synthesis is built from internal notes and diligence,
+  // costs a paid AI call, and regenerating it revokes brief approval.
+  return runStaffRoute("Unable to generate AI summary.", async () => {
     const summary = await generateReviewerSummary(params.id);
 
     // The reviewer summary feeds the donor-facing tier (its risks, strengths
@@ -36,15 +26,5 @@ export async function POST(
       revoked: revocation.revoked,
       summary,
     });
-  } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unable to generate AI summary.",
-      },
-      { status: 400 },
-    );
-  }
+  });
 }

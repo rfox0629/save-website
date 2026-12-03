@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { isInquiryAction } from "@/lib/inquiry-workflow";
 import { recordInquiryDecision } from "@/lib/review";
+import { runStaffRoute } from "@/lib/staff-route";
 
 /**
  * The inquiry stage's three staff actions: approve, request more information,
@@ -15,20 +16,20 @@ export async function POST(
   request: Request,
   { params }: { params: { id: string } },
 ) {
-  const body = (await request.json().catch(() => null)) as {
-    action?: unknown;
-    ministryMessage?: unknown;
-    staffNote?: unknown;
-  } | null;
+  return runStaffRoute("Unable to record this inquiry decision.", async () => {
+    const body = (await request.json().catch(() => null)) as {
+      action?: unknown;
+      ministryMessage?: unknown;
+      staffNote?: unknown;
+    } | null;
 
-  if (!isInquiryAction(body?.action)) {
-    return NextResponse.json(
-      { error: "Choose approve, request more information, or decline." },
-      { status: 400 },
-    );
-  }
+    if (!isInquiryAction(body?.action)) {
+      return NextResponse.json(
+        { error: "Choose approve, request more information, or decline." },
+        { status: 400 },
+      );
+    }
 
-  try {
     await recordInquiryDecision({
       action: body.action,
       applicationId: params.id,
@@ -38,15 +39,5 @@ export async function POST(
     });
 
     return NextResponse.json({ ok: true });
-  } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unable to record this inquiry decision.",
-      },
-      { status: 400 },
-    );
-  }
+  });
 }

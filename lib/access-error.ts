@@ -5,6 +5,10 @@
  * those with 401 and 403, not a generic 400.
  */
 export function accessErrorStatus(error: unknown): 401 | 403 | null {
+  if (error instanceof ForbiddenError) {
+    return 403;
+  }
+
   if (!(error instanceof Error)) {
     return null;
   }
@@ -18,4 +22,16 @@ export function accessErrorStatus(error: unknown): 401 | 403 | null {
   }
 
   return null;
+}
+
+/**
+ * A refusal that carries a message worth showing, such as an action only an
+ * administrator may take. Answered with 403, and its message reaches the
+ * caller unchanged.
+ */
+export class ForbiddenError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ForbiddenError";
+  }
 }

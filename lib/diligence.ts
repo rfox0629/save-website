@@ -3,6 +3,7 @@ import "server-only";
 
 import { revalidatePath } from "next/cache";
 
+import { ForbiddenError } from "@/lib/access-error";
 import { revokeBriefApprovalForMaterialChange } from "@/lib/brief-approval";
 import { requireReviewerMutationAccess } from "@/lib/review";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -194,7 +195,7 @@ export async function setRelationalDiligenceException(
   const { profile } = await requireReviewerMutationAccess();
 
   if (profile?.role !== "admin") {
-    throw new Error(
+    throw new ForbiddenError(
       "Only a SAVE administrator can record an exception to in-person diligence.",
     );
   }

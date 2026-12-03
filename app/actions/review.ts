@@ -49,11 +49,9 @@ export async function assignReviewerAction(formData: FormData) {
 export async function overrideCategoryScoreAction(formData: FormData) {
   await overrideCategoryScore({
     applicationId: getString(formData, "application_id"),
-    category: getString(formData, "category") as Parameters<
-      typeof overrideCategoryScore
-    >[0]["category"],
+    category: getString(formData, "category"),
     note: getString(formData, "note"),
-    score: Number(getString(formData, "score")),
+    score: getString(formData, "score"),
   });
 }
 
