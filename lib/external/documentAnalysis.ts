@@ -1,6 +1,11 @@
 import "server-only";
 
-import { analyzePdf, extractJsonObject, OPENAI_MODEL } from "@/lib/ai/openai";
+import {
+  type AiCallOptions,
+  analyzePdf,
+  extractJsonObject,
+  OPENAI_MODEL,
+} from "@/lib/ai/openai";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Database, Document } from "@/lib/supabase/types";
 
@@ -79,6 +84,7 @@ function getStatusFromAnalysis(result: unknown) {
 async function analyzeSingleDocument(
   document: Document,
   applicationId: string,
+  options: AiCallOptions,
 ) {
   const config = getDocumentConfig(document.document_type);
 
@@ -105,6 +111,7 @@ async function analyzeSingleDocument(
     base64data,
     document.file_name,
     1500,
+    options,
   );
 
   const parsed = JSON.parse(extractJsonObject(responseText)) as Record<
@@ -143,7 +150,19 @@ async function analyzeSingleDocument(
   };
 }
 
-export async function analyzeDocuments(applicationId: string) {
+/**
+ * Analyses each 990, bylaws and doctrinal statement on file.
+ *
+ * The documents are analysed at the same time, so that several of them still
+ * fit inside the evaluation run's time limit, and one that fails does not stop
+ * the others. A document's earlier analysis is replaced only when its new one
+ * has arrived. If any document could not be analysed, this rejects after the
+ * others have been recorded, so the run reports it.
+ */
+export async function analyzeDocuments(
+  applicationId: string,
+  options: AiCallOptions = {},
+) {
   const admin = createAdminClient();
   const { data: documents, error } = await admin
     .from("documents")
@@ -159,15 +178,31 @@ export async function analyzeDocuments(applicationId: string) {
     (document) => Boolean(getDocumentConfig(document.document_type)),
   );
 
-  const results = [];
+  const settled = await Promise.allSettled(
+    relevantDocuments.map((document) =>
+      analyzeSingleDocument(document, applicationId, options),
+    ),
+  );
 
-  for (const document of relevantDocuments) {
-    const result = await analyzeSingleDocument(document, applicationId);
+  const failures = settled.flatMap((result, index) =>
+    result.status === "rejected"
+      ? [
+          `${relevantDocuments[index]?.file_name ?? "a document"}: ${
+            result.reason instanceof Error
+              ? result.reason.message
+              : String(result.reason)
+          }`,
+        ]
+      : [],
+  );
 
-    if (result) {
-      results.push(result);
-    }
+  if (failures.length > 0) {
+    throw new Error(
+      `Document analysis failed for ${failures.length} of ${relevantDocuments.length} documents. ${failures.join("; ")}`,
+    );
   }
 
-  return results;
+  return settled.flatMap((result) =>
+    result.status === "fulfilled" && result.value ? [result.value] : [],
+  );
 }

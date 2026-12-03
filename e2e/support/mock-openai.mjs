@@ -9,6 +9,13 @@
 // It answers the two endpoints the app uses:
 //   POST /v1/chat/completions  reviewer summary, Voice Alignment synthesis
 //   POST /v1/responses         reputation web search, PDF document analysis
+//
+// A test can also make one kind of request go unanswered, to show that the app
+// gives up on it in time:
+//   POST /control/stall  {"endpoint": "responses.search"}  stop answering it
+//   POST /control/reset                                     answer everything
+// A stalled call is recorded with `stalled: true`, and `abandoned: true` once
+// the app closes the connection.
 
 import { createServer } from "node:http";
 
@@ -71,6 +78,7 @@ const documentAnalysis = {
 };
 
 const calls = [];
+const stalled = new Set();
 
 function chatCompletion(body) {
   const prompt = JSON.stringify(body.messages ?? "");
@@ -142,16 +150,40 @@ const server = createServer((request, reply) => {
       return send(400, { error: { message: "Invalid JSON." } });
     }
 
+    if (request.method === "POST" && request.url === "/control/stall") {
+      stalled.add(body.endpoint);
+      return send(200, { stalled: [...stalled] });
+    }
+
+    if (request.method === "POST" && request.url === "/control/reset") {
+      stalled.clear();
+      return send(200, { stalled: [] });
+    }
+
+    // Holds the request open without answering until the app gives up on it.
+    const stall = (endpoint) => {
+      if (!stalled.has(endpoint)) {
+        return false;
+      }
+
+      const call = { endpoint, at: new Date().toISOString(), stalled: true };
+      calls.push(call);
+      reply.on("close", () => {
+        call.abandoned = true;
+      });
+      return true;
+    };
+
     if (request.method === "POST" && request.url === "/v1/chat/completions") {
+      if (stall("chat.completions")) return;
       calls.push({ endpoint: "chat.completions", at: new Date().toISOString() });
       return send(200, chatCompletion(body));
     }
 
     if (request.method === "POST" && request.url === "/v1/responses") {
-      calls.push({
-        endpoint: Array.isArray(body.input) ? "responses.document" : "responses.search",
-        at: new Date().toISOString(),
-      });
+      const endpoint = Array.isArray(body.input) ? "responses.document" : "responses.search";
+      if (stall(endpoint)) return;
+      calls.push({ endpoint, at: new Date().toISOString() });
       return send(200, response(body));
     }
 

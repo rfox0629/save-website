@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { RUN_START_ATTEMPTS, startEvaluationRun } from "@/lib/evaluation-run";
 import {
   PREVIEW_APPLICATION_ID,
   PREVIEW_ORGANIZATION_ID,
@@ -40,6 +41,11 @@ type VettingLoadResult = {
 type VettingDraftResult = {
   applicationId?: string;
   error?: string;
+  /**
+   * On a submission: whether the evaluation run was started. False means the
+   * submission is recorded but its evaluation waits for SAVE staff.
+   */
+  evaluationStarted?: boolean;
 };
 
 /**
@@ -628,26 +634,23 @@ export async function submitVetting(
     return { error: error.message };
   }
 
-  const response = await fetch(
-    `${getSelfBaseUrl()}/api/vetting/${resolvedApplicationId}/run`,
-    {
-      headers: {
-        "Content-Type": "application/json",
-        "x-save-background-token":
-          vettingRunToken(resolvedApplicationId) ?? "",
-      },
-      method: "POST",
-    },
-  );
+  // The submission is recorded and locked from here on, so a run that cannot
+  // be started is SAVE's to fix, not the ministry's: telling the ministry its
+  // submission failed would be untrue. Staff see the application waiting for
+  // its evaluation and can start it from the workspace.
+  const start = await startEvaluationRun({
+    token: vettingRunToken(resolvedApplicationId) ?? "",
+    url: `${getSelfBaseUrl()}/api/vetting/${resolvedApplicationId}/run`,
+  });
 
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as {
-      error?: string;
-    } | null;
-    return {
-      error: body?.error ?? "Unable to start background evaluation checks.",
-    };
+  if (!start.started) {
+    console.error(
+      `The evaluation run for application ${resolvedApplicationId} could not be started after ${RUN_START_ATTEMPTS} attempts: ${start.reason}. The submission is recorded; staff can run the pipeline from the workspace.`,
+    );
   }
 
-  return { applicationId: resolvedApplicationId };
+  return {
+    applicationId: resolvedApplicationId,
+    evaluationStarted: start.started,
+  };
 }

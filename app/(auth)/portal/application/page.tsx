@@ -6,6 +6,10 @@ import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 
+// Submitting the Complete Application starts the evaluation run, retrying for
+// up to about half a minute if it cannot be reached (lib/evaluation-run.ts).
+export const maxDuration = 60;
+
 export default async function ApplicationPage() {
   const draft = await loadVettingDraft();
 

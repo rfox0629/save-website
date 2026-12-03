@@ -17,6 +17,36 @@ const DEFAULT_OPENAI_MODEL = "gpt-4o";
 export const OPENAI_MODEL =
   process.env.OPENAI_MODEL?.trim() || DEFAULT_OPENAI_MODEL;
 
+/**
+ * The longest one AI request may take, retries included.
+ *
+ * The SDK's own default is ten minutes per attempt, with two retries. Every
+ * route that makes an AI call stops after 60 seconds, so a slow answer used to
+ * outlive the route: the platform ended the request with nothing recorded and
+ * no error anyone could see. This deadline is shorter than those routes, so a
+ * request that runs out of time fails with an `AiTimeoutError` the caller can
+ * report.
+ */
+export const AI_CALL_DEADLINE_MS = 50_000;
+
+/** Retries are only worth making while the deadline above still has room. */
+const AI_MAX_RETRIES = 1;
+
+export class AiTimeoutError extends Error {
+  constructor() {
+    super("The AI service did not answer in time. Try again in a few minutes.");
+    this.name = "AiTimeoutError";
+  }
+}
+
+export type AiCallOptions = {
+  /**
+   * Ends the call before its own deadline: for example when the evaluation
+   * run's time for AI checks is used up.
+   */
+  signal?: AbortSignal;
+};
+
 let cachedClient: OpenAI | null = null;
 
 export function getOpenAIClient(): OpenAI {
@@ -29,10 +59,58 @@ export function getOpenAIClient(): OpenAI {
   }
 
   if (!cachedClient) {
-    cachedClient = new OpenAI({ apiKey });
+    cachedClient = new OpenAI({
+      apiKey,
+      maxRetries: AI_MAX_RETRIES,
+      timeout: AI_CALL_DEADLINE_MS,
+    });
   }
 
   return cachedClient;
+}
+
+/**
+ * Runs one AI request under `AI_CALL_DEADLINE_MS`, or sooner if the caller's
+ * signal ends first. The request itself is cancelled, and the caller gets an
+ * `AiTimeoutError` even if the SDK is between retries or still reading a
+ * response body when time runs out.
+ */
+async function withDeadline<T>(
+  call: (signal: AbortSignal) => Promise<T>,
+  outer?: AbortSignal,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AI_CALL_DEADLINE_MS);
+  const abortWithOuter = () => controller.abort();
+
+  if (outer?.aborted) {
+    controller.abort();
+  } else {
+    outer?.addEventListener("abort", abortWithOuter, { once: true });
+  }
+
+  const expired = new Promise<never>((_, reject) => {
+    const fail = () => reject(new AiTimeoutError());
+
+    if (controller.signal.aborted) {
+      fail();
+    } else {
+      controller.signal.addEventListener("abort", fail, { once: true });
+    }
+  });
+
+  try {
+    return await Promise.race([call(controller.signal), expired]);
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new AiTimeoutError();
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    outer?.removeEventListener("abort", abortWithOuter);
+  }
 }
 
 /**
@@ -60,15 +138,23 @@ export function extractJsonObject(text: string) {
 export async function completeJson(
   prompt: string,
   maxTokens: number,
+  options: AiCallOptions = {},
 ): Promise<string> {
   const client = getOpenAIClient();
 
-  const completion = await client.chat.completions.create({
-    model: OPENAI_MODEL,
-    max_tokens: maxTokens,
-    response_format: { type: "json_object" },
-    messages: [{ role: "user", content: prompt }],
-  });
+  const completion = await withDeadline(
+    (signal) =>
+      client.chat.completions.create(
+        {
+          model: OPENAI_MODEL,
+          max_tokens: maxTokens,
+          response_format: { type: "json_object" },
+          messages: [{ role: "user", content: prompt }],
+        },
+        { signal },
+      ),
+    options.signal,
+  );
 
   return completion.choices[0]?.message?.content?.trim() ?? "";
 }
@@ -79,15 +165,23 @@ export async function completeJson(
 export async function completeWithWebSearch(
   prompt: string,
   maxOutputTokens: number,
+  options: AiCallOptions = {},
 ): Promise<string> {
   const client = getOpenAIClient();
 
-  const response = await client.responses.create({
-    model: OPENAI_MODEL,
-    max_output_tokens: maxOutputTokens,
-    tools: [{ type: "web_search_preview" }],
-    input: prompt,
-  });
+  const response = await withDeadline(
+    (signal) =>
+      client.responses.create(
+        {
+          model: OPENAI_MODEL,
+          max_output_tokens: maxOutputTokens,
+          tools: [{ type: "web_search_preview" }],
+          input: prompt,
+        },
+        { signal },
+      ),
+    options.signal,
+  );
 
   return (response.output_text ?? "").trim();
 }
@@ -101,26 +195,34 @@ export async function analyzePdf(
   base64Pdf: string,
   filename: string,
   maxOutputTokens: number,
+  options: AiCallOptions = {},
 ): Promise<string> {
   const client = getOpenAIClient();
 
-  const response = await client.responses.create({
-    model: OPENAI_MODEL,
-    max_output_tokens: maxOutputTokens,
-    input: [
-      {
-        role: "user",
-        content: [
-          {
-            type: "input_file",
-            filename,
-            file_data: `data:application/pdf;base64,${base64Pdf}`,
-          },
-          { type: "input_text", text: prompt },
-        ],
-      },
-    ],
-  });
+  const response = await withDeadline(
+    (signal) =>
+      client.responses.create(
+        {
+          model: OPENAI_MODEL,
+          max_output_tokens: maxOutputTokens,
+          input: [
+            {
+              role: "user",
+              content: [
+                {
+                  type: "input_file",
+                  filename,
+                  file_data: `data:application/pdf;base64,${base64Pdf}`,
+                },
+                { type: "input_text", text: prompt },
+              ],
+            },
+          ],
+        },
+        { signal },
+      ),
+    options.signal,
+  );
 
   return (response.output_text ?? "").trim();
 }

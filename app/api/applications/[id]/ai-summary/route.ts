@@ -4,6 +4,10 @@ import { generateReviewerSummary } from "@/lib/ai/reviewerSummary";
 import { revokeBriefApprovalForMaterialChange } from "@/lib/brief-approval";
 import { runStaffRoute } from "@/lib/staff-route";
 
+// The AI call inside gives up after AI_CALL_DEADLINE_MS (50 seconds), so staff
+// see why it failed rather than the platform ending the request first.
+export const maxDuration = 60;
+
 export async function POST(
   _request: Request,
   { params }: { params: { id: string } },

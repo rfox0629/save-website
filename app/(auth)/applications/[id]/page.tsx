@@ -54,6 +54,7 @@ import {
 import { TopBar } from "@/components/save/shell";
 import { InquiryDecisionActions } from "@/components/dashboard/inquiry-actions";
 import { parseReviewerSummary } from "@/lib/ai/reviewerSummary";
+import { isEvaluationStalled } from "@/lib/evaluation-run";
 import { isInquiryStageStatus } from "@/lib/inquiry-workflow";
 import {
   buildInquirySections,
@@ -205,6 +206,16 @@ export default async function ApplicationWorkspacePage({
     data.application.ai_summary_generated_at,
     data.application.updated_at,
   );
+
+  const vettingSubmittedAt = getVettingSubmittedAt(data.vetting);
+  // A submission whose automatic evaluation failed to start, even after the
+  // submission's retries, or stopped before scoring. Nothing restarts it on its
+  // own, so staff must see it here.
+  const evaluationStalled = isEvaluationStalled({
+    latestScoreCalculatedAt: data.latestScore?.calculated_at,
+    status: data.application.status,
+    vettingSubmittedAt,
+  });
 
   const openFlags = data.flags.filter((flag) => !flag.resolved);
   const recordedChecks = data.externalChecks.filter((check) => check.id);
@@ -510,6 +521,18 @@ export default async function ApplicationWorkspacePage({
               title="Scoring"
             />
             <CardBody>
+              {evaluationStalled ? (
+                <Callout
+                  className="mb-5"
+                  title="Evaluation did not finish"
+                  tone="clay"
+                >
+                  The Complete Application was submitted on{" "}
+                  {formatDate(vettingSubmittedAt)}, and no score has been
+                  calculated since: the automatic run failed to start or stopped
+                  before scoring. Run the assessment pipeline to evaluate it.
+                </Callout>
+              ) : null}
               {data.latestScore ? (
                 <>
                   <div className="flex flex-wrap items-center gap-7">
