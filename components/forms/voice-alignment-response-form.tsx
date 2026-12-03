@@ -43,43 +43,53 @@ function SectionHeading({
   );
 }
 
-function ChoiceGroup({
+/**
+ * A question answered by choosing one option. The question is the group's
+ * legend and each option is labelled by its own text. (The options used to
+ * sit inside the question's <label>, which gave them no name of their own.)
+ */
+function ChoiceField({
+  label,
   name,
   onChange,
   options,
   value,
 }: {
+  label: string;
   name: string;
   onChange: (value: RecommendationOption) => void;
   options: RecommendationOption[];
   value: string;
 }) {
   return (
-    <div className="grid gap-3">
-      {options.map((option) => {
-        const checked = value === option;
+    <fieldset className="space-y-2 text-sm font-medium text-[#1A4480]">
+      <legend className="mb-2">{label}</legend>
+      <div className="grid gap-3">
+        {options.map((option) => {
+          const checked = value === option;
 
-        return (
-          <label
-            className={`flex cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 text-sm transition ${
-              checked
-                ? "border-[#B8D2EE] bg-[#F0F5FB] text-[#1A4480]"
-                : "border-[#D8D1C3] bg-[#FFFDF8] text-[#4F6357]"
-            }`}
-            key={option}
-          >
-            <input
-              checked={checked}
-              className="h-4 w-4 border-[#CBBFA9] text-[#1A4480]"
-              name={name}
-              onChange={() => onChange(option)}
-              type="radio"
-            />
-            <span>{option}</span>
-          </label>
-        );
-      })}
-    </div>
+          return (
+            <label
+              className={`flex cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 text-sm transition ${
+                checked
+                  ? "border-[#B8D2EE] bg-[#F0F5FB] text-[#1A4480]"
+                  : "border-[#D8D1C3] bg-[#FFFDF8] text-[#4F6357]"
+              }`}
+              key={option}
+            >
+              <input
+                checked={checked}
+                className="h-4 w-4 border-[#CBBFA9] text-[#1A4480]"
+                name={name}
+                onChange={() => onChange(option)}
+                type="radio"
+              />
+              <span>{option}</span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }
 
@@ -279,14 +289,13 @@ export function VoiceAlignmentResponseForm({
                   value={form.internalCulture}
                 />
               </Field>
-              <Field label="Would you trust this leader with greater responsibility?">
-                <ChoiceGroup
-                  name="trustRecommendation"
-                  onChange={(value) => update("trustRecommendation", value)}
-                  options={["Yes", "With some caution", "No"]}
-                  value={form.trustRecommendation}
-                />
-              </Field>
+              <ChoiceField
+                label="Would you trust this leader with greater responsibility?"
+                name="trustRecommendation"
+                onChange={(value) => update("trustRecommendation", value)}
+                options={["Yes", "With some caution", "No"]}
+                value={form.trustRecommendation}
+              />
               <Field label="Is there anything else you believe should be considered?">
                 <textarea
                   className="min-h-[120px] w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480]"
@@ -324,14 +333,13 @@ export function VoiceAlignmentResponseForm({
                   value={form.concernsInconsistencies}
                 />
               </Field>
-              <Field label="Would you recommend this organization for support?">
-                <ChoiceGroup
-                  name="supportRecommendation"
-                  onChange={(value) => update("supportRecommendation", value)}
-                  options={["Yes", "With some caution", "No"]}
-                  value={form.supportRecommendation}
-                />
-              </Field>
+              <ChoiceField
+                label="Would you recommend this organization for support?"
+                name="supportRecommendation"
+                onChange={(value) => update("supportRecommendation", value)}
+                options={["Yes", "With some caution", "No"]}
+                value={form.supportRecommendation}
+              />
               <Field label="Anything else you’d like to share?">
                 <textarea
                   className="min-h-[120px] w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480]"

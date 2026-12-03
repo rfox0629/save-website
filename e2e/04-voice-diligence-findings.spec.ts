@@ -50,9 +50,10 @@ async function respond(page: Page, token: string, kind: Kind) {
     await page.getByLabel(/do especially well/).fill("E2E fixture: patient one-to-one discipleship.");
     await page.getByLabel(/opportunities for growth/).fill("E2E fixture: written policies for volunteers.");
     await page.getByLabel(/internal culture/).fill("E2E fixture: prayerful and open to correction.");
-    // The options sit inside the question's own <label> (nested labels), so they
-    // have no accessible name of their own; "Yes" is the first option.
-    await page.locator('input[type="radio"]').first().check();
+    await page
+      .getByRole("group", { name: /trust this leader with greater responsibility/ })
+      .getByRole("radio", { name: "Yes" })
+      .check();
   } else {
     await page
       .getByLabel(/describe this organization or its leadership/)
@@ -61,9 +62,10 @@ async function respond(page: Page, token: string, kind: Kind) {
     await page
       .getByLabel(/concerns or inconsistencies/)
       .fill("E2E fixture: none observed in four years.");
-    // The options sit inside the question's own <label> (nested labels), so they
-    // have no accessible name of their own; "Yes" is the first option.
-    await page.locator('input[type="radio"]').first().check();
+    await page
+      .getByRole("group", { name: /recommend this organization for support/ })
+      .getByRole("radio", { name: "Yes" })
+      .check();
   }
 
   await page.getByRole("button", { name: "Share Your Perspective" }).click();
