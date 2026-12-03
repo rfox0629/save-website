@@ -64,9 +64,7 @@ export async function recordSaveDecision(params: {
   );
 
   if (!gate.allowed) {
-    throw new Error(
-      gate.reason ?? "This application is not ready for a decision.",
-    );
+    throw new Error(gate.reason ?? "This application is not ready for a decision.");
   }
 
   const { error } = await db
