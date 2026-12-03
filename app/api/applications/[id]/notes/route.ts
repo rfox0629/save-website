@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import { accessErrorStatus } from "@/lib/access-error";
+
 import { createReviewerNote } from "@/lib/review";
 
 export async function POST(
@@ -22,7 +24,7 @@ export async function POST(
       {
         error: error instanceof Error ? error.message : "Unable to save note.",
       },
-      { status: 400 },
+      { status: accessErrorStatus(error) ?? 400 },
     );
   }
 }
