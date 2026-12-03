@@ -7,6 +7,7 @@ import {
   PREVIEW_APPLICATION_ID,
   PREVIEW_ORGANIZATION_ID,
 } from "@/lib/ministry";
+import { vettingRunToken } from "@/lib/internal-token";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -41,16 +42,19 @@ type VettingDraftResult = {
   error?: string;
 };
 
-function getBaseUrl() {
+/**
+ * This deployment's own origin, for the server-to-server call that starts
+ * background vetting. Built from the host the platform routed the request to,
+ * never from the client-supplied Origin header.
+ */
+function getSelfBaseUrl() {
   const headerList = headers();
-  const origin = headerList.get("origin");
-
-  if (origin) {
-    return origin;
-  }
-
-  const protocol = headerList.get("x-forwarded-proto") ?? "http";
   const host = headerList.get("x-forwarded-host") ?? headerList.get("host");
+  const protocol =
+    headerList.get("x-forwarded-proto") ??
+    (host?.startsWith("localhost") || host?.startsWith("127.0.0.1")
+      ? "http"
+      : "https");
 
   return host ? `${protocol}://${host}` : "http://localhost:3000";
 }
@@ -96,6 +100,7 @@ async function getMinistryApplicationContext() {
     applicationStatus: resolvedApplication?.status ?? null,
     canPreview: viewer.canPreview,
     currentViewMode: viewer.currentViewMode,
+    isPreviewMinistry,
     organizationId: isPreviewMinistry
       ? PREVIEW_ORGANIZATION_ID
       : viewer.organizationId!,
@@ -505,22 +510,52 @@ export async function saveVettingDraft(
 ): Promise<VettingDraftResult> {
   const context = await getMinistryApplicationContext();
 
-  if (
-    context.applicationStatus !== "inquiry_approved" &&
-    context.applicationStatus !== "vetting_submitted" &&
-    context.applicationStatus !== "under_review" &&
-    context.applicationStatus !== "approved" &&
-    context.applicationStatus !== "declined"
-  ) {
+  if (context.isPreviewMinistry) {
     return {
-      error: "This form will be unlocked once your inquiry has been approved.",
+      error:
+        "Preview mode is read-only. Staff cannot change a ministry's answers.",
     };
   }
 
-  const resolvedApplicationId = applicationId ?? context.applicationId;
+  // Only the ministry's own current application, and only while the Complete
+  // Application is open: after the inquiry is approved and before it is
+  // submitted. Saving used to be allowed after submission and even after a
+  // decision, and each save cleared submitted_at — silently un-submitting
+  // answers SAVE had already scored.
+  const resolvedApplicationId = context.applicationId;
 
   if (!resolvedApplicationId) {
     return { error: "No application is available for the SAVE Standard." };
+  }
+
+  if (applicationId && applicationId !== resolvedApplicationId) {
+    return { error: "Application not found." };
+  }
+
+  if (context.applicationStatus !== "inquiry_approved") {
+    return {
+      error:
+        context.applicationStatus === "vetting_submitted" ||
+        context.applicationStatus === "under_review" ||
+        context.applicationStatus === "approved" ||
+        context.applicationStatus === "declined" ||
+        context.applicationStatus === "hard_stop"
+          ? "Your Complete Application has been submitted and can no longer be edited."
+          : "This form will be unlocked once your inquiry has been approved.",
+    };
+  }
+
+  const { data: existing } = await context.supabase
+    .from("vetting_responses")
+    .select("submitted_at")
+    .eq("application_id", resolvedApplicationId)
+    .maybeSingle();
+
+  if ((existing as { submitted_at: string | null } | null)?.submitted_at) {
+    return {
+      error:
+        "Your Complete Application has been submitted and can no longer be edited.",
+    };
   }
 
   const db = context.supabase;
@@ -594,11 +629,12 @@ export async function submitVetting(
   }
 
   const response = await fetch(
-    `${getBaseUrl()}/api/vetting/${resolvedApplicationId}/run`,
+    `${getSelfBaseUrl()}/api/vetting/${resolvedApplicationId}/run`,
     {
       headers: {
         "Content-Type": "application/json",
-        "x-save-background-token": process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
+        "x-save-background-token":
+          vettingRunToken(resolvedApplicationId) ?? "",
       },
       method: "POST",
     },

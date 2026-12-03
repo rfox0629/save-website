@@ -95,6 +95,20 @@ export async function POST(request: Request) {
       .maybeSingle();
     const resolvedExistingBrief = existingBrief as DonorBrief | null;
 
+    // What would this save change in donor-facing content? Worked out before
+    // any gate, because publishing is not an exemption: content that changed
+    // after approval was not approved.
+    const materialChanges = resolvedExistingBrief
+      ? getMaterialBriefChanges(resolvedExistingBrief, {
+          cautions: filteredCautions,
+          commendations: filteredCommendations,
+          headline: body.headline ?? null,
+          include_voice_alignment: Boolean(body.include_voice_alignment),
+          ministry_description: body.ministry_description ?? null,
+          recommendation_level: body.recommendation_level ?? null,
+        })
+      : [];
+
     // Founder decision B3: nothing becomes donor-visible on one reviewer's say-so.
     // Publication needs both gates — an independently approved brief and a
     // recorded SAVE decision. Neither implies the other, and neither publishes
@@ -122,6 +136,15 @@ export async function POST(request: Request) {
         );
       }
 
+      if (materialChanges.length > 0) {
+        return NextResponse.json(
+          {
+            error: `This brief has changed since it was approved (${materialChanges.join(", ")}). Save it as a draft and have a second reviewer approve the new version before publishing.`,
+          },
+          { status: 400 },
+        );
+      }
+
       if (approvedBy === user.id) {
         return NextResponse.json(
           {
@@ -137,9 +160,17 @@ export async function POST(request: Request) {
       application_id: body.application_id,
       cautions: filteredCautions,
       commendations: filteredCommendations,
-      generated_at: now,
-      generated_by: user.id,
-      ...buildActorSnapshot("generated", toActorIdentity(user, profile)),
+      // Authorship follows the content. A save that changes nothing donors
+      // read (or only publishes) keeps the existing author, so a colleague's
+      // no-op save cannot make the real author eligible to approve their own
+      // words.
+      ...(resolvedExistingBrief && materialChanges.length === 0
+        ? {}
+        : {
+            generated_at: now,
+            generated_by: user.id,
+            ...buildActorSnapshot("generated", toActorIdentity(user, profile)),
+          }),
       headline: body.headline ?? null,
       include_voice_alignment: Boolean(body.include_voice_alignment),
       ministry_description: body.ministry_description ?? null,
@@ -151,20 +182,8 @@ export async function POST(request: Request) {
     };
 
     // Founder decision: a material donor-facing edit after second-reviewer
-    // approval revokes that approval. Work out what actually changed BEFORE
-    // writing, and never treat the publish action itself as a material edit.
-    const materialChanges =
-      resolvedExistingBrief && !body.published
-        ? getMaterialBriefChanges(resolvedExistingBrief, {
-            cautions: filteredCautions,
-            commendations: filteredCommendations,
-            headline: payload.headline,
-            include_voice_alignment: payload.include_voice_alignment,
-            ministry_description: payload.ministry_description,
-            recommendation_level: payload.recommendation_level,
-          })
-        : [];
-
+    // approval revokes that approval (materialChanges, computed above). The
+    // publish action itself is never a material edit.
     const query = resolvedExistingBrief?.id
       ? db
           .from("donor_briefs")
