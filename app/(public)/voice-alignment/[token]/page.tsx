@@ -2,6 +2,10 @@ import { notFound } from "next/navigation";
 
 import { VoiceAlignmentResponseForm } from "@/components/forms/voice-alignment-response-form";
 import { getVoiceAlignmentInviteByToken } from "@/lib/voice-alignment";
+import {
+  getInviteState,
+  INVITE_EXPIRED_MESSAGE,
+} from "@/lib/voice-alignment-invite";
 
 type VoiceAlignmentPublicPageProps = {
   params: {
@@ -18,7 +22,9 @@ export default async function VoiceAlignmentPublicPage({
     notFound();
   }
 
-  if (invite.response || invite.request.status === "responded") {
+  const state = getInviteState(invite.request, Boolean(invite.response));
+
+  if (state === "responded") {
     return (
       <main className="min-h-screen bg-[#F9F6F0] px-6 py-10">
         <div className="mx-auto max-w-3xl space-y-8">
@@ -35,6 +41,30 @@ export default async function VoiceAlignmentPublicPage({
             <p className="mt-4 text-base leading-8 text-[#3D5576]">
               This invite link has already been completed. Thank you for taking
               the time to share your perspective.
+            </p>
+          </section>
+        </div>
+      </main>
+    );
+  }
+
+  // An expired link shows neither the form nor whom it was about.
+  if (state === "expired") {
+    return (
+      <main className="min-h-screen bg-[#F9F6F0] px-6 py-10">
+        <div className="mx-auto max-w-3xl space-y-8">
+          <section className="rounded-[32px] border border-[#E6D4A7] bg-[#FFF8E8] px-8 py-10">
+            <p className="text-sm font-semibold uppercase tracking-[0.35em] text-[#7088A5]">
+              Voice Alignment
+            </p>
+            <h1
+              className="mt-4 text-4xl leading-tight text-[#1A4480]"
+              style={{ fontFamily: "var(--font-public-serif)" }}
+            >
+              This invitation has expired
+            </h1>
+            <p className="mt-4 text-base leading-8 text-[#3D5576]">
+              {INVITE_EXPIRED_MESSAGE}
             </p>
           </section>
         </div>

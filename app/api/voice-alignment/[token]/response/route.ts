@@ -1,7 +1,16 @@
 import { NextResponse } from "next/server";
 
 import { submitVoiceAlignmentResponse } from "@/lib/voice-alignment";
+import {
+  responseErrorStatus,
+  VoiceAlignmentResponseError,
+} from "@/lib/voice-alignment-invite";
 
+/**
+ * A respondent answers a Voice Alignment invitation. There is no session:
+ * the token in the link is the respondent's only credential, so an unknown
+ * link is 404, an expired one 410 and an answered one 409.
+ */
 export async function POST(
   request: Request,
   { params }: { params: { token: string } },
@@ -13,14 +22,20 @@ export async function POST(
 
     return NextResponse.json({ ok: true });
   } catch (error) {
+    if (error instanceof VoiceAlignmentResponseError) {
+      return NextResponse.json(
+        { error: error.message },
+        { status: responseErrorStatus(error.reason) },
+      );
+    }
+
+    // Anything else is ours, not the respondent's: keep the detail in the
+    // server log rather than showing a database message to the public.
+    console.error("Voice Alignment response could not be saved", error);
+
     return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unable to submit feedback response.",
-      },
-      { status: 400 },
+      { error: "Unable to submit feedback response. Please try again." },
+      { status: 500 },
     );
   }
 }

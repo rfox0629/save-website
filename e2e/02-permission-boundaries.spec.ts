@@ -206,6 +206,95 @@ test.describe("permission boundaries", () => {
     expect(count ?? 0).toBe(0);
   });
 
+  test("a Voice Alignment link stops working when it expires", async ({
+    page,
+    request,
+  }) => {
+    // Kept on the second fixture ministry, so the journey's own invitations
+    // (counted in stage 4) are untouched.
+    const state = loadRunState();
+    const admin = adminClient();
+    const invite = async (expiresAt?: string) => {
+      const { data, error } = await admin
+        .from("voice_alignment_requests")
+        .insert({
+          application_id: state.otherMinistry.applicationId!,
+          organization_id: state.otherMinistry.organizationId!,
+          request_type: "external",
+          respondent_email: `e2e-expiry-${state.runId}@example.test`,
+          respondent_name: "E2E Expiry Respondent",
+          ...(expiresAt ? { expires_at: expiresAt } : {}),
+        })
+        .select("id, invite_token, created_at, expires_at")
+        .single();
+      expect(error).toBeNull();
+      return data!;
+    };
+
+    // A new invitation is valid for 30 days.
+    const fresh = await invite();
+    const lifetimeDays =
+      (Date.parse(fresh.expires_at) - Date.parse(fresh.created_at)) /
+      86_400_000;
+    expect(lifetimeDays).toBeCloseTo(30, 1);
+
+    const expired = await invite(new Date(Date.now() - 60_000).toISOString());
+
+    // The page says so, and shows neither the form nor whom it was about.
+    await page.goto(`/voice-alignment/${expired.invite_token}`);
+    await expect(
+      page.getByRole("heading", { name: "This invitation has expired" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Share Your Perspective" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByText(`E2E Other Ministry ${state.runId}`),
+    ).toHaveCount(0);
+
+    // The API refuses it.
+    const response = await request.post(
+      `/api/voice-alignment/${expired.invite_token}/response`,
+      {
+        data: {
+          concernsInconsistencies: "E2E fixture: none observed.",
+          orgLeaderDescription: "E2E fixture: a steady presence.",
+          positiveObservations: "E2E fixture: follow-through on commitments.",
+          relationship: "Local pastor",
+          respondentEmail: `e2e-expiry-${state.runId}@example.test`,
+          respondentName: "E2E Expiry Respondent",
+          supportRecommendation: "Yes",
+          yearsContextKnown: "Four years",
+        },
+      },
+    );
+    expect(response.status()).toBe(410);
+
+    // So does the database, whichever path a response takes.
+    const direct = await admin.from("voice_alignment_responses").insert({
+      application_id: state.otherMinistry.applicationId!,
+      organization_id: state.otherMinistry.organizationId!,
+      request_id: expired.id,
+      request_type: "external",
+      respondent_email: `e2e-expiry-${state.runId}@example.test`,
+      respondent_name: "E2E Expiry Respondent",
+    });
+    expect(direct.error?.message).toMatch(/has expired/);
+
+    const { count } = await admin
+      .from("voice_alignment_responses")
+      .select("id", { count: "exact", head: true })
+      .eq("request_id", expired.id);
+    expect(count ?? 0).toBe(0);
+
+    const { data: stored } = await admin
+      .from("voice_alignment_requests")
+      .select("status")
+      .eq("id", expired.id)
+      .single();
+    expect(stored?.status).toBe("pending");
+  });
+
   test("server endpoints refuse anonymous callers and ministries", async ({
     page,
     request,
