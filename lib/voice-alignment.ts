@@ -7,6 +7,12 @@ import { z } from "zod";
 import { completeJson, extractJsonObject } from "@/lib/ai/openai";
 import { requireReviewerMutationAccess } from "@/lib/review";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  getInviteState,
+  INVITE_EXPIRED_MESSAGE,
+  isInviteExpired,
+  VoiceAlignmentResponseError,
+} from "@/lib/voice-alignment-invite";
 import type {
   Applications,
   Database,
@@ -111,6 +117,8 @@ export type VoiceAlignmentCollectionStatus =
   | "Ready for Summary";
 
 export type VoiceAlignmentInvite = VoiceAlignmentRequest & {
+  /** The link can no longer be answered (and was not). */
+  expired: boolean;
   response: VoiceAlignmentResponse | null;
 };
 
@@ -407,10 +415,15 @@ export async function getVoiceAlignmentSummary(
     ),
     externalCount,
     internalCount,
-    invites: requestRows.map((request) => ({
-      ...request,
-      response: responseMap.get(request.id) ?? null,
-    })),
+    invites: requestRows.map((request) => {
+      const response = responseMap.get(request.id) ?? null;
+
+      return {
+        ...request,
+        expired: !response && isInviteExpired(request.expires_at),
+        response,
+      };
+    }),
     status: getVoiceAlignmentStatus(
       internalCount,
       externalCount,
@@ -519,18 +532,39 @@ export async function submitVoiceAlignmentResponse(
   const invite = await getVoiceAlignmentInviteByToken(token);
 
   if (!invite?.request || !invite.organization || !invite.application) {
-    throw new Error("Invite not found.");
+    throw new VoiceAlignmentResponseError(
+      "not_found",
+      "This invitation link is not valid.",
+    );
   }
 
-  if (invite.response || invite.request.status === "responded") {
-    throw new Error("This feedback request has already been completed.");
+  const state = getInviteState(invite.request, Boolean(invite.response));
+
+  if (state === "responded") {
+    throw new VoiceAlignmentResponseError(
+      "responded",
+      "This feedback request has already been completed.",
+    );
+  }
+
+  if (state === "expired") {
+    throw new VoiceAlignmentResponseError("expired", INVITE_EXPIRED_MESSAGE);
   }
 
   const admin = createAdminClient();
   const isInternal = invite.request.request_type === "internal";
-  const parsed = isInternal
-    ? internalResponseSchema.parse(input)
-    : externalResponseSchema.parse(input);
+  const result = isInternal
+    ? internalResponseSchema.safeParse(input)
+    : externalResponseSchema.safeParse(input);
+
+  if (!result.success) {
+    throw new VoiceAlignmentResponseError(
+      "invalid",
+      result.error.issues[0]?.message ?? "Check your answers and try again.",
+    );
+  }
+
+  const parsed = result.data;
 
   const payload = {
     additional_comments:
@@ -570,6 +604,12 @@ export async function submitVoiceAlignmentResponse(
   const { error } = await responseQuery.insert(payload);
 
   if (error) {
+    // The database refuses an expired invitation too, in case it expired
+    // between the check above and this insert.
+    if (error.message.includes("has expired")) {
+      throw new VoiceAlignmentResponseError("expired", INVITE_EXPIRED_MESSAGE);
+    }
+
     throw new Error(error.message);
   }
 

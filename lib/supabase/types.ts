@@ -1176,6 +1176,7 @@ export type Database = {
         Row: {
           application_id: string;
           created_at: string;
+          expires_at: string;
           id: string;
           invite_token: string;
           invited_actor_email: string | null;
@@ -1193,6 +1194,7 @@ export type Database = {
         Insert: {
           application_id: string;
           created_at?: string;
+          expires_at?: string;
           id?: string;
           invite_token?: string;
           invited_actor_email?: string | null;
@@ -1210,6 +1212,7 @@ export type Database = {
         Update: {
           application_id?: string;
           created_at?: string;
+          expires_at?: string;
           id?: string;
           invite_token?: string;
           invited_actor_email?: string | null;

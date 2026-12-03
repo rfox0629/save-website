@@ -303,6 +303,7 @@ function RequestForm({
 function InviteRow({
   baseUrl,
   createdAt,
+  expiresAt,
   inviteToken,
   organizationName,
   relationship,
@@ -314,6 +315,7 @@ function InviteRow({
 }: {
   baseUrl: string;
   createdAt: string;
+  expiresAt: string | null;
   inviteToken: string;
   organizationName: string;
   relationship: string | null;
@@ -357,7 +359,16 @@ function InviteRow({
           <p className="save-numeric mt-1 text-micro text-ink-400">
             Requested {formatDate(createdAt)}
             {respondedAt ? ` · Completed ${formatDate(respondedAt)}` : ""}
+            {!respondedAt && expiresAt
+              ? ` · ${status === "expired" ? "Link expired" : "Link expires"} ${formatDate(expiresAt)}`
+              : ""}
           </p>
+          {status === "expired" ? (
+            <p className="mt-1 text-caption text-ink-500">
+              This link no longer accepts a response. Create a new invite to ask
+              again.
+            </p>
+          ) : null}
         </div>
         <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
       </div>
@@ -438,6 +449,7 @@ function InviteGroup({
             <InviteRow
               baseUrl={baseUrl}
               createdAt={invite.created_at}
+              expiresAt={invite.expires_at ?? null}
               inviteToken={invite.invite_token}
               key={invite.id}
               organizationName={organizationName}
@@ -446,7 +458,7 @@ function InviteGroup({
               respondedAt={invite.responded_at}
               respondentEmail={invite.respondent_email}
               respondentName={invite.respondent_name}
-              status={invite.status}
+              status={invite.expired ? "expired" : invite.status}
             />
           ))}
         </div>
