@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
 
 import { markDocumentReviewed } from "@/lib/review";
+import { runStaffRoute } from "@/lib/staff-route";
 
 export async function POST(
   request: Request,
   { params }: { params: { documentId: string; id: string } },
 ) {
-  const body = await request.json().catch(() => null);
+  return runStaffRoute("Unable to update document.", async () => {
+    const body = await request.json().catch(() => null);
 
-  try {
     await markDocumentReviewed({
       applicationId: params.id,
       documentId: params.documentId,
@@ -16,13 +17,5 @@ export async function POST(
     });
 
     return NextResponse.json({ ok: true });
-  } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Unable to update document.",
-      },
-      { status: 400 },
-    );
-  }
+  });
 }

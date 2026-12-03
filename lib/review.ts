@@ -8,6 +8,7 @@ import {
   type VoiceAlignmentSummary,
 } from "@/lib/voice-alignment";
 import { buildStatusUpdate } from "@/lib/cycle-year";
+import { CATEGORY_MAX_POINTS, parseScoreOverride } from "@/lib/score-override";
 import {
   isBlockedInquiryTransition,
   planInquiryAction,
@@ -803,22 +804,34 @@ export async function getApplicationDetail(
     scoreSegments: [
       {
         color: SCORE_SEGMENT_COLORS[0],
-        max: 20,
+        max: CATEGORY_MAX_POINTS.leadership,
         score: scoreSummary.leadership,
       },
-      { color: SCORE_SEGMENT_COLORS[1], max: 15, score: scoreSummary.doctrine },
+      {
+        color: SCORE_SEGMENT_COLORS[1],
+        max: CATEGORY_MAX_POINTS.doctrine,
+        score: scoreSummary.doctrine,
+      },
       {
         color: SCORE_SEGMENT_COLORS[2],
-        max: 15,
+        max: CATEGORY_MAX_POINTS.governance,
         score: scoreSummary.governance,
       },
       {
         color: SCORE_SEGMENT_COLORS[3],
-        max: 20,
+        max: CATEGORY_MAX_POINTS.financial,
         score: scoreSummary.financial,
       },
-      { color: SCORE_SEGMENT_COLORS[4], max: 20, score: scoreSummary.fruit },
-      { color: SCORE_SEGMENT_COLORS[5], max: 10, score: scoreSummary.external },
+      {
+        color: SCORE_SEGMENT_COLORS[4],
+        max: CATEGORY_MAX_POINTS.fruit,
+        score: scoreSummary.fruit,
+      },
+      {
+        color: SCORE_SEGMENT_COLORS[5],
+        max: CATEGORY_MAX_POINTS.external,
+        score: scoreSummary.external,
+      },
     ],
     scoreSummary,
     vetting: (vettingResponse as ApplicationDetailData["vetting"]) ?? null,
@@ -1007,17 +1020,14 @@ export async function assignReviewer(params: {
 
 export async function overrideCategoryScore(params: {
   applicationId: string;
-  category:
-    | "leadership"
-    | "doctrine"
-    | "governance"
-    | "financial"
-    | "fruit"
-    | "external";
+  category: unknown;
   note: string;
-  score: number;
+  score: unknown;
 }) {
   const { profile, user } = await requireReviewerMutationAccess();
+  // Checked here, on the server, rather than trusted from the form: every
+  // caller (route, server action) reaches the database through this function.
+  const { category, score } = parseScoreOverride(params);
   const admin = createAdminClient();
   const db = admin;
   const latestScore = await getLatestScoreOrThrow(params.applicationId);
@@ -1030,7 +1040,7 @@ export async function overrideCategoryScore(params: {
     governance: "governance_score",
     leadership: "leadership_score",
   } as const;
-  const scoreField = fieldMap[params.category];
+  const scoreField = fieldMap[category];
   const currentTotals = {
     doctrine: latestScore.doctrine_score ?? 0,
     external: latestScore.external_trust_score ?? 0,
@@ -1039,15 +1049,15 @@ export async function overrideCategoryScore(params: {
     governance: latestScore.governance_score ?? 0,
     leadership: latestScore.leadership_score ?? 0,
   };
-  currentTotals[params.category] = params.score;
+  currentTotals[category] = score;
 
   const { error } = await db
     .from("scores")
     .update({
-      [scoreField]: params.score,
+      [scoreField]: score,
       override_by: user.id,
       ...buildActorSnapshot("override", toActorIdentity(user, profile)),
-      override_notes: `[${params.category}] ${params.note}`,
+      override_notes: `[${category}] ${params.note}`,
       total_score:
         currentTotals.leadership +
         currentTotals.doctrine +
@@ -1067,7 +1077,7 @@ export async function overrideCategoryScore(params: {
   // approval is revoked and must be sought again.
   await revokeBriefApprovalForMaterialChange(
     params.applicationId,
-    `the ${params.category} score was overridden`,
+    `the ${category} score was overridden`,
   );
 
   revalidateReviewPaths(params.applicationId);

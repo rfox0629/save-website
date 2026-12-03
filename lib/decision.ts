@@ -2,6 +2,7 @@ import "server-only";
 
 import { revalidatePath } from "next/cache";
 
+import { ForbiddenError } from "@/lib/access-error";
 import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
 import { canRecordDecision } from "@/lib/brief-review";
 import { assertSaveDecision } from "@/lib/decision-shared";
@@ -33,7 +34,7 @@ export async function recordSaveDecision(params: {
 
   // A decision is SAVE's own judgement, so only an administrator records it.
   if (profile?.role !== "admin") {
-    throw new Error(
+    throw new ForbiddenError(
       "Only a SAVE administrator can record a formal assessment decision.",
     );
   }
@@ -63,7 +64,9 @@ export async function recordSaveDecision(params: {
   );
 
   if (!gate.allowed) {
-    throw new Error(gate.reason ?? "This application is not ready for a decision.");
+    throw new Error(
+      gate.reason ?? "This application is not ready for a decision.",
+    );
   }
 
   const { error } = await db

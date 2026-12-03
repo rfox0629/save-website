@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
 
 import { resolveRiskFlag } from "@/lib/review";
+import { runStaffRoute } from "@/lib/staff-route";
 
 export async function POST(
   request: Request,
   { params }: { params: { flagId: string; id: string } },
 ) {
-  const body = await request.json().catch(() => null);
+  return runStaffRoute("Unable to resolve flag.", async () => {
+    const body = await request.json().catch(() => null);
 
-  try {
     await resolveRiskFlag({
       applicationId: params.id,
       flagId: params.flagId,
@@ -16,13 +17,5 @@ export async function POST(
     });
 
     return NextResponse.json({ ok: true });
-  } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error ? error.message : "Unable to resolve flag.",
-      },
-      { status: 400 },
-    );
-  }
+  });
 }

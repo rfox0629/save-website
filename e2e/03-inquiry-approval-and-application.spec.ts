@@ -10,7 +10,9 @@ import { signIn, tickOption } from "./support/ui";
  * Application with a document, and the assessment pipeline scores it.
  */
 test.describe.serial("inquiry approval and Complete Application", () => {
-  test("staff find the inquiry in the queue and approve it", async ({ page }) => {
+  test("staff find the inquiry in the queue and approve it", async ({
+    page,
+  }) => {
     const state = loadRunState();
     await signIn(page, state.author, "/dashboard");
     await expect(page).toHaveURL(/\/dashboard/);
@@ -19,7 +21,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       .locator("tr", { hasText: state.ministry.organizationName })
       .getByRole("link", { name: "Open" })
       .click();
-    await expect(page).toHaveURL(new RegExp(`/applications/${state.applicationId}`));
+    await expect(page).toHaveURL(
+      new RegExp(`/applications/${state.applicationId}`),
+    );
 
     const decision = page.locator("#decision");
     await decision.getByRole("button", { name: "Approve inquiry" }).click();
@@ -62,7 +66,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
 
     const next = async (step: number) => {
       await page.getByRole("button", { name: "Next", exact: true }).click();
-      await expect(page.getByText(new RegExp(`Step ${step} of 8`, "i"))).toBeVisible({
+      await expect(
+        page.getByText(new RegExp(`Step ${step} of 8`, "i")),
+      ).toBeVisible({
         timeout: 20_000,
       });
     };
@@ -81,7 +87,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
 
     // 3 Governance
     await page.locator('[name="independent_board_count"]').fill("3");
-    await page.locator('[name="board_meeting_frequency"]').selectOption("Quarterly");
+    await page
+      .locator('[name="board_meeting_frequency"]')
+      .selectOption("Quarterly");
     await next(4);
 
     // 4 Financial Stewardship
@@ -90,7 +98,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     await next(5);
 
     // 5 Fruit & Effectiveness
-    await page.locator('[name="primary_output_unit"]').fill("Disciples trained");
+    await page
+      .locator('[name="primary_output_unit"]')
+      .fill("Disciples trained");
     await page.locator('[name="primary_output_count"]').fill("40");
     await page
       .locator('[name="theory_of_change"]')
@@ -110,7 +120,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       await page
         .locator(`[name="ref_${n}_email"]`)
         .fill(`e2e-ref-${n}-${state.runId}@example.test`);
-      await page.locator(`[name="ref_${n}_relationship"]`).fill("Local partner");
+      await page
+        .locator(`[name="ref_${n}_relationship"]`)
+        .fill("Local partner");
     }
     await next(7);
 
@@ -164,7 +176,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       .eq("application_id", state.applicationId!);
     expect(documents).toHaveLength(1);
     expect(documents?.[0]?.reviewed).toBe(false);
-    expect(documents?.[0]?.storage_path.startsWith(`${state.organizationId}/`)).toBe(true);
+    expect(
+      documents?.[0]?.storage_path.startsWith(`${state.organizationId}/`),
+    ).toBe(true);
     expect(documents?.[0]?.uploaded_by).toBeTruthy();
   });
 
@@ -212,5 +226,42 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     const endpoints = (await mockOpenAICalls()).map((call) => call.endpoint);
     expect(endpoints).toContain("responses.document");
     expect(endpoints).toContain("responses.search");
+  });
+
+  test("a score override outside the category's range is refused", async ({
+    page,
+  }) => {
+    const state = loadRunState();
+    const admin = adminClient();
+    const readScore = async () =>
+      (
+        await admin
+          .from("scores")
+          .select("governance_score, total_score, override_by, override_notes")
+          .eq("application_id", state.applicationId!)
+          .single()
+      ).data;
+    const before = await readScore();
+
+    await signIn(page, state.author, `/applications/${state.applicationId}`);
+
+    for (const score of [16, 999, -1, 2.5, "ten"]) {
+      const response = await page.request.post(
+        `/api/applications/${state.applicationId}/scores/override`,
+        {
+          data: {
+            category: "governance",
+            note: "E2E fixture: out-of-range override",
+            score,
+          },
+        },
+      );
+      expect(response.status(), String(score)).toBe(400);
+      expect((await response.json()).error).toMatch(
+        /whole number from 0 to 15/,
+      );
+    }
+
+    expect(await readScore()).toEqual(before);
   });
 });

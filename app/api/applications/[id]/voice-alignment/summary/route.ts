@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 
+import { runStaffRoute } from "@/lib/staff-route";
 import { generateVoiceAlignmentSummary } from "@/lib/voice-alignment";
 
 export async function POST(
   _request: Request,
   { params }: { params: { id: string } },
 ) {
-  try {
+  return runStaffRoute("Unable to generate alignment summary.", async () => {
     const result = await generateVoiceAlignmentSummary(params.id);
 
     if (result.state === "insufficient_data") {
@@ -29,15 +30,5 @@ export async function POST(
       state: "generated",
       summary: result.summary,
     });
-  } catch (error) {
-    return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "Unable to generate alignment summary.",
-      },
-      { status: 400 },
-    );
-  }
+  });
 }
