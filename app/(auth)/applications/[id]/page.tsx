@@ -84,6 +84,7 @@ import {
 } from "@/lib/review";
 import type { RiskFlag } from "@/lib/supabase/types";
 import { getViewerContext } from "@/lib/view-mode";
+import { isWebUrl } from "@/lib/web-url";
 
 /**
  * The reviewer workspace — the approved SAVE design over the canonical review
@@ -1304,7 +1305,7 @@ export default async function ApplicationWorkspacePage({
                 <DataRow
                   label="Website"
                   value={
-                    data.organization.website_url ? (
+                    isWebUrl(data.organization.website_url) ? (
                       <Link
                         className="underline decoration-hairline underline-offset-4"
                         href={data.organization.website_url}

@@ -150,6 +150,8 @@ export async function checkCharityNavigator(
           Accept: "application/json",
         },
         cache: "no-store",
+        // Same budget as the IRS lookup: never let one source stall scoring.
+        signal: AbortSignal.timeout(15_000),
       },
     );
 

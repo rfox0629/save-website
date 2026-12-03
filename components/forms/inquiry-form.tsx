@@ -1,6 +1,12 @@
 "use client";
 
-import { forwardRef, useMemo, useState, useTransition } from "react";
+import {
+  forwardRef,
+  useMemo,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
 import { useForm, type FieldPath, type FieldValues } from "react-hook-form";
 import { toast } from "sonner";
 
@@ -339,7 +345,15 @@ export function InquiryForm({
     });
   };
 
-  const handleSubmit = form.handleSubmit((values) => {
+  // Not form.handleSubmit: this form has no resolver and sets its errors by
+  // hand with setError. react-hook-form would treat an error left over from an
+  // earlier attempt as still current and silently never call the submit
+  // callback again, so a ministry that fixed a mistake could not submit until
+  // it reloaded the page. validateStep clears and re-checks the current step.
+  const handleSubmit = (event?: FormEvent<HTMLFormElement>) => {
+    event?.preventDefault();
+    const values = form.getValues();
+
     startTransition(async () => {
       setGlobalError(null);
 
@@ -367,7 +381,7 @@ export function InquiryForm({
       toast.success("Inquiry submitted successfully.");
       setConfirmationVisible(true);
     });
-  });
+  };
 
   const introBody = useMemo(() => {
     if (readOnly) {

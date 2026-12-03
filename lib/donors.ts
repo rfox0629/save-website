@@ -23,16 +23,51 @@ import type {
   VoiceAlignmentSummaryRecord,
 } from "@/lib/supabase/types";
 
-export type PublishedBriefCard = DonorBrief & {
+/**
+ * What a donor's browser receives for one published brief. Only the fields
+ * the donor views render: whole rows would also carry reviewer identities and
+ * emails, review notes, and SAVE's internal organisation notes, all of which
+ * end up in the page payload even when nothing displays them.
+ */
+type DonorBriefFields = Pick<
+  DonorBrief,
+  | "cautions"
+  | "commendations"
+  | "generated_at"
+  | "headline"
+  | "id"
+  | "ministry_description"
+  | "published_at"
+  | "recommendation_level"
+  | "slug"
+>;
+
+type DonorOrganizationFields = Pick<
+  Organizations,
+  "id" | "legal_name" | "primary_focus"
+>;
+
+type DonorScoreFields = Pick<
+  Score,
+  | "doctrine_score"
+  | "external_trust_score"
+  | "financial_score"
+  | "fruit_score"
+  | "governance_score"
+  | "leadership_score"
+  | "total_score"
+>;
+
+export type PublishedBriefCard = DonorBriefFields & {
   aiSummary: ReviewerSummary | null;
   application: Pick<Applications, "id" | "status" | "updated_at">;
   categorySummary: string;
   highestRiskSeverity: RiskFlag["severity"] | null;
-  organization: Organizations;
+  organization: DonorOrganizationFields;
   recommendationLabel: string;
   riskFlagCount: number;
   saveTier: SaveTier;
-  score: Score | null;
+  score: DonorScoreFields | null;
   voiceAlignment: {
     status: VoiceAlignmentInsight["alignment_status"];
     summary: VoiceAlignmentInsight;
@@ -294,8 +329,12 @@ export async function requireDonorBriefs() {
         const score = latestScoreMap.get(application.id) ?? null;
         const flags = flagsByApplication.get(application.id) ?? [];
         const highestRiskSeverity = getHighestSeverity(flags);
-        const voiceAlignmentRecord =
-          voiceAlignmentMap.get(application.id) ?? null;
+        // The brief decides whether Voice Alignment reaches donors, exactly as
+        // the public brief page does, so the library card and the brief show
+        // the same thing and compute the same tier.
+        const voiceAlignmentRecord = brief.include_voice_alignment
+          ? (voiceAlignmentMap.get(application.id) ?? null)
+          : null;
         const voiceAlignmentSummary = parseVoiceAlignmentInsight(
           voiceAlignmentRecord?.summary ?? null,
         );
@@ -335,8 +374,7 @@ export async function requireDonorBriefs() {
           voiceAlignmentStatus: voiceAlignment?.status ?? null,
         });
 
-        return {
-          ...brief,
+        const card: PublishedBriefCard = {
           aiSummary,
           application: {
             id: application.id,
@@ -344,14 +382,39 @@ export async function requireDonorBriefs() {
             updated_at: application.updated_at,
           },
           categorySummary: buildCategorySummary(aiSummary),
+          cautions: brief.cautions,
+          commendations: brief.commendations,
+          generated_at: brief.generated_at,
+          headline: brief.headline,
           highestRiskSeverity,
-          organization,
+          id: brief.id,
+          ministry_description: brief.ministry_description,
+          organization: {
+            id: organization.id,
+            legal_name: organization.legal_name,
+            primary_focus: organization.primary_focus,
+          },
+          published_at: brief.published_at,
+          recommendation_level: brief.recommendation_level,
           recommendationLabel,
           riskFlagCount: flags.length,
           saveTier,
-          score,
+          score: score
+            ? {
+                doctrine_score: score.doctrine_score,
+                external_trust_score: score.external_trust_score,
+                financial_score: score.financial_score,
+                fruit_score: score.fruit_score,
+                governance_score: score.governance_score,
+                leadership_score: score.leadership_score,
+                total_score: score.total_score,
+              }
+            : null,
+          slug: brief.slug,
           voiceAlignment,
         };
+
+        return card;
       })
       .filter((brief): brief is PublishedBriefCard => brief !== null),
   };

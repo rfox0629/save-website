@@ -162,6 +162,10 @@ export async function checkIRS(
         Accept: "application/json",
       },
       cache: "no-store",
+      // Scoring waits for every check, and the run has a 60-second budget.
+      // A lookup that hangs must fail on its own rather than take scoring
+      // down with it.
+      signal: AbortSignal.timeout(15_000),
     },
   );
 

@@ -36,6 +36,7 @@ type SaveResult = {
   published?: boolean;
   public_slug?: string | null;
   public_url?: string | null;
+  revocation?: { message: string } | null;
 };
 
 export function BriefEditor({
@@ -108,17 +109,23 @@ export function BriefEditor({
         throw new Error(result.error ?? "Unable to save brief.");
       }
 
+      // The server decides what is live: an edit to a published brief's
+      // donor-facing content revokes its approval and takes it down.
+      const isLive = result.published ?? published;
+
       setForm((current) => ({
         ...current,
-        published,
+        published: isLive,
       }));
       setPublicUrl(result.public_url ?? null);
       setMessage(
-        published
-          ? "Donor brief published."
-          : publishedOverride === false
-            ? "Donor brief unpublished."
-            : "Draft saved.",
+        result.revocation
+          ? result.revocation.message
+          : publishedOverride === true
+            ? "Donor brief published."
+            : publishedOverride === false
+              ? "Donor brief unpublished."
+              : "Draft saved.",
       );
     } catch (caught) {
       setError(
