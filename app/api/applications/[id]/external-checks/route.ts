@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import { accessErrorStatus } from "@/lib/access-error";
+
 import { saveExternalCheck } from "@/lib/review";
 
 export async function POST(
@@ -31,7 +33,7 @@ export async function POST(
             ? error.message
             : "Unable to save external check.",
       },
-      { status: 400 },
+      { status: accessErrorStatus(error) ?? 400 },
     );
   }
 }
