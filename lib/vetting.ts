@@ -2,8 +2,24 @@ import { z } from "zod";
 
 const yesNoSchema = z.boolean();
 
+/**
+ * A whole number in a range, with one plain message for every way it can be
+ * wrong (empty, not a number, a fraction, out of range), so the form never
+ * shows a ministry Zod's own wording.
+ */
+function wholeNumber(message: string, min: number, max?: number) {
+  const schema = z.coerce
+    .number({ error: message })
+    .int({ error: message })
+    .min(min, { error: message });
+
+  return max === undefined ? schema : schema.max(max, { error: message });
+}
+
+const RATING_MESSAGE = "Choose a rating from 1 to 5.";
+
 export const leadershipCharacterSchema = z.object({
-  board_confrontation_willingness: z.coerce.number().int().min(1).max(5),
+  board_confrontation_willingness: wholeNumber(RATING_MESSAGE, 1, 5),
   compensation_set_by_board: yesNoSchema,
   decision_making_model: z.enum(
     [
@@ -41,7 +57,7 @@ export const leadershipCharacterSchema = z.object({
 
 export const doctrinalDepthSchema = z.object({
   doctrinal_affirmation_required: yesNoSchema,
-  doctrinal_clarity_self_score: z.coerce.number().int().min(1).max(5),
+  doctrinal_clarity_self_score: wholeNumber(RATING_MESSAGE, 1, 5),
   gospel_presentation: z
     .string()
     .min(20, "Describe the gospel presentation.")
@@ -71,7 +87,10 @@ export const governanceSchema = z.object({
   conflict_of_interest_policy: yesNoSchema,
   family_on_board: yesNoSchema,
   family_on_board_relationship: z.string().trim().optional(),
-  independent_board_count: z.coerce.number().int().min(0),
+  independent_board_count: wholeNumber(
+    "Enter the number of independent board members as a whole number, 0 or more.",
+    0,
+  ),
   whistleblower_policy: yesNoSchema,
 });
 
@@ -87,8 +106,16 @@ export const financialStewardshipSchema = z.object({
     ],
     { error: "Select executive salary benchmarking." },
   ),
-  overhead_expense_pct: z.coerce.number().int().min(0).max(100),
-  program_expense_pct: z.coerce.number().int().min(0).max(100),
+  overhead_expense_pct: wholeNumber(
+    "Enter overhead as a whole-number percentage from 0 to 100.",
+    0,
+    100,
+  ),
+  program_expense_pct: wholeNumber(
+    "Enter program expenses as a whole-number percentage from 0 to 100.",
+    0,
+    100,
+  ),
   recent_deficit: yesNoSchema,
   reserve_fund_level: z.enum(
     [
@@ -109,8 +136,11 @@ export const fruitEffectivenessSchema = z.object({
     .string()
     .min(20, "Share one story of changed life or community impact.")
     .max(1000, "Keep this under 1000 characters."),
-  fruit_self_score: z.coerce.number().int().min(1).max(5),
-  primary_output_count: z.coerce.number().int().min(0),
+  fruit_self_score: wholeNumber(RATING_MESSAGE, 1, 5),
+  primary_output_count: wholeNumber(
+    "Enter the primary output count as a whole number, 0 or more.",
+    0,
+  ),
   primary_output_unit: z.string().min(2, "Describe the primary output unit."),
   spiritual_measurement_method: z
     .string()
@@ -164,7 +194,7 @@ export const strategySchema = z.object({
     .string()
     .min(20, "Describe the reduced funding response.")
     .max(500, "Keep this under 500 characters."),
-  strategic_clarity_self_score: z.coerce.number().int().min(1).max(5),
+  strategic_clarity_self_score: wholeNumber(RATING_MESSAGE, 1, 5),
   strategy_description: z
     .string()
     .min(20, "Describe your strategy.")
@@ -188,6 +218,83 @@ export const documentsAttestationSchema = z.object({
   signatory_title: z.string().min(2, "Signatory title is required."),
 });
 
+/** One problem with one Complete Application answer. */
+export type VettingFieldError = {
+  field: keyof VettingFormValues;
+  message: string;
+};
+
+type VettingAnswers = Partial<Record<keyof VettingFormValues, unknown>>;
+
+function isBlank(value: unknown) {
+  return typeof value !== "string" || value.trim() === "";
+}
+
+/**
+ * The rules that join two answers on the same step ("if yes, explain").
+ * They used to live only in the full schema, so a step's Next accepted an
+ * answer that Submit later refused, with one message and no field. Both the
+ * full schema and each step check them here.
+ */
+export function vettingCrossFieldIssues(
+  values: VettingAnswers,
+): VettingFieldError[] {
+  const issues: VettingFieldError[] = [];
+  const program = Number(values.program_expense_pct);
+  const overhead = Number(values.overhead_expense_pct);
+
+  if (program + overhead > 100) {
+    issues.push({
+      field: "overhead_expense_pct",
+      message: "Program and overhead percentages must sum to 100 or less.",
+    });
+  }
+
+  if (
+    values.marriage_sexuality_public === true &&
+    (isBlank(values.marriage_sexuality_url) ||
+      !z.string().url().safeParse(values.marriage_sexuality_url).success)
+  ) {
+    issues.push({
+      field: "marriage_sexuality_url",
+      message: "Enter a valid URL.",
+    });
+  }
+
+  if (
+    values.family_on_board === true &&
+    isBlank(values.family_on_board_relationship)
+  ) {
+    issues.push({
+      field: "family_on_board_relationship",
+      message: "Describe the family relationship on the board.",
+    });
+  }
+
+  if (values.recent_deficit === true && isBlank(values.deficit_explanation)) {
+    issues.push({
+      field: "deficit_explanation",
+      message: "Explain the deficit.",
+    });
+  }
+
+  if (values.negative_press === true && isBlank(values.negative_press_notes)) {
+    issues.push({
+      field: "negative_press_notes",
+      message: "Describe the negative press.",
+    });
+  }
+
+  if (values.ecfa_member === true && isBlank(values.ecfa_body)) {
+    issues.push({
+      field: "ecfa_body",
+      message: "Specify the accountability body.",
+    });
+  }
+
+  return issues;
+}
+
 export const vettingFormSchema = leadershipCharacterSchema
   .merge(doctrinalDepthSchema)
   .merge(governanceSchema)
@@ -197,58 +304,11 @@ export const vettingFormSchema = leadershipCharacterSchema
   .merge(strategySchema)
   .merge(documentsAttestationSchema)
   .superRefine((values, context) => {
-    if (values.program_expense_pct + values.overhead_expense_pct > 100) {
+    for (const issue of vettingCrossFieldIssues(values)) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["overhead_expense_pct"],
-        message: "Program and overhead percentages must sum to 100 or less.",
-      });
-    }
-
-    if (
-      values.marriage_sexuality_public &&
-      (!values.marriage_sexuality_url ||
-        !z.string().url().safeParse(values.marriage_sexuality_url).success)
-    ) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["marriage_sexuality_url"],
-        message: "Enter a valid URL.",
-      });
-    }
-
-    if (
-      values.family_on_board &&
-      !values.family_on_board_relationship?.trim()
-    ) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["family_on_board_relationship"],
-        message: "Describe the family relationship on the board.",
-      });
-    }
-
-    if (values.recent_deficit && !values.deficit_explanation?.trim()) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["deficit_explanation"],
-        message: "Explain the deficit.",
-      });
-    }
-
-    if (values.negative_press && !values.negative_press_notes?.trim()) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["negative_press_notes"],
-        message: "Describe the negative press.",
-      });
-    }
-
-    if (values.ecfa_member && !values.ecfa_body?.trim()) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["ecfa_body"],
-        message: "Specify the accountability body.",
+        code: "custom",
+        message: issue.message,
+        path: [issue.field],
       });
     }
   });
@@ -438,6 +498,52 @@ export const vettingStepFields = [
     "signed_at",
   ],
 ] as const satisfies readonly (readonly (keyof VettingFormValues)[])[];
+
+/**
+ * Every problem on one step of the Complete Application, in the order the
+ * step asks its questions: the step's own schema, then the rules that join
+ * two of its answers. One message per field.
+ */
+export function validateVettingStep(
+  step: number,
+  values: VettingAnswers,
+): VettingFieldError[] {
+  const fields: readonly (keyof VettingFormValues)[] =
+    vettingStepFields[step] ?? [];
+  const schema = vettingStepSchemas[step];
+
+  if (!schema) {
+    return [];
+  }
+
+  const stepValues = Object.fromEntries(
+    fields.map((field) => [field, values[field]]),
+  ) as VettingAnswers;
+  const result = schema.safeParse(stepValues);
+  const found = new Map<keyof VettingFormValues, string>();
+
+  if (!result.success) {
+    for (const issue of result.error.issues) {
+      const field = issue.path[0] as keyof VettingFormValues;
+
+      if (fields.includes(field) && !found.has(field)) {
+        found.set(field, issue.message);
+      }
+    }
+  }
+
+  const checked = (result.success ? result.data : stepValues) as VettingAnswers;
+
+  for (const issue of vettingCrossFieldIssues(checked)) {
+    if (fields.includes(issue.field) && !found.has(issue.field)) {
+      found.set(issue.field, issue.message);
+    }
+  }
+
+  return fields
+    .filter((field) => found.has(field))
+    .map((field) => ({ field, message: found.get(field)! }));
+}
 
 export const vettingDocumentTypes = [
   "form_990",

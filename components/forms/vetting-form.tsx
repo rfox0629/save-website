@@ -9,7 +9,13 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import { useForm, type FieldPath, type FieldValues } from "react-hook-form";
+import {
+  FormProvider,
+  useForm,
+  useFormContext,
+  type FieldPath,
+  type UseFormReturn,
+} from "react-hook-form";
 import { toast } from "sonner";
 
 import { saveVettingDraft, submitVetting } from "@/app/actions/vetting";
@@ -23,10 +29,11 @@ import { createClient } from "@/lib/supabase/client";
 import type { ViewMode } from "@/lib/view-mode-shared";
 import {
   type VettingDocumentType,
+  type VettingFieldError,
+  validateVettingStep,
   vettingDefaultValues,
   vettingDocumentTypes,
   vettingStepFields,
-  vettingStepSchemas,
   vettingStepTitles,
   type VettingFormValues,
 } from "@/lib/vetting";
@@ -74,12 +81,108 @@ function mergeDefaults(
   return mergeFormDefaults(vettingDefaultValues, initialValues);
 }
 
-function FieldError({ message }: { message?: string }) {
+function FieldError({ id, message }: { id?: string; message?: string }) {
   if (!message) {
     return null;
   }
 
-  return <p className="text-sm text-[#9B2C2C]">{message}</p>;
+  return (
+    <p className="text-sm text-[#9B2C2C]" id={id}>
+      {message}
+    </p>
+  );
+}
+
+/**
+ * The current error for a registered field, read from the form, so every
+ * input shows its own message. Only two fields used to show theirs: a step
+ * refused for any other answer showed nothing at all.
+ */
+function useFieldError(name: string | undefined) {
+  const context = useFormContext<VettingFormValues>();
+
+  if (!context || !name) {
+    return {};
+  }
+
+  const message =
+    context.formState.errors[name as keyof VettingFormValues]?.message;
+
+  if (typeof message !== "string" || !message) {
+    return {};
+  }
+
+  return { errorId: `${name}-error`, message };
+}
+
+function errorProps(
+  error: { errorId?: string },
+  describedBy: string | undefined,
+) {
+  return {
+    "aria-describedby": error.errorId ?? describedBy,
+    "aria-invalid": error.errorId ? true : undefined,
+  };
+}
+
+/**
+ * The form element, with the form's state available to every input inside
+ * it (the inputs read their own errors from it).
+ */
+function ProvidedForm({
+  children,
+  methods,
+  ...props
+}: React.FormHTMLAttributes<HTMLFormElement> & {
+  methods: UseFormReturn<VettingFormValues>;
+}) {
+  return (
+    <FormProvider {...methods}>
+      <form {...props}>{children}</form>
+    </FormProvider>
+  );
+}
+
+/**
+ * Everything wrong on the current step, in one place, announced when it
+ * appears. Each entry moves focus to its field.
+ */
+function StepErrorSummary({
+  errors,
+  onSelect,
+}: {
+  errors: VettingFieldError[];
+  onSelect: (field: VettingFieldError["field"]) => void;
+}) {
+  if (errors.length === 0) {
+    return null;
+  }
+
+  return (
+    <div
+      className="mt-6 rounded-2xl border border-[#D98C8C] bg-[#FFF1F1] px-4 py-3 text-sm text-[#9B2C2C]"
+      role="alert"
+    >
+      <p className="font-semibold">
+        {errors.length === 1
+          ? "One answer on this step needs attention:"
+          : `${errors.length} answers on this step need attention:`}
+      </p>
+      <ul className="mt-2 list-disc space-y-1 pl-5">
+        {errors.map((error) => (
+          <li key={error.field}>
+            <button
+              className="text-left underline underline-offset-2"
+              onClick={() => onSelect(error.field)}
+              type="button"
+            >
+              {error.message}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 // forwardRef is required: react-hook-form's `register()` passes a ref, and a
@@ -91,13 +194,19 @@ const TextInput = forwardRef<
     readOnly?: boolean;
   }
 >(function TextInput({ readOnly = false, ...props }, ref) {
+  const error = useFieldError(props.name);
+
   return (
-    <input
-      {...props}
-      ref={ref}
-      readOnly={readOnly}
-      className={`w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480] outline-none transition placeholder:text-[#7088A5] focus:border-[#1A4480] focus:ring-2 focus:ring-[#1A4480]/10 ${readOnly ? "cursor-not-allowed bg-[#F4EFE4] text-[#7088A5]" : ""} ${props.className ?? ""}`}
-    />
+    <>
+      <input
+        {...props}
+        {...errorProps(error, props["aria-describedby"])}
+        ref={ref}
+        readOnly={readOnly}
+        className={`w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480] outline-none transition placeholder:text-[#7088A5] focus:border-[#1A4480] focus:ring-2 focus:ring-[#1A4480]/10 ${readOnly ? "cursor-not-allowed bg-[#F4EFE4] text-[#7088A5]" : ""} ${props.className ?? ""}`}
+      />
+      <FieldError id={error.errorId} message={error.message} />
+    </>
   );
 });
 
@@ -105,13 +214,19 @@ const SelectInput = forwardRef<
   HTMLSelectElement,
   React.SelectHTMLAttributes<HTMLSelectElement>
 >(function SelectInput({ disabled = false, ...props }, ref) {
+  const error = useFieldError(props.name);
+
   return (
-    <select
-      {...props}
-      ref={ref}
-      disabled={disabled}
-      className={`w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480] outline-none transition focus:border-[#1A4480] focus:ring-2 focus:ring-[#1A4480]/10 ${disabled ? "cursor-not-allowed bg-[#F4EFE4] text-[#7088A5]" : ""} ${props.className ?? ""}`}
-    />
+    <>
+      <select
+        {...props}
+        {...errorProps(error, props["aria-describedby"])}
+        ref={ref}
+        disabled={disabled}
+        className={`w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480] outline-none transition focus:border-[#1A4480] focus:ring-2 focus:ring-[#1A4480]/10 ${disabled ? "cursor-not-allowed bg-[#F4EFE4] text-[#7088A5]" : ""} ${props.className ?? ""}`}
+      />
+      <FieldError id={error.errorId} message={error.message} />
+    </>
   );
 });
 
@@ -121,13 +236,19 @@ const TextArea = forwardRef<
     readOnly?: boolean;
   }
 >(function TextArea({ readOnly = false, ...props }, ref) {
+  const error = useFieldError(props.name);
+
   return (
-    <textarea
-      {...props}
-      ref={ref}
-      readOnly={readOnly}
-      className={`min-h-[120px] w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480] outline-none transition placeholder:text-[#7088A5] focus:border-[#1A4480] focus:ring-2 focus:ring-[#1A4480]/10 ${readOnly ? "cursor-not-allowed bg-[#F4EFE4] text-[#7088A5]" : ""} ${props.className ?? ""}`}
-    />
+    <>
+      <textarea
+        {...props}
+        {...errorProps(error, props["aria-describedby"])}
+        ref={ref}
+        readOnly={readOnly}
+        className={`min-h-[120px] w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480] outline-none transition placeholder:text-[#7088A5] focus:border-[#1A4480] focus:ring-2 focus:ring-[#1A4480]/10 ${readOnly ? "cursor-not-allowed bg-[#F4EFE4] text-[#7088A5]" : ""} ${props.className ?? ""}`}
+      />
+      <FieldError id={error.errorId} message={error.message} />
+    </>
   );
 });
 
@@ -135,14 +256,20 @@ const SliderInput = forwardRef<
   HTMLInputElement,
   React.InputHTMLAttributes<HTMLInputElement>
 >(function SliderInput({ disabled = false, ...props }, ref) {
+  const error = useFieldError(props.name);
+
   return (
-    <input
-      {...props}
-      ref={ref}
-      disabled={disabled}
-      type="range"
-      className={`w-full accent-[#1A4480] ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
-    />
+    <>
+      <input
+        {...props}
+        {...errorProps(error, props["aria-describedby"])}
+        ref={ref}
+        disabled={disabled}
+        type="range"
+        className={`w-full accent-[#1A4480] ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
+      />
+      <FieldError id={error.errorId} message={error.message} />
+    </>
   );
 });
 
@@ -206,41 +333,37 @@ function CheckboxCard({
   checked,
   disabled = false,
   label,
+  name,
   onToggle,
 }: {
   checked: boolean;
   disabled?: boolean;
   label: string;
+  name: keyof VettingFormValues;
   onToggle: () => void;
 }) {
+  const error = useFieldError(name);
+
   return (
-    <label
-      className={`flex items-center gap-3 rounded-2xl border border-[#D8D1C3] px-4 py-3 text-sm text-[#1A4480] ${
-        disabled ? "bg-[#F4EFE4] text-[#7088A5]" : "bg-[#FFFDF8]"
-      }`}
-    >
-      <input
-        checked={checked}
-        disabled={disabled}
-        onChange={onToggle}
-        type="checkbox"
-      />
-      <span>{label}</span>
-    </label>
+    <div className="space-y-2">
+      <label
+        className={`flex items-center gap-3 rounded-2xl border border-[#D8D1C3] px-4 py-3 text-sm text-[#1A4480] ${
+          disabled ? "bg-[#F4EFE4] text-[#7088A5]" : "bg-[#FFFDF8]"
+        }`}
+      >
+        <input
+          {...errorProps(error, undefined)}
+          checked={checked}
+          disabled={disabled}
+          name={name}
+          onChange={onToggle}
+          type="checkbox"
+        />
+        <span>{label}</span>
+      </label>
+      <FieldError id={error.errorId} message={error.message} />
+    </div>
   );
-}
-
-function pickStepValues<T extends FieldValues>(
-  values: T,
-  fields: readonly string[],
-): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-
-  for (const field of fields) {
-    result[field] = values[field as keyof T];
-  }
-
-  return result;
 }
 
 function ReadOnlyBanner({ submittedAt }: { submittedAt: string | null }) {
@@ -281,6 +404,7 @@ export function VettingForm({
   const db = supabase;
   const [currentStep, setCurrentStep] = useState(initialStep);
   const [globalError, setGlobalError] = useState<string | null>(null);
+  const [stepErrors, setStepErrors] = useState<VettingFieldError[]>([]);
   const [confirmationVisible, setConfirmationVisible] = useState(false);
   const [processingVisible, setProcessingVisible] = useState(false);
   const [processingStatus, setProcessingStatus] = useState<string | null>(
@@ -346,31 +470,20 @@ export function VettingForm({
 
   const validateStep = async () => {
     const fields = vettingStepFields[currentStep];
-    const values = form.getValues();
-    const schema = vettingStepSchemas[currentStep];
-    const stepValues = pickStepValues(values, fields);
+    const errors = validateVettingStep(currentStep, form.getValues());
 
     fields.forEach((field) =>
       form.clearErrors(field as FieldPath<VettingFormValues>),
     );
+    errors.forEach((error) =>
+      form.setError(error.field as FieldPath<VettingFormValues>, {
+        message: error.message,
+        type: "manual",
+      }),
+    );
+    setStepErrors(errors);
 
-    const result = schema.safeParse(stepValues);
-
-    if (result.success) {
-      return true;
-    }
-
-    result.error.issues.forEach((issue) => {
-      const path = issue.path[0];
-      if (typeof path === "string") {
-        form.setError(path as FieldPath<VettingFormValues>, {
-          message: issue.message,
-          type: "manual",
-        });
-      }
-    });
-
-    return false;
+    return errors.length === 0;
   };
 
   const uploadDocument = async (field: VettingDocumentType, file: File) => {
@@ -726,8 +839,10 @@ export function VettingForm({
             ) : null}
           </aside>
 
-          <form
+          <ProvidedForm
             className="rounded-[32px] border border-[#D8D1C3] bg-white p-8 shadow-[0_25px_80px_rgba(26,68,128,0.08)]"
+            noValidate
+            methods={form}
             onSubmit={handleSubmit}
           >
             <div className="space-y-6">
@@ -759,12 +874,6 @@ export function VettingForm({
                       maxLength={750}
                       readOnly={readOnly}
                       {...form.register("leader_conversion_narrative")}
-                    />
-                    <FieldError
-                      message={
-                        form.formState.errors.leader_conversion_narrative
-                          ?.message
-                      }
                     />
                   </div>
                   <div className="space-y-2">
@@ -1094,11 +1203,6 @@ export function VettingForm({
                       {...form.register("overhead_expense_pct", {
                         valueAsNumber: true,
                       })}
-                    />
-                    <FieldError
-                      message={
-                        form.formState.errors.overhead_expense_pct?.message
-                      }
                     />
                   </div>
                   <div className="space-y-2">
@@ -1520,6 +1624,7 @@ export function VettingForm({
                       checked={form.watch("attestation_complete")}
                       disabled={readOnly}
                       label="All information provided is accurate and complete to the best of my knowledge."
+                      name="attestation_complete"
                       onToggle={() =>
                         form.setValue(
                           "attestation_complete",
@@ -1531,6 +1636,7 @@ export function VettingForm({
                       checked={form.watch("attestation_research")}
                       disabled={readOnly}
                       label="I authorize SAVE to contact the references listed and conduct independent external research."
+                      name="attestation_research"
                       onToggle={() =>
                         form.setValue(
                           "attestation_research",
@@ -1565,6 +1671,15 @@ export function VettingForm({
               )}
             </div>
 
+            {!readOnly ? (
+              <StepErrorSummary
+                errors={stepErrors}
+                onSelect={(field) =>
+                  form.setFocus(field as FieldPath<VettingFormValues>)
+                }
+              />
+            ) : null}
+
             {globalError ? (
               <p className="mt-6 text-sm text-[#9B2C2C]">{globalError}</p>
             ) : null}
@@ -1574,9 +1689,10 @@ export function VettingForm({
                 <button
                   className="rounded-2xl border border-[#D8D1C3] px-5 py-3 text-sm font-semibold text-[#1A4480] transition hover:bg-[#F4EFE4]"
                   disabled={currentStep === 0 || isPending}
-                  onClick={() =>
-                    setCurrentStep((step) => Math.max(step - 1, 0))
-                  }
+                  onClick={() => {
+                    setStepErrors([]);
+                    setCurrentStep((step) => Math.max(step - 1, 0));
+                  }}
                   type="button"
                 >
                   Back
@@ -1613,7 +1729,7 @@ export function VettingForm({
                 )}
               </div>
             ) : null}
-          </form>
+          </ProvidedForm>
         </section>
       </div>
     </main>
