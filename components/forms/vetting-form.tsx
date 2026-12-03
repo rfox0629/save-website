@@ -674,6 +674,14 @@ export function VettingForm({
         return;
       }
 
+      // The submission is recorded either way. If the evaluation could not be
+      // started, SAVE staff start it: there is nothing to wait for here.
+      if (result.evaluationStarted === false) {
+        toast.success("SAVE Standard materials submitted.");
+        setConfirmationVisible(true);
+        return;
+      }
+
       toast.success(
         "SAVE Standard materials submitted. Processing your submission...",
       );

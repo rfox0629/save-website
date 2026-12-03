@@ -217,6 +217,11 @@ export default async function DashboardPage({
                           <Badge tone={statusTone(row.application.status)}>
                             {getStatusLabel(row.application.status)}
                           </Badge>
+                          {row.evaluationStalled ? (
+                            <Badge className="ml-1.5" tone="clay">
+                              Evaluation not run
+                            </Badge>
+                          ) : null}
                         </Td>
                         <Td>
                           {row.assignedReviewer ? (

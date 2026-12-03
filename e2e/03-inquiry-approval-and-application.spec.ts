@@ -1,7 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 import { adminClient, signedInClient } from "./support/env";
-import { mockOpenAICalls, tinyPdf } from "./support/fixtures";
+import {
+  mockOpenAICalls,
+  resetMockOpenAI,
+  stallMockOpenAI,
+  tinyPdf,
+} from "./support/fixtures";
 import { loadRunState } from "./support/identities";
 import { signIn, tickOption } from "./support/ui";
 
@@ -288,5 +293,118 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     }
 
     expect(await readScore()).toEqual(before);
+  });
+
+  test("an AI check that never answers cannot hold up scoring", async ({ page }) => {
+    const state = loadRunState();
+    const admin = adminClient();
+    const applicationId = state.applicationId!;
+    const searchEvidence = async () =>
+      (
+        await admin
+          .from("external_checks")
+          .select("id, source, summary")
+          .eq("application_id", applicationId)
+          .in("source", ["ecfa_search", "news_search"])
+          .order("source")
+      ).data;
+    const scoreCount = async () =>
+      (
+        await admin
+          .from("scores")
+          .select("id", { count: "exact", head: true })
+          .eq("application_id", applicationId)
+      ).count ?? 0;
+
+    const evidenceBefore = await searchEvidence();
+    expect(evidenceBefore?.map((row) => row.source)).toEqual(["ecfa_search", "news_search"]);
+    const scoresBefore = await scoreCount();
+
+    await signIn(page, state.author, `/applications/${applicationId}`);
+    await stallMockOpenAI("responses.search");
+
+    try {
+      const startedAt = Date.now();
+      const response = await page.request.post(`/api/vetting/${applicationId}/run`);
+      expect(response.status()).toBe(200);
+
+      // The run route stops after 60 seconds, so the run must score inside that.
+      await expect
+        .poll(scoreCount, { timeout: 60_000, intervals: [2_000] })
+        .toBe(scoresBefore + 1);
+      expect(Date.now() - startedAt).toBeLessThan(60_000);
+
+      // The unanswered searches were abandoned, not left open...
+      await expect
+        .poll(async () =>
+          (await mockOpenAICalls())
+            .filter((call) => call.stalled)
+            .map((call) => Boolean(call.abandoned)),
+        )
+        .toEqual([true, true]);
+
+      // ...and the evidence the earlier run recorded is still on file.
+      expect(await searchEvidence()).toEqual(evidenceBefore);
+    } finally {
+      await resetMockOpenAI();
+    }
+  });
+
+  test("staff see a submission that was never evaluated, and can evaluate it", async ({
+    page,
+  }) => {
+    const state = loadRunState();
+    const admin = adminClient();
+    const { applicationId } = state.otherMinistry;
+    const status = async () =>
+      (
+        await admin
+          .from("applications")
+          .select("status")
+          .eq("id", applicationId!)
+          .single()
+      ).data?.status;
+
+    // The second fixture ministry submitted its Complete Application ten
+    // minutes ago, and the run that should have followed never started.
+    const tenMinutesAgo = new Date(Date.now() - 10 * 60_000).toISOString();
+    const inquiry = await admin
+      .from("inquiry_responses")
+      .insert({ application_id: applicationId!, submitted_at: tenMinutesAgo });
+    expect(inquiry.error).toBeNull();
+    const vetting = await admin
+      .from("vetting_responses")
+      .insert({ application_id: applicationId!, submitted_at: tenMinutesAgo });
+    expect(vetting.error).toBeNull();
+    const moved = await admin
+      .from("applications")
+      .update({ status: "vetting_submitted" })
+      .eq("id", applicationId!);
+    expect(moved.error).toBeNull();
+
+    await signIn(page, state.author, "/dashboard");
+    const row = page.getByRole("row", {
+      name: new RegExp(`E2E Other Ministry ${state.runId}`),
+    });
+    await expect(row.getByText("Evaluation not run")).toBeVisible();
+    // The main fixture ministry's evaluation finished, so it is not marked.
+    await expect(page.getByText("Evaluation not run")).toHaveCount(1);
+
+    await page.goto(`/applications/${applicationId}`);
+    await expect(page.getByText("Evaluation did not finish")).toBeVisible();
+
+    await page.getByRole("button", { name: "Run assessment pipeline" }).click();
+    await expect(page.getByText(/Running in the background/)).toBeVisible();
+    await expect
+      .poll(status, { timeout: 60_000, intervals: [2_000] })
+      .not.toBe("vetting_submitted");
+
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Run assessment pipeline" })).toBeVisible();
+    await expect(page.getByText("Evaluation did not finish")).toHaveCount(0);
+
+    await page.goto("/dashboard");
+    await expect(row).toBeVisible();
+    await expect(page.getByText("Evaluation not run")).toHaveCount(0);
   });
 });

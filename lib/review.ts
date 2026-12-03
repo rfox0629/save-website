@@ -8,6 +8,7 @@ import {
   type VoiceAlignmentSummary,
 } from "@/lib/voice-alignment";
 import { buildStatusUpdate } from "@/lib/cycle-year";
+import { isEvaluationStalled } from "@/lib/evaluation-run";
 import { CATEGORY_MAX_POINTS, parseScoreOverride } from "@/lib/score-override";
 import {
   isBlockedInquiryTransition,
@@ -54,6 +55,11 @@ export type DashboardFilters = {
 };
 
 export type DashboardApplicationRow = {
+  /**
+   * The Complete Application was submitted but never evaluated: its run failed
+   * to start or stopped before scoring (see `isEvaluationStalled`).
+   */
+  evaluationStalled: boolean;
   /** The ministry's latest inquiry submission or resubmission, if any. */
   latestSubmittedAt: string | null;
   application: Applications;
@@ -507,12 +513,22 @@ export async function getDashboardData(
 
   // Staff ageing runs from the ministry's latest submission, so the queue needs
   // each application's submission timestamp rather than its creation date.
-  const { data: submissions } = await admin
-    .from("inquiry_responses")
-    .select("application_id, submitted_at");
+  const [{ data: submissions }, { data: vettingSubmissions }] =
+    await Promise.all([
+      admin.from("inquiry_responses").select("application_id, submitted_at"),
+      admin.from("vetting_responses").select("application_id, submitted_at"),
+    ]);
   const submittedAtMap = new Map(
     (
       (submissions ?? []) as Array<{
+        application_id: string;
+        submitted_at: string | null;
+      }>
+    ).map((row) => [row.application_id, row.submitted_at]),
+  );
+  const vettingSubmittedAtMap = new Map(
+    (
+      (vettingSubmissions ?? []) as Array<{
         application_id: string;
         submitted_at: string | null;
       }>
@@ -567,6 +583,11 @@ export async function getDashboardData(
         assignedReviewer: organization.assigned_reviewer_id
           ? (reviewerEmailMap.get(organization.assigned_reviewer_id) ?? null)
           : null,
+        evaluationStalled: isEvaluationStalled({
+          latestScoreCalculatedAt: latestScore?.calculated_at,
+          status: application.status,
+          vettingSubmittedAt: vettingSubmittedAtMap.get(application.id),
+        }),
         flagCount: appFlags.length,
         highestSeverity,
         latestScore,
