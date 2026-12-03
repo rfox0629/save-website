@@ -14,6 +14,17 @@ import type {
   VettingResponse,
 } from "@/lib/supabase/types";
 
+/**
+ * How long the run's AI checks (document analysis and the reputation
+ * searches) may take in all.
+ *
+ * The run route stops after 60 seconds, and scoring waits for every check to
+ * settle. Ending the AI checks here leaves time to score the application and
+ * move its status. A check that runs out of time records nothing new and keeps
+ * the evidence an earlier run saved; staff can run the pipeline again.
+ */
+export const RUN_AI_CHECKS_DEADLINE_MS = 40_000;
+
 type LoadedApplication = Applications & {
   organizations: Organizations | null;
   vetting_responses: VettingResponse | null;
@@ -35,10 +46,11 @@ export async function runFullVetting(applicationId: string) {
   }
 
   const org = loadedApplication.organizations;
+  const ai = { signal: AbortSignal.timeout(RUN_AI_CHECKS_DEADLINE_MS) };
 
   const checks: Promise<unknown>[] = [
-    analyzeDocuments(applicationId),
-    checkReputation(org.legal_name, org.ein ?? "", applicationId),
+    analyzeDocuments(applicationId, ai),
+    checkReputation(org.legal_name, org.ein ?? "", applicationId, ai),
   ];
 
   if (org.ein) {

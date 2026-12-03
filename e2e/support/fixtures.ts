@@ -18,7 +18,27 @@ export function tinyPdf(label: string) {
 
 export const MOCK_OPENAI_URL = `http://127.0.0.1:${process.env.MOCK_OPENAI_PORT ?? 3199}`;
 
-export async function mockOpenAICalls(): Promise<{ endpoint: string }[]> {
+export type MockOpenAICall = {
+  abandoned?: boolean;
+  at: string;
+  endpoint: string;
+  stalled?: boolean;
+};
+
+export async function mockOpenAICalls(): Promise<MockOpenAICall[]> {
   const response = await fetch(`${MOCK_OPENAI_URL}/calls`);
-  return (await response.json()) as { endpoint: string }[];
+  return (await response.json()) as MockOpenAICall[];
+}
+
+/** Makes the stand-in leave one kind of request unanswered, until reset. */
+export async function stallMockOpenAI(endpoint: string) {
+  await fetch(`${MOCK_OPENAI_URL}/control/stall`, {
+    body: JSON.stringify({ endpoint }),
+    headers: { "content-type": "application/json" },
+    method: "POST",
+  });
+}
+
+export async function resetMockOpenAI() {
+  await fetch(`${MOCK_OPENAI_URL}/control/reset`, { method: "POST" });
 }
