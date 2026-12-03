@@ -48,12 +48,65 @@ export function sanitizeFilename(fileName: string) {
   return fileName.replace(/\s+/g, "-").replace(/[^a-zA-Z0-9._-]/g, "");
 }
 
+/**
+ * How every ministry upload is sent to storage. Never an upsert: each upload
+ * gets a path of its own (below), so a file SAVE has received, and perhaps
+ * already reviewed, is never replaced in place. A ministry that wants to send
+ * a corrected file sends a new one, and both stay on record.
+ */
+export const STORAGE_UPLOAD_OPTIONS = {
+  cacheControl: "3600",
+  upsert: false,
+} as const;
+
+/** A random identifier for one upload. */
+export function newUploadId(): string {
+  const cryptoApi = globalThis.crypto;
+
+  if (typeof cryptoApi?.randomUUID === "function") {
+    return cryptoApi.randomUUID();
+  }
+
+  const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
+}
+
+/**
+ * `<organization>/<area>/<type>/<upload id>-<file name>`. The organisation
+ * folder is what the storage policies check; the upload id makes every path
+ * new, so two uploads of the same file name never meet.
+ */
+export function buildUploadPath({
+  area,
+  fileName,
+  organizationId,
+  type,
+  uploadId = newUploadId(),
+}: {
+  area: "documents" | "vetting";
+  fileName: string;
+  organizationId: string;
+  type: string;
+  uploadId?: string;
+}) {
+  return `${organizationId}/${area}/${type}/${uploadId}-${sanitizeFilename(fileName)}`;
+}
+
 export function buildStoragePath(
   organizationId: string,
   field: string,
   fileName: string,
+  uploadId?: string,
 ) {
-  return `${organizationId}/vetting/${field}/${sanitizeFilename(fileName)}`;
+  return buildUploadPath({
+    area: "vetting",
+    fileName,
+    organizationId,
+    type: field,
+    uploadId,
+  });
 }
 
 /** Thrown for a file the ministry can correct, so the form can say why. */

@@ -1,0 +1,39 @@
+-- Ministry uploads are insert-only in storage too.
+--
+-- What: drops the storage policy that let a ministry update objects in its own
+-- folder of the `ministry-documents` bucket. A ministry keeps its insert and
+-- read policies; staff keep theirs.
+--
+-- Why: a document a ministry has sent is evidence SAVE assesses. The
+-- `documents` table already refuses a ministry's updates and deletes
+-- (20261203120000_ministry_write_boundaries); the file in storage must not be
+-- replaceable either, before or after staff review it. Each upload now has a
+-- path of its own and is sent without upsert, so the app never needs to
+-- update an object.
+--
+-- Deploy order: the app change that gives every upload a unique path and stops
+-- sending uploads as upserts (lib/vetting-documents.ts,
+-- components/forms/vetting-form.tsx, components/forms/ministry-document-center.tsx)
+-- must be live first. Before it, re-uploading a file under the same name
+-- relied on this policy, and would fail once it is gone.
+--
+-- Non-destructive: no object or row is changed or removed.
+--
+-- Rollback (restores the previous policy exactly):
+--   create policy "storage_ministry_documents_ministry_update_own"
+--   on storage.objects
+--   for update
+--   to authenticated
+--   using (
+--     bucket_id = 'ministry-documents'
+--     and app_private.current_profile_role() = 'ministry'
+--     and (storage.foldername(name))[1] = app_private.current_organization_id()::text
+--   )
+--   with check (
+--     bucket_id = 'ministry-documents'
+--     and app_private.current_profile_role() = 'ministry'
+--     and (storage.foldername(name))[1] = app_private.current_organization_id()::text
+--   );
+
+drop policy if exists "storage_ministry_documents_ministry_update_own"
+  on storage.objects;

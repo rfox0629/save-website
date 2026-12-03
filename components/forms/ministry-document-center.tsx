@@ -6,6 +6,10 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
+import {
+  buildUploadPath,
+  STORAGE_UPLOAD_OPTIONS,
+} from "@/lib/vetting-documents";
 
 type ExistingDocument = {
   document_type: string;
@@ -100,15 +104,15 @@ export function MinistryDocumentCenter({
     }, 180);
 
     try {
-      const safeName = file.name.replace(/\s+/g, "-");
-      const documentType = sanitizeType(selectedType);
-      const storagePath = `${organizationId}/documents/${documentType}/${safeName}`;
+      const storagePath = buildUploadPath({
+        area: "documents",
+        fileName: file.name,
+        organizationId,
+        type: sanitizeType(selectedType),
+      });
       const { error: uploadError } = await supabase.storage
         .from("ministry-documents")
-        .upload(storagePath, file, {
-          cacheControl: "3600",
-          upsert: true,
-        });
+        .upload(storagePath, file, STORAGE_UPLOAD_OPTIONS);
 
       if (uploadError) {
         throw new Error(uploadError.message);
