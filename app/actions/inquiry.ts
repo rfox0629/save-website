@@ -508,7 +508,9 @@ export async function saveInquiryDraft(
   let resolvedApplicationId = editable.applicationId;
 
   if (!resolvedApplicationId) {
-    const { data: application, error: applicationError } = await db
+    // The application is created on the server. The organisation comes from
+    // the signed-in profile, never from the client.
+    const { data: application, error: applicationError } = await createAdminClient()
       .from("applications")
       .insert({
         organization_id: organizationId,

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { isWebUrl } from "@/lib/web-url";
+
 export const US_STATES = [
   "Alabama",
   "Alaska",
@@ -211,7 +213,7 @@ const optionalUrl = z
   .trim()
   .optional()
   .transform((value) => value ?? "")
-  .refine((value) => !value || z.string().url().safeParse(value).success, {
+  .refine((value) => !value || isWebUrl(value), {
     message: "Enter a valid URL.",
   });
 

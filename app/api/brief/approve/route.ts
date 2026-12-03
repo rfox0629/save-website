@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { accessErrorStatus } from "@/lib/access-error";
 import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
 import { canApproveBrief } from "@/lib/brief-author";
 import { assertReviewNote } from "@/lib/brief-review";
@@ -154,7 +155,7 @@ export async function POST(request: Request) {
         error:
           error instanceof Error ? error.message : "Unable to record approval.",
       },
-      { status: 400 },
+      { status: accessErrorStatus(error) ?? 400 },
     );
   }
 }

@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+
+import { accessErrorStatus } from "@/lib/access-error";
 import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
 
 import {
@@ -110,10 +112,17 @@ export async function POST(request: Request) {
       : [];
 
     // Founder decision B3: nothing becomes donor-visible on one reviewer's say-so.
+    // Only a save that makes the brief newly public is a publication. Saving a
+    // brief that is already live carries `published: true` along with it; an
+    // edit to its donor-facing content is saved and then revoked below, which
+    // takes it off the site until a second reviewer approves the new version.
+    const isPublishing =
+      Boolean(body.published) && !resolvedExistingBrief?.published;
+
     // Publication needs both gates — an independently approved brief and a
     // recorded SAVE decision. Neither implies the other, and neither publishes
     // anything by happening.
-    if (body.published) {
+    if (isPublishing) {
       const approvedBy = resolvedExistingBrief?.approved_by ?? null;
 
       const { data: applicationRow } = await admin
@@ -176,7 +185,11 @@ export async function POST(request: Request) {
       ministry_description: body.ministry_description ?? null,
       pdf_path: null,
       published: Boolean(body.published),
-      published_at: body.published ? now : null,
+      published_at: body.published
+        ? isPublishing
+          ? now
+          : (resolvedExistingBrief?.published_at ?? now)
+        : null,
       recommendation_level: body.recommendation_level ?? null,
       slug: resolvedExistingBrief?.slug ?? generatedSlug,
     };
@@ -231,7 +244,7 @@ export async function POST(request: Request) {
       {
         error: error instanceof Error ? error.message : "Unable to save brief.",
       },
-      { status: 400 },
+      { status: accessErrorStatus(error) ?? 400 },
     );
   }
 }
