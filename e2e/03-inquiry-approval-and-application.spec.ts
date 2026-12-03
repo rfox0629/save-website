@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { adminClient } from "./support/env";
+import { adminClient, signedInClient } from "./support/env";
 import { mockOpenAICalls, tinyPdf } from "./support/fixtures";
 import { loadRunState } from "./support/identities";
 import { signIn, tickOption } from "./support/ui";
@@ -166,6 +166,55 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     expect(documents?.[0]?.reviewed).toBe(false);
     expect(documents?.[0]?.storage_path.startsWith(`${state.organizationId}/`)).toBe(true);
     expect(documents?.[0]?.uploaded_by).toBeTruthy();
+  });
+
+  test("a document SAVE holds cannot be replaced, before or after review", async () => {
+    const state = loadRunState();
+    const admin = adminClient();
+    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const bucket = "ministry-documents";
+
+    const { data: document } = await admin
+      .from("documents")
+      .select("id, storage_path")
+      .eq("application_id", state.applicationId!)
+      .single();
+    const path = document!.storage_path;
+    // Every upload is stored under a path of its own.
+    expect(path).toMatch(
+      new RegExp(`^${state.organizationId}/vetting/bylaws/[0-9a-f-]{32,36}-e2e-bylaws\\.pdf$`),
+    );
+
+    const stored = async () => (await admin.storage.from(bucket).download(path)).data!.text();
+    const original = await stored();
+    expect(original).toContain("E2E fixture: bylaws");
+
+    const tryToReplace = async (when: string) => {
+      const replacement = tinyPdf(`replacement ${when}`);
+      const upsert = await ministry.storage
+        .from(bucket)
+        .upload(path, replacement, { contentType: "application/pdf", upsert: true });
+      expect(upsert.error, `upload over the file ${when}`).not.toBeNull();
+
+      const update = await ministry.storage
+        .from(bucket)
+        .update(path, replacement, { contentType: "application/pdf" });
+      expect(update.error, `update of the file ${when}`).not.toBeNull();
+
+      const move = await ministry.storage
+        .from(bucket)
+        .move(path, `${state.organizationId}/vetting/bylaws/moved-${when}.pdf`);
+      expect(move.error, `move of the file ${when}`).not.toBeNull();
+
+      await ministry.storage.from(bucket).remove([path]);
+
+      expect(await stored(), `the stored file ${when}`).toBe(original);
+    };
+
+    await tryToReplace("before review");
+
+    await admin.from("documents").update({ reviewed: true }).eq("id", document!.id);
+    await tryToReplace("after review");
   });
 
   test("the assessment pipeline scores the application", async () => {

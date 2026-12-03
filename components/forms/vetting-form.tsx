@@ -17,6 +17,7 @@ import { MinistryNav } from "@/components/portal/ministry-nav";
 import { mergeFormDefaults } from "@/lib/form-defaults";
 import {
   DocumentUploadError,
+  STORAGE_UPLOAD_OPTIONS,
   uploadVettingDocument,
 } from "@/lib/vetting-documents";
 import { createClient } from "@/lib/supabase/client";
@@ -261,10 +262,6 @@ function ReadOnlyBanner({ submittedAt }: { submittedAt: string | null }) {
   );
 }
 
-function sanitizeFilename(fileName: string) {
-  return fileName.replace(/\s+/g, "-").replace(/[^a-zA-Z0-9._-]/g, "");
-}
-
 export function VettingForm({
   applicationId,
   applicationStatus,
@@ -391,10 +388,7 @@ export function VettingForm({
           uploadToStorage: (storagePath, pdf) =>
             supabase.storage
               .from("ministry-documents")
-              .upload(storagePath, pdf, {
-                cacheControl: "3600",
-                upsert: true,
-              }),
+              .upload(storagePath, pdf, STORAGE_UPLOAD_OPTIONS),
         },
         field,
         file,
@@ -463,57 +457,38 @@ export function VettingForm({
         continue;
       }
 
-      if (file.type !== "application/pdf") {
-        throw new Error("Only PDF files are allowed.");
-      }
-
-      if (file.size > 10 * 1024 * 1024) {
-        throw new Error("Each file must be 10MB or smaller.");
-      }
-
       setUploading((current) => ({ ...current, [field]: true }));
 
-      const safeName = sanitizeFilename(file.name);
-      const storagePath = `${organizationId}/vetting/${field}/${safeName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from("ministry-documents")
-        .upload(storagePath, file, {
-          cacheControl: "3600",
-          upsert: true,
+      try {
+        const {
+          data: { user },
+        } = await supabase.auth.getUser();
+        const uploaded = await uploadVettingDocument({
+          applicationId,
+          deps: {
+            insertDocument: (row) => db.from("documents").insert(row),
+            uploadToStorage: (storagePath, pdf) =>
+              supabase.storage
+                .from("ministry-documents")
+                .upload(storagePath, pdf, STORAGE_UPLOAD_OPTIONS),
+          },
+          field,
+          file,
+          organizationId,
+          uploadedBy: user?.id ?? null,
         });
 
-      if (uploadError) {
+        setUploadedDocuments((current) => ({
+          ...current,
+          [field]: uploaded,
+        }));
+        setPendingFiles((current) => ({
+          ...current,
+          [field]: null,
+        }));
+      } finally {
         setUploading((current) => ({ ...current, [field]: false }));
-        throw new Error(uploadError.message);
       }
-
-      const { error: insertError } = await db.from("documents").insert({
-        application_id: applicationId,
-        document_type: field,
-        file_name: safeName,
-        file_size_bytes: file.size,
-        reviewed: false,
-        storage_path: storagePath,
-      });
-
-      setUploading((current) => ({ ...current, [field]: false }));
-
-      if (insertError) {
-        throw new Error(insertError.message);
-      }
-
-      setUploadedDocuments((current) => ({
-        ...current,
-        [field]: {
-          fileName: safeName,
-          storagePath,
-        },
-      }));
-      setPendingFiles((current) => ({
-        ...current,
-        [field]: null,
-      }));
     }
   };
 

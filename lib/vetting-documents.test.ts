@@ -2,10 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   buildStoragePath,
+  buildUploadPath,
   DocumentUploadError,
   MAX_DOCUMENT_BYTES,
+  STORAGE_UPLOAD_OPTIONS,
   uploadVettingDocument,
 } from "@/lib/vetting-documents";
+
+// `<organization>/vetting/<field>/<upload id>-<file name>`
+const UPLOAD_ID = "[0-9a-f-]{32,36}";
 
 /**
  * Step 8 regression: every document field belongs to the last step, and the
@@ -16,6 +21,12 @@ import {
 
 function pdf(name = "Form 990 (2025).pdf", size = 1024) {
   return { name, size, type: "application/pdf" } as unknown as File;
+}
+
+function uploadSpy() {
+  return vi.fn<(storagePath: string, file: File) => Promise<{ error: null }>>(
+    async () => ({ error: null }),
+  );
 }
 
 function deps(
@@ -65,33 +76,44 @@ describe("evidence provenance", () => {
 
 describe("persisting a supplied document", () => {
   it("stores the file and records the row in one step", async () => {
-    const d = deps();
+    const upload = uploadSpy();
+    const d = deps({ uploadToStorage: upload });
     const result = await uploadVettingDocument({
       ...base,
       deps: d,
       file: pdf(),
     });
 
-    expect(d.uploadToStorage).toHaveBeenCalledOnce();
+    expect(upload).toHaveBeenCalledOnce();
+    const storagePath = upload.mock.calls[0]![0];
+    expect(storagePath).toMatch(
+      new RegExp(`^org-1/vetting/form_990/${UPLOAD_ID}-Form-990-2025\\.pdf$`),
+    );
     expect(d.insertDocument).toHaveBeenCalledWith({
       application_id: "app-1",
       document_type: "form_990",
       file_name: "Form-990-2025.pdf",
       file_size_bytes: 1024,
       reviewed: false,
-      storage_path: "org-1/vetting/form_990/Form-990-2025.pdf",
+      storage_path: storagePath,
       uploaded_by: null,
     });
-    expect(result).toEqual({
-      fileName: "Form-990-2025.pdf",
-      storagePath: "org-1/vetting/form_990/Form-990-2025.pdf",
-    });
+    expect(result).toEqual({ fileName: "Form-990-2025.pdf", storagePath });
   });
 
   it("keeps the storage path scoped to the organization and field", () => {
-    expect(buildStoragePath("org-1", "bylaws", "Our Bylaws.pdf")).toBe(
-      "org-1/vetting/bylaws/Our-Bylaws.pdf",
+    expect(buildStoragePath("org-1", "bylaws", "Our Bylaws.pdf", "u-1")).toBe(
+      "org-1/vetting/bylaws/u-1-Our-Bylaws.pdf",
     );
+    expect(
+      buildUploadPath({
+        area: "documents",
+        fileName: "Board minutes.pdf",
+        organizationId: "org-1",
+        type: "board-minutes",
+        uploadId: "u-2",
+      }),
+    ).toBe("org-1/documents/board-minutes/u-2-Board-minutes.pdf");
   });
 
   it("refuses a file that is not a PDF, and records nothing", async () => {
@@ -145,5 +167,32 @@ describe("persisting a supplied document", () => {
     await expect(
       uploadVettingDocument({ ...base, deps: d, file: pdf() }),
     ).rejects.toThrow("row rejected");
+  });
+});
+
+/**
+ * A document SAVE has received is evidence, and may already have been
+ * reviewed. Sending a file again never replaces one already on record: each
+ * upload has its own path, and storage is never asked to overwrite.
+ */
+describe("a sent document is never replaced", () => {
+  it("gives every upload its own path, even for the same file", async () => {
+    const upload = uploadSpy();
+    const d = deps({ uploadToStorage: upload });
+
+    await uploadVettingDocument({ ...base, deps: d, file: pdf() });
+    await uploadVettingDocument({ ...base, deps: d, file: pdf() });
+
+    const [first, second] = upload.mock.calls.map((call) => call[0]);
+    expect(first).not.toBe(second);
+    expect(
+      new Set(
+        Array.from({ length: 50 }, () => buildStoragePath("o", "f", "a.pdf")),
+      ).size,
+    ).toBe(50);
+  });
+
+  it("never asks storage to overwrite", () => {
+    expect(STORAGE_UPLOAD_OPTIONS.upsert).toBe(false);
   });
 });

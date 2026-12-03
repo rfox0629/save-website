@@ -147,6 +147,15 @@ describe("a chosen document persists immediately", () => {
     await waitFor(() => expect(insert).toHaveBeenCalled());
     expect(submitVetting).not.toHaveBeenCalled();
 
+    // A path of its own, and never an overwrite of a file already sent.
+    expect(upload).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /^org-pilot\/vetting\/[a-z0-9_]+\/[0-9a-f-]{32,36}-budget\.pdf$/,
+      ),
+      file,
+      { cacheControl: "3600", upsert: false },
+    );
+
     // Evidence provenance: the uploader comes from the authenticated session,
     // not from a prop the client could set.
     expect(insert).toHaveBeenCalledWith(
