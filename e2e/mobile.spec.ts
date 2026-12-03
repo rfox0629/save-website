@@ -55,11 +55,13 @@ test.describe("mobile layout", () => {
   });
 
   test("Voice Alignment respondent page", async ({ page }) => {
-    // The page a reference opens from an invitation on their phone; a used
-    // link still renders its "already shared" state.
+    // The page a reference opens from an invitation on their phone: a used
+    // link still renders its "already shared" state, and a new one shows the
+    // questionnaire, whose options are chosen by name.
     const state = loadRunState();
     const { adminClient } = await import("./support/env");
-    const { data } = await adminClient()
+    const admin = adminClient();
+    const { data } = await admin
       .from("voice_alignment_requests")
       .select("invite_token")
       .eq("application_id", state.applicationId!)
@@ -68,6 +70,29 @@ test.describe("mobile layout", () => {
     await page.goto(`/voice-alignment/${data!.invite_token}`);
     await expectNoSidewaysScroll(page);
     await capture(page, "mobile-voice-alignment");
+
+    const { data: invite } = await admin
+      .from("voice_alignment_requests")
+      .insert({
+        application_id: state.applicationId!,
+        organization_id: state.organizationId!,
+        request_type: "external",
+        respondent_email: `e2e-mobile-reference-${state.runId}@example.test`,
+        respondent_name: "E2E fixture mobile reference",
+      })
+      .select("id, invite_token")
+      .single();
+    try {
+      await page.goto(`/voice-alignment/${invite!.invite_token}`);
+      const question = page.getByRole("group", { name: /recommend this organization for support/ });
+      await question.getByRole("radio", { name: "With some caution" }).check();
+      await expect(question.getByRole("radio", { name: "With some caution" })).toBeChecked();
+      await expect(question.getByRole("radio", { name: "Yes" })).not.toBeChecked();
+      await expectNoSidewaysScroll(page);
+      await capture(page, "mobile-voice-alignment-questionnaire");
+    } finally {
+      await admin.from("voice_alignment_requests").delete().eq("id", invite!.id);
+    }
   });
 
   test("staff workspace", async ({ page }) => {

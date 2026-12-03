@@ -2,11 +2,16 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { getPathForRole } from "@/lib/auth";
+import {
+  EMAIL_IN_USE_MESSAGE,
+  provisionMinistry,
+  REGISTRATION_FAILED_MESSAGE,
+} from "@/lib/registration";
 import { safeRedirectPath } from "@/lib/safe-redirect";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/supabase/types";
 
@@ -41,8 +46,6 @@ const EMAIL_RATE_LIMIT_MESSAGE =
   "Too many email requests. Please wait a few minutes and try again.";
 const INVALID_CREDENTIALS_MESSAGE =
   "We couldn't sign you in with those credentials. Please check your email and password and try again.";
-const EMAIL_IN_USE_MESSAGE =
-  "An account already exists for this email. Try signing in instead.";
 const INVALID_MAGIC_LINK_MESSAGE =
   "This sign-in link is invalid or has expired. Please request a new one.";
 const PASSWORD_TOO_SHORT_MESSAGE = "Password must be at least 8 characters.";
@@ -76,19 +79,6 @@ function getBaseUrl() {
   }
 
   return "http://localhost:3000";
-}
-
-function getServiceRoleClient() {
-  return createAdminClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    },
-  );
 }
 
 function normalizeAuthErrorMessage(message: string) {
@@ -225,51 +215,27 @@ export async function register(values: {
     return { error: normalizeAuthErrorMessage(error.message) };
   }
 
-  const userId = data.user?.id;
-
-  if (!userId) {
-    return { error: "We could not create your account. Please try again." };
+  if (!data.user) {
+    return { error: REGISTRATION_FAILED_MESSAGE };
   }
 
-  const admin = getServiceRoleClient();
   const normalizedEin = parsed.data.ein.replace(/\D/g, "");
   const formattedEin = `${normalizedEin.slice(0, 2)}-${normalizedEin.slice(2)}`;
-
-  const { data: organization, error: organizationError } = await admin
-    .from("organizations")
-    .insert({
-      ein: formattedEin,
-      legal_name: parsed.data.organizationLegalName,
-      status: "inquiry_submitted",
-    })
-    .select("id")
-    .single();
-
-  if (organizationError || !organization) {
-    return {
-      error:
-        organizationError?.message ??
-        "We could not create your organization record.",
-    };
-  }
-
-  const { error: profileError } = await admin.from("profiles").insert({
-    id: userId,
-    organization_id: organization.id,
-    role: "ministry",
+  const provisioned = await provisionMinistry({
+    admin: createAdminClient(),
+    ein: formattedEin,
+    isNewUser: (data.user.identities?.length ?? 0) > 0,
+    legalName: parsed.data.organizationLegalName,
+    userId: data.user.id,
   });
 
-  if (profileError) {
-    return { error: profileError.message };
-  }
+  if (!provisioned.ok) {
+    if (data.session) {
+      // Sign-up signed this browser in as a user that no longer exists.
+      await supabase.auth.signOut();
+    }
 
-  const { error: applicationError } = await admin.from("applications").insert({
-    organization_id: organization.id,
-    status: "inquiry_submitted",
-  });
-
-  if (applicationError) {
-    return { error: applicationError.message };
+    return { error: provisioned.error };
   }
 
   if (data.session) {
