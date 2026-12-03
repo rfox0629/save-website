@@ -1,0 +1,216 @@
+import { expect, test } from "@playwright/test";
+
+import { adminClient } from "./support/env";
+import { mockOpenAICalls, tinyPdf } from "./support/fixtures";
+import { loadRunState } from "./support/identities";
+import { signIn, tickOption } from "./support/ui";
+
+/**
+ * Stage 3 — SAVE approves the inquiry, the ministry completes the Complete
+ * Application with a document, and the assessment pipeline scores it.
+ */
+test.describe.serial("inquiry approval and Complete Application", () => {
+  test("staff find the inquiry in the queue and approve it", async ({ page }) => {
+    const state = loadRunState();
+    await signIn(page, state.author, "/dashboard");
+    await expect(page).toHaveURL(/\/dashboard/);
+
+    await page
+      .locator("tr", { hasText: state.ministry.organizationName })
+      .getByRole("link", { name: "Open" })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/applications/${state.applicationId}`));
+
+    const decision = page.locator("#decision");
+    await decision.getByRole("button", { name: "Approve inquiry" }).click();
+    await decision
+      .getByRole("button", { name: "Approve and open the assessment" })
+      .click();
+
+    const admin = adminClient();
+    await expect
+      .poll(
+        async () =>
+          (
+            await admin
+              .from("applications")
+              .select("status")
+              .eq("id", state.applicationId!)
+              .single()
+          ).data?.status,
+        { timeout: 20_000 },
+      )
+      .toBe("inquiry_approved");
+
+    const { data: events } = await admin
+      .from("inquiry_events")
+      .select("kind")
+      .eq("application_id", state.applicationId!);
+    const kinds = (events ?? []).map((event) => event.kind);
+    expect(kinds).toContain("submitted");
+    expect(kinds).toContain("approved");
+  });
+
+  test("the ministry completes and submits the Complete Application", async ({
+    page,
+  }) => {
+    const state = loadRunState();
+    await signIn(page, state.ministry, "/portal");
+    await page.getByRole("link", { name: "Open Complete Application" }).click();
+    await expect(page).toHaveURL(/\/portal\/application/);
+    await expect(page.getByText(/Step 1 of 8/i)).toBeVisible();
+
+    const next = async (step: number) => {
+      await page.getByRole("button", { name: "Next", exact: true }).click();
+      await expect(page.getByText(new RegExp(`Step ${step} of 8`, "i"))).toBeVisible({
+        timeout: 20_000,
+      });
+    };
+
+    // 1 Leadership Character
+    await page
+      .locator('[name="leader_conversion_narrative"]')
+      .fill("E2E fixture narrative: came to faith through a campus ministry.");
+    await next(2);
+
+    // 2 Doctrinal Depth
+    await page
+      .locator('[name="gospel_presentation"]')
+      .fill("E2E fixture: salvation by grace through faith in Christ alone.");
+    await next(3);
+
+    // 3 Governance
+    await page.locator('[name="independent_board_count"]').fill("3");
+    await page.locator('[name="board_meeting_frequency"]').selectOption("Quarterly");
+    await next(4);
+
+    // 4 Financial Stewardship
+    await page.locator('[name="program_expense_pct"]').fill("80");
+    await page.locator('[name="overhead_expense_pct"]').fill("20");
+    await next(5);
+
+    // 5 Fruit & Effectiveness
+    await page.locator('[name="primary_output_unit"]').fill("Disciples trained");
+    await page.locator('[name="primary_output_count"]').fill("40");
+    await page
+      .locator('[name="theory_of_change"]')
+      .fill("E2E fixture: trained disciples start groups that train others.");
+    await page
+      .locator('[name="spiritual_measurement_method"]')
+      .fill("E2E fixture: quarterly check-ins with each group leader.");
+    await page
+      .locator('[name="case_study_1"]')
+      .fill("E2E fixture: one volunteer now leads three neighbourhood groups.");
+    await next(6);
+
+    // 6 External Relationships — references are fictional .test addresses.
+    for (const n of [1, 2, 3]) {
+      await page.locator(`[name="ref_${n}_name"]`).fill(`E2E Reference ${n}`);
+      await page.locator(`[name="ref_${n}_role"]`).fill("Pastor");
+      await page
+        .locator(`[name="ref_${n}_email"]`)
+        .fill(`e2e-ref-${n}-${state.runId}@example.test`);
+      await page.locator(`[name="ref_${n}_relationship"]`).fill("Local partner");
+    }
+    await next(7);
+
+    // 7 Strategy
+    for (const field of [
+      "strategy_description",
+      "three_year_plan",
+      "funding_impact",
+      "funding_reduction_response",
+    ]) {
+      await page
+        .locator(`[name="${field}"]`)
+        .fill(`E2E fixture answer for ${field.replace(/_/g, " ")}.`);
+    }
+    await next(8);
+
+    // 8 Documents & Attestation — a document uploads the moment it is chosen.
+    await page
+      .locator("div.space-y-2", { hasText: "Current bylaws" })
+      .locator('input[type="file"]')
+      .setInputFiles({
+        name: "e2e-bylaws.pdf",
+        mimeType: "application/pdf",
+        buffer: tinyPdf("bylaws"),
+      });
+    await expect(page.getByText(/Uploaded: e2e-bylaws\.pdf/)).toBeVisible({
+      timeout: 30_000,
+    });
+
+    await tickOption(page, "All information provided is accurate");
+    await tickOption(page, "I authorize SAVE to contact the references");
+    await page.locator('[name="signatory_name"]').fill("E2E Lead Leader");
+    await page.locator('[name="signatory_title"]').fill("Executive Director");
+    await page.getByRole("button", { name: "Submit Vetting" }).click();
+
+    await expect(
+      page.getByText(/being processed|have been submitted/i).first(),
+    ).toBeVisible({ timeout: 30_000 });
+
+    const admin = adminClient();
+    const { data: vetting } = await admin
+      .from("vetting_responses")
+      .select("submitted_at")
+      .eq("application_id", state.applicationId!)
+      .single();
+    expect(vetting?.submitted_at).not.toBeNull();
+
+    const { data: documents } = await admin
+      .from("documents")
+      .select("document_type, reviewed, storage_path, uploaded_by")
+      .eq("application_id", state.applicationId!);
+    expect(documents).toHaveLength(1);
+    expect(documents?.[0]?.reviewed).toBe(false);
+    expect(documents?.[0]?.storage_path.startsWith(`${state.organizationId}/`)).toBe(true);
+    expect(documents?.[0]?.uploaded_by).toBeTruthy();
+  });
+
+  test("the assessment pipeline scores the application", async () => {
+    const state = loadRunState();
+    const admin = adminClient();
+
+    await expect
+      .poll(
+        async () =>
+          (
+            await admin
+              .from("applications")
+              .select("status")
+              .eq("id", state.applicationId!)
+              .single()
+          ).data?.status,
+        { timeout: 90_000, intervals: [2_000] },
+      )
+      .toBe("under_review");
+
+    const { data: score } = await admin
+      .from("scores")
+      .select("id, total_score, is_hard_stop")
+      .eq("application_id", state.applicationId!)
+      .single();
+    expect(score?.is_hard_stop).toBe(false);
+    expect(typeof score?.total_score).toBe("number");
+
+    const { count: components } = await admin
+      .from("score_components")
+      .select("id", { count: "exact", head: true })
+      .eq("score_id", score!.id);
+    expect(components ?? 0).toBeGreaterThan(0);
+
+    const { data: checks } = await admin
+      .from("external_checks")
+      .select("source")
+      .eq("application_id", state.applicationId!);
+    const sources = (checks ?? []).map((check) => check.source);
+    // The AI checks ran against the OpenAI stand-in, not the real service.
+    expect(sources).toContain("bylaws_analysis");
+    expect(sources).toContain("news_search");
+
+    const endpoints = (await mockOpenAICalls()).map((call) => call.endpoint);
+    expect(endpoints).toContain("responses.document");
+    expect(endpoints).toContain("responses.search");
+  });
+});

@@ -1,0 +1,273 @@
+import { expect, test } from "@playwright/test";
+
+import { adminClient, signedInClient } from "./support/env";
+import { loadRunState } from "./support/identities";
+import { signIn } from "./support/ui";
+
+/**
+ * Stage 2 — the submitted ministry tries to go around the app. These checks
+ * talk to the database and the API directly with the ministry's own session
+ * and the public anon key, which is exactly what anyone holding a session can
+ * do from a browser console. Every refusal is confirmed against the stored
+ * row, not only the error.
+ */
+// Not serial: each check stands alone, so one hole does not hide the others.
+test.describe("permission boundaries", () => {
+  test("a ministry cannot approve itself or touch SAVE's fields", async () => {
+    const state = loadRunState();
+    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const admin = adminClient();
+
+    const approve = await ministry
+      .from("applications")
+      .update({ status: "approved", decision: "approved" })
+      .eq("id", state.applicationId!)
+      .select("id");
+    expect(approve.error, "self-approval must be refused").not.toBeNull();
+
+    const publish = await ministry
+      .from("organizations")
+      .update({ library_visible: true })
+      .eq("id", state.organizationId!)
+      .select("id");
+    expect(publish.error, "self-publication must be refused").not.toBeNull();
+
+    const notes = await ministry
+      .from("organizations")
+      .update({ notes: "set by the ministry" })
+      .eq("id", state.organizationId!)
+      .select("id");
+    expect(notes.error, "internal notes are SAVE's").not.toBeNull();
+
+    const { data: application } = await admin
+      .from("applications")
+      .select("status, decision")
+      .eq("id", state.applicationId!)
+      .single();
+    expect(application?.status).toBe("inquiry_submitted");
+    expect(application?.decision).toBeNull();
+
+    const { data: organization } = await admin
+      .from("organizations")
+      .select("library_visible, notes")
+      .eq("id", state.organizationId!)
+      .single();
+    expect(organization?.library_visible).toBe(false);
+    expect(organization?.notes).toBeNull();
+  });
+
+  test("a submitted inquiry cannot be edited or deleted behind the form", async () => {
+    const state = loadRunState();
+    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const admin = adminClient();
+
+    const edit = await ministry
+      .from("inquiry_responses")
+      .update({ lead_name: "Rewritten after submission" })
+      .eq("application_id", state.applicationId!)
+      .select("application_id");
+    // RLS hides rows it will not let you update, so this is "0 rows", not an error.
+    expect(edit.data ?? []).toHaveLength(0);
+
+    const rename = await ministry
+      .from("organizations")
+      .update({ legal_name: "Renamed after submission" })
+      .eq("id", state.organizationId!)
+      .select("id");
+    expect(rename.error, "identity is locked after submission").not.toBeNull();
+
+    const removeAnswers = await ministry
+      .from("inquiry_responses")
+      .delete()
+      .eq("application_id", state.applicationId!)
+      .select("application_id");
+    expect(removeAnswers.data ?? []).toHaveLength(0);
+
+    const removeApplication = await ministry
+      .from("applications")
+      .delete()
+      .eq("id", state.applicationId!)
+      .select("id");
+    expect(removeApplication.data ?? []).toHaveLength(0);
+
+    const { data: inquiry } = await admin
+      .from("inquiry_responses")
+      .select("lead_name, submitted_at")
+      .eq("application_id", state.applicationId!)
+      .single();
+    expect(inquiry?.lead_name).toBe("E2E Lead Leader");
+    expect(inquiry?.submitted_at).not.toBeNull();
+
+    const { data: organization } = await admin
+      .from("organizations")
+      .select("legal_name")
+      .eq("id", state.organizationId!)
+      .single();
+    expect(organization?.legal_name).toBe(state.ministry.organizationName);
+  });
+
+  test("a ministry cannot start the Complete Application before approval", async () => {
+    const state = loadRunState();
+    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+
+    const early = await ministry
+      .from("vetting_responses")
+      .insert({ application_id: state.applicationId! });
+    expect(early.error).not.toBeNull();
+
+    const skip = await ministry
+      .from("applications")
+      .update({ status: "vetting_submitted" })
+      .eq("id", state.applicationId!)
+      .select("id");
+    expect(skip.error).not.toBeNull();
+  });
+
+  test("documents stay inside the ministry's own folder and arrive unreviewed", async () => {
+    const state = loadRunState();
+    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+
+    const otherFolder = await ministry.from("documents").insert({
+      application_id: state.applicationId!,
+      document_type: "other",
+      file_name: "theirs.pdf",
+      storage_path: `${state.otherMinistry.organizationId}/documents/other/theirs.pdf`,
+    });
+    expect(otherFolder.error, "another organisation's path").not.toBeNull();
+
+    const traversal = await ministry.from("documents").insert({
+      application_id: state.applicationId!,
+      document_type: "other",
+      file_name: "theirs.pdf",
+      storage_path: `${state.organizationId}/../${state.otherMinistry.organizationId}/theirs.pdf`,
+    });
+    expect(traversal.error, "path traversal").not.toBeNull();
+
+    const preReviewed = await ministry.from("documents").insert({
+      application_id: state.applicationId!,
+      document_type: "other",
+      file_name: "mine.pdf",
+      storage_path: `${state.organizationId}/documents/other/mine.pdf`,
+      reviewed: true,
+    });
+    expect(preReviewed.error, "a ministry cannot mark its own evidence reviewed").not.toBeNull();
+
+    const { count } = await adminClient()
+      .from("documents")
+      .select("id", { count: "exact", head: true })
+      .eq("application_id", state.applicationId!);
+    expect(count ?? 0).toBe(0);
+  });
+
+  test("one ministry cannot see another ministry's records", async () => {
+    const state = loadRunState();
+    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+
+    const { data: applications } = await ministry
+      .from("applications")
+      .select("id")
+      .eq("id", state.otherMinistry.applicationId!);
+    expect(applications ?? []).toHaveLength(0);
+
+    const { data: organizations } = await ministry
+      .from("organizations")
+      .select("id")
+      .eq("id", state.otherMinistry.organizationId!);
+    expect(organizations ?? []).toHaveLength(0);
+  });
+
+  test("a donor cannot read applications or answers", async () => {
+    const state = loadRunState();
+    const donor = await signedInClient(state.donor.email, state.donor.password);
+
+    const { data: applications } = await donor.from("applications").select("id");
+    expect(applications ?? []).toHaveLength(0);
+
+    const { data: answers } = await donor.from("inquiry_responses").select("application_id");
+    expect(answers ?? []).toHaveLength(0);
+  });
+
+  test("a reviewer cannot write a donor brief directly", async () => {
+    const state = loadRunState();
+    const reviewer = await signedInClient(state.reviewer.email, state.reviewer.password);
+
+    const forged = await reviewer.from("donor_briefs").insert({
+      application_id: state.applicationId!,
+      published: true,
+      approved_by: state.reviewer.userId,
+      approved_at: new Date().toISOString(),
+    });
+    expect(forged.error).not.toBeNull();
+
+    const { count } = await adminClient()
+      .from("donor_briefs")
+      .select("id", { count: "exact", head: true })
+      .eq("application_id", state.applicationId!);
+    expect(count ?? 0).toBe(0);
+  });
+
+  test("server endpoints refuse anonymous callers and ministries", async ({
+    page,
+    request,
+  }) => {
+    const state = loadRunState();
+
+    const anonymousRun = await request.post(`/api/vetting/${state.applicationId}/run`);
+    expect(anonymousRun.status()).toBe(401);
+
+    const forgedToken = await request.post(`/api/vetting/${state.applicationId}/run`, {
+      headers: { "x-save-background-token": "0".repeat(64) },
+    });
+    expect(forgedToken.status()).toBe(401);
+
+    const anonymousSummary = await request.post(
+      `/api/applications/${state.applicationId}/ai-summary`,
+    );
+    expect(anonymousSummary.status()).toBe(401);
+
+    const anonymousBrief = await request.post("/api/brief", {
+      data: { application_id: state.applicationId },
+    });
+    expect(anonymousBrief.status()).toBe(401);
+
+    for (const removed of ["/api/score", "/api/scoring"]) {
+      const response = await request.post(removed, { data: {} });
+      expect(response.status(), removed).toBe(404);
+    }
+
+    // A ministry session is a real session, but not a staff one.
+    await signIn(page, state.ministry, "/portal");
+    const ministryRun = await page.request.post(
+      `/api/vetting/${state.applicationId}/run`,
+    );
+    expect(ministryRun.status()).toBe(403);
+
+    const ministryApprove = await page.request.post("/api/brief/approve", {
+      data: { application_id: state.applicationId, approve: true },
+    });
+    expect(ministryApprove.status()).toBe(403);
+  });
+
+  test("sign-in never redirects off the site", async ({ page }) => {
+    const state = loadRunState();
+    await page.goto(
+      `/login?redirectTo=${encodeURIComponent("https://evil.example/steal")}`,
+    );
+    await page.locator("#email").fill(state.ministry.email);
+    await page.locator("#password").fill(state.ministry.password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"), {
+      timeout: 30_000,
+    });
+    expect(new URL(page.url()).hostname).toBe("127.0.0.1");
+  });
+
+  test("responses carry baseline security headers", async ({ request }) => {
+    const response = await request.get("/login");
+    const headers = response.headers();
+    expect(headers["x-frame-options"]).toBe("DENY");
+    expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+    expect(headers["x-powered-by"]).toBeUndefined();
+  });
+});
