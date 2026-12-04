@@ -56,7 +56,7 @@ async function getMinistryContext() {
     organizationId: isPreviewMinistry
       ? PREVIEW_ORGANIZATION_ID
       : viewer.organizationId!,
-    supabase: isPreviewMinistry ? createAdminClient() : createClient(),
+    supabase: isPreviewMinistry ? createAdminClient() : await createClient(),
     userId: viewer.userId,
   };
 }

@@ -29,8 +29,8 @@ type ActionResult = {
   success?: boolean;
 };
 
-function getBaseUrl() {
-  const headerList = headers();
+async function getBaseUrl() {
+  const headerList = await headers();
   const origin = headerList.get("origin");
 
   if (origin) {
@@ -117,7 +117,7 @@ export async function approveDonorRequest(id: string): Promise<ActionResult> {
   }
 
   const invite = await admin.auth.admin.inviteUserByEmail(donorRequest.email, {
-    redirectTo: `${getBaseUrl()}/auth/confirm`,
+    redirectTo: `${await getBaseUrl()}/auth/confirm`,
     data: {
       full_name: donorRequest.full_name,
       role: "donor",

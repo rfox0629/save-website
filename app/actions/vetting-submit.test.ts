@@ -50,7 +50,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({
-  headers: () => new Headers({ host: "127.0.0.1:9" }),
+  headers: async () => new Headers({ host: "127.0.0.1:9" }),
 }));
 vi.mock("next/navigation", () => ({
   redirect: (path: string) => {

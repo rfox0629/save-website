@@ -165,11 +165,10 @@ function isAiSummaryOutdated(
   return updatedMs > generatedMs;
 }
 
-export default async function ApplicationWorkspacePage({
-  params,
-}: {
-  params: { id: string };
+export default async function ApplicationWorkspacePage(props: {
+  params: Promise<{ id: string }>;
 }) {
+  const params = await props.params;
   const [data, viewer] = await Promise.all([
     getApplicationDetail(params.id),
     getViewerContext(),

@@ -46,7 +46,7 @@ function portal(
 }
 
 async function renderPortal(searchParams: { welcome?: string } = {}) {
-  render(await PortalPage({ searchParams }));
+  render(await PortalPage({ searchParams: Promise.resolve(searchParams) }));
 }
 
 beforeEach(() => {

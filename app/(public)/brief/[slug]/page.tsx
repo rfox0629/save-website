@@ -6,14 +6,13 @@ import { getPublishedBriefBySlug } from "@/lib/brief";
 import { toBriefFormData } from "@/lib/brief-shared";
 
 type PublicBriefPageProps = {
-  params: {
+  params: Promise<{
     slug: string;
-  };
+  }>;
 };
 
-export default async function PublicBriefPage({
-  params,
-}: PublicBriefPageProps) {
+export default async function PublicBriefPage(props: PublicBriefPageProps) {
+  const params = await props.params;
   const data = await getPublishedBriefBySlug(params.slug);
 
   if (!data) {

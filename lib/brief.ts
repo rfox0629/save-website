@@ -175,7 +175,7 @@ export async function getBriefEditorData(
   }
 
   const resolvedBrief = brief as DonorBrief | null;
-  const baseUrl = getRequestBaseUrl();
+  const baseUrl = await getRequestBaseUrl();
 
   let approvedByEmail: string | null = null;
   if (resolvedBrief?.approved_by) {

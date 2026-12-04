@@ -4,15 +4,16 @@ import { NonprofitCompare } from "@/components/compare/nonprofit-compare";
 import { getReviewerComparisonPageData } from "@/lib/compare";
 
 type ReviewerComparePageProps = {
-  searchParams?: {
+  searchParams?: Promise<{
     left?: string;
     right?: string;
-  };
+  }>;
 };
 
-export default async function ReviewerComparePage({
-  searchParams,
-}: ReviewerComparePageProps) {
+export default async function ReviewerComparePage(
+  props: ReviewerComparePageProps,
+) {
+  const searchParams = await props.searchParams;
   const data = await getReviewerComparisonPageData(
     searchParams?.left,
     searchParams?.right,

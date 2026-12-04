@@ -8,14 +8,15 @@ import {
 } from "@/lib/voice-alignment-invite";
 
 type VoiceAlignmentPublicPageProps = {
-  params: {
+  params: Promise<{
     token: string;
-  };
+  }>;
 };
 
-export default async function VoiceAlignmentPublicPage({
-  params,
-}: VoiceAlignmentPublicPageProps) {
+export default async function VoiceAlignmentPublicPage(
+  props: VoiceAlignmentPublicPageProps,
+) {
+  const params = await props.params;
   const invite = await getVoiceAlignmentInviteByToken(params.token);
 
   if (!invite?.request || !invite.organization || !invite.application) {

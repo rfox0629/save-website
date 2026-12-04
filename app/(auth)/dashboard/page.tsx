@@ -31,11 +31,11 @@ import { getViewerContext } from "@/lib/view-mode";
 import { cn } from "@/lib/utils";
 
 type DashboardPageProps = {
-  searchParams?: {
+  searchParams?: Promise<{
     flagSeverity?: string;
     scoreRange?: string;
     status?: string;
-  };
+  }>;
 };
 
 const STATUS_OPTIONS = [
@@ -65,9 +65,8 @@ function daysSince(value: string | null | undefined) {
   return Math.max(0, Math.floor((Date.now() - then) / 86_400_000));
 }
 
-export default async function DashboardPage({
-  searchParams,
-}: DashboardPageProps) {
+export default async function DashboardPage(props: DashboardPageProps) {
+  const searchParams = await props.searchParams;
   const [data, viewer, reviewers] = await Promise.all([
     getDashboardData({
       flagSeverity: searchParams?.flagSeverity,

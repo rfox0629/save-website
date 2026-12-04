@@ -26,7 +26,7 @@ function normalizeViewMode(value: string | null | undefined): ViewMode {
 }
 
 export async function getViewerContext(): Promise<ViewerContext> {
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -58,7 +58,9 @@ export async function getViewerContext(): Promise<ViewerContext> {
     ? null
     : (resolvedProfile?.role ?? null);
   const canPreview = canUsePreviewMode(realRole);
-  const storedMode = normalizeViewMode(cookies().get(VIEW_MODE_COOKIE)?.value);
+  const storedMode = normalizeViewMode(
+    (await cookies()).get(VIEW_MODE_COOKIE)?.value,
+  );
 
   return {
     canPreview,

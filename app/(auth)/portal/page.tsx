@@ -18,9 +18,9 @@ const PORTAL_STEPS = [
 ] as const;
 
 type PortalPageProps = {
-  searchParams?: {
+  searchParams?: Promise<{
     welcome?: string;
-  };
+  }>;
 };
 
 function TimelineStep({
@@ -68,7 +68,8 @@ function TimelineStep({
   );
 }
 
-export default async function PortalPage({ searchParams }: PortalPageProps) {
+export default async function PortalPage(props: PortalPageProps) {
+  const searchParams = await props.searchParams;
   const {
     application,
     canPreview,

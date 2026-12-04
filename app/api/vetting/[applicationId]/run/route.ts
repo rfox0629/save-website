@@ -21,7 +21,7 @@ export const maxDuration = 60;
  * so a ministry could otherwise re-score itself at will.
  */
 async function verifyAccess(applicationId: string) {
-  const requestToken = headers().get("x-save-background-token");
+  const requestToken = (await headers()).get("x-save-background-token");
 
   if (isValidVettingRunToken(applicationId, requestToken)) {
     return { status: 200 as const };
@@ -40,8 +40,9 @@ async function verifyAccess(applicationId: string) {
 
 export async function POST(
   _request: Request,
-  { params }: { params: { applicationId: string } },
+  props: { params: Promise<{ applicationId: string }> },
 ) {
+  const params = await props.params;
   const access = await verifyAccess(params.applicationId);
 
   if ("error" in access) {

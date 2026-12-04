@@ -11,9 +11,9 @@ import { headers } from "next/headers";
  * `http://localhost:3000` in production. Falls back to the configured site URL,
  * then the production origin. Never localhost.
  */
-export function getRequestBaseUrl() {
+export async function getRequestBaseUrl() {
   try {
-    const headerList = headers();
+    const headerList = await headers();
     const origin = headerList.get("origin");
     if (origin) {
       return origin;

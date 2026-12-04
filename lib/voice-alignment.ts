@@ -178,9 +178,9 @@ export function getVoiceAlignmentStatus(
  * failure class as the magic-link Site URL bug). Falls back to the configured
  * site URL, then the production origin — never localhost.
  */
-export function getRequestBaseUrl() {
+export async function getRequestBaseUrl() {
   try {
-    const headerList = headers();
+    const headerList = await headers();
     const origin = headerList.get("origin");
     if (origin) {
       return origin;
@@ -478,7 +478,7 @@ export async function createVoiceAlignmentRequest(
   const request = data as VoiceAlignmentRequest;
 
   return {
-    inviteUrl: `${getBaseUrl()}/voice-alignment/${request.invite_token}`,
+    inviteUrl: `${await getBaseUrl()}/voice-alignment/${request.invite_token}`,
     request,
   };
 }

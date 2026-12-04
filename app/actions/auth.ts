@@ -53,7 +53,7 @@ const GENERIC_AUTH_FAILURE_MESSAGE =
   "We couldn't complete that sign-in request. Please try again.";
 
 async function getRoleRedirect(userId: string) {
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data: profile } = await supabase
     .from("profiles")
     .select("role")
@@ -63,8 +63,8 @@ async function getRoleRedirect(userId: string) {
   return getPathForRole((profile as Pick<Profile, "role"> | null)?.role);
 }
 
-function getBaseUrl() {
-  const headerList = headers();
+async function getBaseUrl() {
+  const headerList = await headers();
   const origin = headerList.get("origin");
 
   if (origin) {
@@ -150,7 +150,7 @@ export async function login(values: {
     return { error: parsed.error.issues[0]?.message };
   }
 
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithPassword(parsed.data);
 
   if (error) {
@@ -175,12 +175,12 @@ export async function sendMagicLink(values: {
     return { error: parsed.error.issues[0]?.message };
   }
 
-  const supabase = createClient();
+  const supabase = await createClient();
   const nextPath = safeRedirectPath(parsed.data.redirectTo, "/auth/confirm");
   const { error } = await supabase.auth.signInWithOtp({
     email: parsed.data.email,
     options: {
-      emailRedirectTo: `${getBaseUrl()}/auth/confirm?next=${encodeURIComponent(
+      emailRedirectTo: `${await getBaseUrl()}/auth/confirm?next=${encodeURIComponent(
         nextPath,
       )}`,
     },
@@ -205,7 +205,7 @@ export async function register(values: {
     return { error: parsed.error.issues[0]?.message };
   }
 
-  const supabase = createClient();
+  const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email: parsed.data.email,
     password: parsed.data.password,
@@ -255,7 +255,7 @@ export async function register(values: {
 }
 
 export async function logout() {
-  const supabase = createClient();
+  const supabase = await createClient();
   await supabase.auth.signOut();
 
   redirect("/login");

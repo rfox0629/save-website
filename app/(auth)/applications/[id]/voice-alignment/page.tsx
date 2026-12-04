@@ -17,11 +17,10 @@ import { getViewerContext } from "@/lib/view-mode";
  * ever attributes a finding back to the person who gave it — ministries,
  * donors and the public see only the unattributed synthesis.
  */
-export default async function VoiceAlignmentPage({
-  params,
-}: {
-  params: { id: string };
+export default async function VoiceAlignmentPage(props: {
+  params: Promise<{ id: string }>;
 }) {
+  const params = await props.params;
   const [data, viewer] = await Promise.all([
     getApplicationDetail(params.id),
     getViewerContext(),
@@ -68,7 +67,7 @@ export default async function VoiceAlignmentPage({
       <div className="mt-7">
         <VoiceAlignmentManager
           applicationId={params.id}
-          baseUrl={getRequestBaseUrl()}
+          baseUrl={await getRequestBaseUrl()}
           organizationName={data.organization.legal_name}
           summary={data.voiceAlignment}
         />

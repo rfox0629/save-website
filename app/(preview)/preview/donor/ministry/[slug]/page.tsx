@@ -37,19 +37,17 @@ export function generateStaticParams() {
   return MINISTRIES.map((ministry) => ({ slug: ministry.slug }));
 }
 
-export function generateMetadata({
-  params,
-}: {
-  params: { slug: string };
-}): Metadata {
+export async function generateMetadata(props: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const params = await props.params;
   return { title: getMinistry(params.slug).name };
 }
 
-export default function DonorMinistryDetailPage({
-  params,
-}: {
-  params: { slug: string };
+export default async function DonorMinistryDetailPage(props: {
+  params: Promise<{ slug: string }>;
 }) {
+  const params = await props.params;
   const ministry = getMinistry(params.slug);
   const gifts = GIFTS.filter((gift) => gift.ministrySlug === ministry.slug);
   const givenThisYear = gifts.reduce((total, gift) => total + gift.amount, 0);

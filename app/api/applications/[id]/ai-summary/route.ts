@@ -10,8 +10,9 @@ export const maxDuration = 60;
 
 export async function POST(
   _request: Request,
-  { params }: { params: { id: string } },
+  props: { params: Promise<{ id: string }> },
 ) {
+  const params = await props.params;
   // Staff only: the synthesis is built from internal notes and diligence,
   // costs a paid AI call, and regenerating it revokes brief approval.
   return runStaffRoute("Unable to generate AI summary.", async () => {

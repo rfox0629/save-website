@@ -14,8 +14,9 @@ import { runStaffRoute } from "@/lib/staff-route";
  */
 export async function POST(
   request: Request,
-  { params }: { params: { id: string } },
+  props: { params: Promise<{ id: string }> },
 ) {
+  const params = await props.params;
   return runStaffRoute("Unable to record this inquiry decision.", async () => {
     const body = (await request.json().catch(() => null)) as {
       action?: unknown;

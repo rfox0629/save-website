@@ -9,8 +9,9 @@ export const maxDuration = 60;
 
 export async function POST(
   _request: Request,
-  { params }: { params: { id: string } },
+  props: { params: Promise<{ id: string }> },
 ) {
+  const params = await props.params;
   return runStaffRoute("Unable to generate alignment summary.", async () => {
     const result = await generateVoiceAlignmentSummary(params.id);
 

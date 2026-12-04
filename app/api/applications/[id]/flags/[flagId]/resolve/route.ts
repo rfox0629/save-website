@@ -5,8 +5,9 @@ import { runStaffRoute } from "@/lib/staff-route";
 
 export async function POST(
   request: Request,
-  { params }: { params: { flagId: string; id: string } },
+  props: { params: Promise<{ flagId: string; id: string }> },
 ) {
+  const params = await props.params;
   return runStaffRoute("Unable to resolve flag.", async () => {
     const body = await request.json().catch(() => null);
 
