@@ -20,7 +20,7 @@ export NEXT_PUBLIC_SITE_URL="http://127.0.0.1:${E2E_PORT:-3100}"
 export NEXT_TELEMETRY_DISABLED=1
 
 if [ -z "${SKIP_BUILD:-}" ]; then
-  npx next build ${NEXT_BUILD_FLAGS:-}
+  npm run build -- ${NEXT_BUILD_FLAGS:-}
 fi
 
 npx playwright test "$@"
