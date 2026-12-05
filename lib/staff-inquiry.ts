@@ -1,3 +1,7 @@
+import {
+  EXPLICIT_ANSWERS_MARKER,
+  RETIRED_INQUIRY_DEFAULTS,
+} from "@/lib/inquiry";
 import type { Database, Organizations } from "@/lib/supabase/types";
 
 /**
@@ -276,4 +280,108 @@ export function buildInquirySections(
       ),
     ]),
   ];
+}
+
+/**
+ * Which answers of an inquiry saved before explicit selection was required
+ * equal the option the form used to pre-select. Each may be the ministry's
+ * real answer or a default it never changed; the record cannot say which, so
+ * staff confirm it with the ministry. Nothing is rewritten: the answers stay
+ * exactly as submitted.
+ *
+ * An inquiry saved by the current form carries `EXPLICIT_ANSWERS_MARKER` and
+ * returns nothing, because every answer in it was chosen.
+ */
+export function answersMatchingRetiredDefaults(
+  organization: OrganizationLike,
+  inquiry: InquiryRow | null | undefined,
+): string[] {
+  if (!inquiry) {
+    return [];
+  }
+
+  const raw = rawRecord(inquiry.raw_data);
+
+  if (raw.answer_form === EXPLICIT_ANSWERS_MARKER) {
+    return [];
+  }
+
+  const defaults = RETIRED_INQUIRY_DEFAULTS;
+  const stored: Array<[string, unknown, unknown]> = [
+    [
+      "State of incorporation",
+      organization.state_of_incorporation,
+      defaults.state_of_incorporation,
+    ],
+    ["Entity type", entityType(organization.entity_type), defaults.entity_type],
+    [
+      "Geographic scope",
+      organization.geographic_scope?.[0],
+      defaults.geographic_scope,
+    ],
+    ["Years in role", inquiry.years_in_role, defaults.years_in_role],
+    [
+      "Theological education",
+      inquiry.theological_education,
+      defaults.theological_education,
+    ],
+    [
+      "Ordination status",
+      inquiry.ordination_status,
+      defaults.ordination_status,
+    ],
+    ["Board size", inquiry.board_size, defaults.board_size],
+    [
+      "Board compensation",
+      rawText(raw, "board_compensated"),
+      defaults.board_compensated,
+    ],
+    ["Denomination", inquiry.denomination, defaults.denomination],
+    [
+      "Doctrinal statement published",
+      rawBoolean(raw, "doctrinal_statement_public"),
+      defaults.doctrinal_statement_public,
+    ],
+    [
+      "View of scripture",
+      inquiry.scripture_position,
+      defaults.scripture_position,
+    ],
+    ["Gospel clarity", inquiry.gospel_clarity, defaults.gospel_clarity],
+    ["Baptism position", inquiry.baptism_position, defaults.baptism_position],
+    [
+      "Annual revenue range",
+      inquiry.annual_revenue_range,
+      defaults.annual_revenue_range,
+    ],
+    [
+      "Files Form 990",
+      rawText(raw, "files_990") ?? yesNo(inquiry.files_990),
+      defaults.files_990,
+    ],
+    ["Audit level", inquiry.audit_level, defaults.audit_level],
+    [
+      "Board-approved budget",
+      inquiry.board_approved_budget,
+      defaults.board_approved_budget,
+    ],
+    ["People reached annually", inquiry.annual_reach, defaults.annual_reach],
+    ["References available", inquiry.has_references, defaults.has_references],
+    ["Legal action", inquiry.legal_action, defaults.legal_action],
+    ["Moral failure", inquiry.moral_failure, defaults.moral_failure],
+    [
+      "Financial investigation",
+      inquiry.financial_investigation,
+      defaults.financial_investigation,
+    ],
+    [
+      "How they heard about SAVE",
+      inquiry.referral_source,
+      defaults.referral_source,
+    ],
+  ];
+
+  return stored
+    .filter(([, value, retired]) => value === retired)
+    .map(([label]) => label);
 }

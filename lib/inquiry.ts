@@ -207,7 +207,24 @@ export const REFERRAL_SOURCE_OPTIONS = [
   "Other",
 ] as const;
 
-const yesNoSchema = z.boolean();
+/**
+ * A number the ministry must enter. Blank and null stay unanswered rather than
+ * coercing to 0, which would read as an answer.
+ */
+function entered<T extends z.ZodType>(schema: T) {
+  return z.preprocess(
+    (value) => (value === null || value === "" ? undefined : value),
+    schema,
+  );
+}
+
+/**
+ * A Yes or No the ministry must give on purpose. An unanswered question is
+ * never read as either answer: it fails with the question's own message.
+ */
+function yesNo(message: string) {
+  return z.boolean({ error: message });
+}
 const optionalUrl = z
   .string()
   .trim()
@@ -235,21 +252,25 @@ export const organizationIdentitySchema = z.object({
     error: "Select a state of incorporation.",
   }),
   website_url: optionalUrl,
-  year_founded: z.coerce
-    .number({ error: "Enter a valid 4-digit year." })
-    .int()
-    .min(1000, "Enter a valid 4-digit year.")
-    .max(new Date().getFullYear(), "Year cannot be in the future."),
+  year_founded: entered(
+    z.coerce
+      .number({ error: "Enter a valid 4-digit year." })
+      .int()
+      .min(1000, "Enter a valid 4-digit year.")
+      .max(new Date().getFullYear(), "Year cannot be in the future."),
+  ),
 });
 
 export const leadershipSchema = z.object({
   board_compensated: z.enum(BOARD_COMPENSATED_OPTIONS, {
     error: "Select a board compensation option.",
   }),
-  board_size: z.coerce
-    .number({ error: "Enter board size." })
-    .int()
-    .min(1, "Board size must be at least 1."),
+  board_size: entered(
+    z.coerce
+      .number({ error: "Enter board size." })
+      .int()
+      .min(1, "Board size must be at least 1."),
+  ),
   lead_name: z.string().min(2, "Lead name is required."),
   ordaining_body: z.string().trim().optional(),
   ordination_status: z.enum(ORDINATION_STATUS_OPTIONS, {
@@ -258,10 +279,12 @@ export const leadershipSchema = z.object({
   theological_education: z.enum(THEOLOGICAL_EDUCATION_OPTIONS, {
     error: "Select theological education.",
   }),
-  years_in_role: z.coerce
-    .number({ error: "Enter years in role." })
-    .int()
-    .min(0, "Years in role cannot be negative."),
+  years_in_role: entered(
+    z.coerce
+      .number({ error: "Enter years in role." })
+      .int()
+      .min(0, "Years in role cannot be negative."),
+  ),
 });
 
 export const theologicalFoundationSchema = z.object({
@@ -271,7 +294,9 @@ export const theologicalFoundationSchema = z.object({
   denomination: z.enum(DENOMINATION_OPTIONS, {
     error: "Select a denomination.",
   }),
-  doctrinal_statement_public: yesNoSchema,
+  doctrinal_statement_public: yesNo(
+    "Say whether your doctrinal statement is public.",
+  ),
   doctrinal_statement_url: optionalUrl,
   gospel_clarity: z.enum(GOSPEL_CLARITY_OPTIONS, {
     error: "Select gospel clarity.",
@@ -288,7 +313,9 @@ export const financialsSchema = z.object({
   audit_level: z.enum(AUDIT_LEVEL_OPTIONS, {
     error: "Select an audit level.",
   }),
-  board_approved_budget: yesNoSchema,
+  board_approved_budget: yesNo(
+    "Say whether your board approved this year's budget.",
+  ),
   files_990: z.enum(FILES_990_OPTIONS, {
     error: "Select 990 filing status.",
   }),
@@ -298,11 +325,13 @@ export const financialsSchema = z.object({
 });
 
 export const fruitAndReachSchema = z.object({
-  annual_reach: z.coerce
-    .number({ error: "Enter annual reach." })
-    .int()
-    .min(0, "Annual reach cannot be negative."),
-  has_references: yesNoSchema,
+  annual_reach: entered(
+    z.coerce
+      .number({ error: "Enter annual reach." })
+      .int()
+      .min(0, "Annual reach cannot be negative."),
+  ),
+  has_references: yesNo("Say whether you can provide references."),
   key_metric: z
     .string()
     .min(3, "Provide a key metric.")
@@ -318,13 +347,15 @@ export const discernmentSchema = z.object({
     message:
       "You must acknowledge that SAVE will conduct research and contact references.",
   }),
-  financial_investigation: yesNoSchema,
+  financial_investigation: yesNo(
+    "Answer the financial investigation question.",
+  ),
   funding_rationale: z
     .string()
     .min(10, "Explain your funding rationale.")
     .max(500, "Keep this under 500 characters."),
-  legal_action: yesNoSchema,
-  moral_failure: yesNoSchema,
+  legal_action: yesNo("Answer the legal action question."),
+  moral_failure: yesNo("Answer the moral failure question."),
   referral_source: z.enum(REFERRAL_SOURCE_OPTIONS, {
     error: "Select a referral source.",
   }),
@@ -375,47 +406,72 @@ export const inquiryFormSchema = organizationIdentitySchema
 
 export type InquiryFormValues = z.infer<typeof inquiryFormSchema>;
 
-export const inquiryDefaultValues: InquiryFormValues = {
-  annual_reach: 0,
-  annual_revenue_range: "Under $100K",
+/**
+ * What a new inquiry starts with: empty text and empty lists, nothing else.
+ *
+ * Doctrinal, compliance, governance and risk answers have no default. The form
+ * once pre-selected the most favourable option for each ("Faith alone in Christ
+ * alone", "Files 990: Yes", "No" to every risk question), so a ministry could
+ * submit positions it never chose. Every one of them is now a deliberate
+ * selection, and an unanswered question fails validation instead of passing
+ * as a favourable answer.
+ */
+export const inquiryDefaultValues: Partial<InquiryFormValues> = {
   attestation_complete: false,
   attestation_research: false,
+  countries: [],
+  dba_name: "",
+  doctrinal_statement_url: "",
+  ein: "",
+  funding_rationale: "",
+  funding_sources: [],
+  key_metric: "",
+  lead_name: "",
+  legal_name: "",
+  media_presence_url: "",
+  ordaining_body: "",
+  primary_focus: [],
+  website_url: "",
+};
+
+/**
+ * The answers the form pre-selected until explicit selection was required
+ * (December 2026). An inquiry saved before then that holds one of these values
+ * may hold it because the ministry chose it, or because it never changed the
+ * default: the record alone cannot say which. Staff are told, and the answer is
+ * left exactly as submitted.
+ */
+export const RETIRED_INQUIRY_DEFAULTS = {
+  annual_reach: 0,
+  annual_revenue_range: "Under $100K",
   audit_level: "No audit",
   baptism_position: "Believer baptism only",
   board_approved_budget: false,
   board_compensated: "None compensated",
   board_size: 1,
-  countries: [],
-  dba_name: "",
   denomination: "Non-denominational",
   doctrinal_statement_public: false,
-  doctrinal_statement_url: "",
-  ein: "",
   entity_type: "501(c)(3)",
   files_990: "Yes",
   financial_investigation: false,
-  funding_rationale: "",
-  funding_sources: [],
   geographic_scope: "Local",
   gospel_clarity: "Faith alone in Christ alone",
   has_references: false,
-  key_metric: "",
-  lead_name: "",
   legal_action: false,
-  legal_name: "",
-  media_presence_url: "",
   moral_failure: false,
-  ordaining_body: "",
   ordination_status: "Not ordained",
-  primary_focus: [],
   referral_source: "Referral from ministry",
   scripture_position: "Inerrant",
   state_of_incorporation: "Alabama",
   theological_education: "No formal training",
-  website_url: "",
-  year_founded: new Date().getFullYear(),
   years_in_role: 0,
-};
+} as const satisfies Partial<InquiryFormValues>;
+
+/**
+ * Marks an inquiry saved by the form that requires every answer to be chosen.
+ * Its absence means the inquiry was saved before that requirement.
+ */
+export const EXPLICIT_ANSWERS_MARKER = "explicit-answers-v1";
 
 export const inquiryStepTitles = [
   "Organization Identity",

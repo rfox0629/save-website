@@ -57,6 +57,7 @@ import { parseReviewerSummary } from "@/lib/ai/reviewerSummary";
 import { isEvaluationStalled } from "@/lib/evaluation-run";
 import { isInquiryStageStatus } from "@/lib/inquiry-workflow";
 import {
+  answersMatchingRetiredDefaults,
   buildInquirySections,
   getInquirySubmittedAt,
 } from "@/lib/staff-inquiry";
@@ -217,6 +218,13 @@ export default async function ApplicationWorkspacePage({
     vettingSubmittedAt,
   });
 
+  // Answers of an inquiry saved before explicit selection was required that
+  // equal the old pre-selection: staff confirm them rather than trust them.
+  const retiredDefaultAnswers = answersMatchingRetiredDefaults(
+    data.organization,
+    data.inquiry,
+  );
+
   const openFlags = data.flags.filter((flag) => !flag.resolved);
   const recordedChecks = data.externalChecks.filter((check) => check.id);
   const adverseChecks = recordedChecks.filter(
@@ -340,6 +348,18 @@ export default async function ApplicationWorkspacePage({
               />
             ) : (
               <CardBody className="space-y-7">
+                {retiredDefaultAnswers.length > 0 ? (
+                  <Callout
+                    title="Confirm these answers with the ministry"
+                    tone="clay"
+                  >
+                    This inquiry was saved while the form pre-selected an answer
+                    for these questions, and each answer below equals that
+                    pre-selection, so it may be a default the ministry never
+                    changed: {retiredDefaultAnswers.join(", ")}. The answers are
+                    shown exactly as submitted.
+                  </Callout>
+                ) : null}
                 {buildInquirySections(data.organization, data.inquiry).map(
                   (inquirySection) => (
                     <section key={inquirySection.title}>

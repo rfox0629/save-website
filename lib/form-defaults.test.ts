@@ -42,10 +42,11 @@ describe("mergeFormDefaults", () => {
       geographic_scope: undefined,
     });
 
-    // The exact regression: "" became undefined and the enums were wiped.
+    // The exact regression: "" became undefined. Enums have no default any
+    // more (the ministry chooses each), so they stay unanswered.
     expect(merged.legal_name).toBe("");
-    expect(merged.state_of_incorporation).toBe("Alabama");
-    expect(merged.geographic_scope).toBe("Local");
+    expect(merged.state_of_incorporation).toBeUndefined();
+    expect(merged.geographic_scope).toBeUndefined();
   });
 
   it('does not let the serialised "$undefined" marker become a value', () => {
@@ -56,7 +57,7 @@ describe("mergeFormDefaults", () => {
     });
 
     expect(merged.legal_name).toBe("");
-    expect(merged.entity_type).toBe("501(c)(3)");
+    expect(merged.entity_type).toBeUndefined();
     expect(merged.legal_name).not.toBe(UNDEFINED_MARKER);
     expect(merged.entity_type).not.toBe(UNDEFINED_MARKER);
   });
