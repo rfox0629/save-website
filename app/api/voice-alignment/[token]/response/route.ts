@@ -13,8 +13,9 @@ import {
  */
 export async function POST(
   request: Request,
-  { params }: { params: { token: string } },
+  props: { params: Promise<{ token: string }> },
 ) {
+  const params = await props.params;
   const body = await request.json().catch(() => null);
 
   try {

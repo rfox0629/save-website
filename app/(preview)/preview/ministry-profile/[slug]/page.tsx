@@ -31,20 +31,18 @@ export function generateStaticParams() {
   return MINISTRIES.map((ministry) => ({ slug: ministry.slug }));
 }
 
-export function generateMetadata({
-  params,
-}: {
-  params: { slug: string };
-}): Metadata {
+export async function generateMetadata(props: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const params = await props.params;
   const ministry = getMinistry(params.slug);
   return { description: ministry.summary, title: ministry.name };
 }
 
-export default function MinistryProfilePage({
-  params,
-}: {
-  params: { slug: string };
+export default async function MinistryProfilePage(props: {
+  params: Promise<{ slug: string }>;
 }) {
+  const params = await props.params;
   const ministry = getMinistry(params.slug);
 
   return (

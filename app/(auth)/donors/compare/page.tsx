@@ -3,15 +3,14 @@ import { NonprofitCompare } from "@/components/compare/nonprofit-compare";
 import { getDonorComparisonPageData } from "@/lib/compare";
 
 type DonorComparePageProps = {
-  searchParams?: {
+  searchParams?: Promise<{
     left?: string;
     right?: string;
-  };
+  }>;
 };
 
-export default async function DonorComparePage({
-  searchParams,
-}: DonorComparePageProps) {
+export default async function DonorComparePage(props: DonorComparePageProps) {
+  const searchParams = await props.searchParams;
   const data = await getDonorComparisonPageData(
     searchParams?.left,
     searchParams?.right,

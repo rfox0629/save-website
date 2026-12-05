@@ -78,7 +78,7 @@ export async function StaffShell({
   children: ReactNode;
   topBar?: ReactNode;
 }) {
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();

@@ -16,7 +16,7 @@ const db = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
-vi.mock("next/headers", () => ({ headers: () => new Headers() }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/ai/openai", () => ({
   completeJson: vi.fn(),
   extractJsonObject: vi.fn(),
@@ -97,7 +97,7 @@ function respond(body: unknown = VALID_INTERNAL_ANSWERS) {
       headers: { "Content-Type": "application/json" },
       method: "POST",
     }),
-    { params: { token: "token-1" } },
+    { params: Promise.resolve({ token: "token-1" }) },
   );
 }
 

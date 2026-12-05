@@ -9,9 +9,9 @@ import { toBriefFormData } from "@/lib/brief-shared";
 import { getViewerContext } from "@/lib/view-mode";
 
 type BriefEditorPageProps = {
-  params: {
+  params: Promise<{
     id: string;
-  };
+  }>;
 };
 
 /**
@@ -19,9 +19,10 @@ type BriefEditorPageProps = {
  * reviewer — never by the ministry — and it cannot reach donors until a second
  * reviewer has approved it.
  */
-export default async function ApplicationBriefEditorPage({
-  params,
-}: BriefEditorPageProps) {
+export default async function ApplicationBriefEditorPage(
+  props: BriefEditorPageProps,
+) {
+  const params = await props.params;
   const [data, viewer] = await Promise.all([
     getBriefEditorData(params.id),
     getViewerContext(),

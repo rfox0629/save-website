@@ -11,14 +11,13 @@ const lora = Lora({
 });
 
 type BriefExportPageProps = {
-  params: {
+  params: Promise<{
     id: string;
-  };
+  }>;
 };
 
-export default async function BriefExportPage({
-  params,
-}: BriefExportPageProps) {
+export default async function BriefExportPage(props: BriefExportPageProps) {
+  const params = await props.params;
   const data = await getBriefExportData(params.id);
   // An export is a document that leaves SAVE. Until a second reviewer has
   // approved this version, every printed page says it is a draft.

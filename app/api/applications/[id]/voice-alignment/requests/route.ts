@@ -5,8 +5,9 @@ import { createVoiceAlignmentRequest } from "@/lib/voice-alignment";
 
 export async function POST(
   request: Request,
-  { params }: { params: { id: string } },
+  props: { params: Promise<{ id: string }> },
 ) {
+  const params = await props.params;
   return runStaffRoute("Unable to create feedback request.", async () => {
     const body = await request.json().catch(() => null);
 

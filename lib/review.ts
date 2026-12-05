@@ -347,7 +347,7 @@ export function getRecommendationLevel(score: Score | null) {
 }
 
 async function getCurrentProfile() {
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();

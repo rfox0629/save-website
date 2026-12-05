@@ -53,8 +53,8 @@ type VettingDraftResult = {
  * background vetting. Built from the host the platform routed the request to,
  * never from the client-supplied Origin header.
  */
-function getSelfBaseUrl() {
-  const headerList = headers();
+async function getSelfBaseUrl() {
+  const headerList = await headers();
   const host = headerList.get("x-forwarded-host") ?? headerList.get("host");
   const protocol =
     headerList.get("x-forwarded-proto") ??
@@ -82,7 +82,9 @@ async function getMinistryApplicationContext() {
     redirect("/portal");
   }
 
-  const supabase = isPreviewMinistry ? createAdminClient() : createClient();
+  const supabase = isPreviewMinistry
+    ? createAdminClient()
+    : await createClient();
   const { data: application } = isPreviewMinistry
     ? await supabase
         .from("applications")
@@ -640,7 +642,7 @@ export async function submitVetting(
   // its evaluation and can start it from the workspace.
   const start = await startEvaluationRun({
     token: vettingRunToken(resolvedApplicationId) ?? "",
-    url: `${getSelfBaseUrl()}/api/vetting/${resolvedApplicationId}/run`,
+    url: `${await getSelfBaseUrl()}/api/vetting/${resolvedApplicationId}/run`,
   });
 
   if (!start.started) {

@@ -21,7 +21,7 @@ export function getPathForRole(role: Profile["role"] | null | undefined) {
 }
 
 export async function getCurrentUserRole() {
-  const supabase = createClient();
+  const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();

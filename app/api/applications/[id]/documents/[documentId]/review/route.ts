@@ -5,8 +5,9 @@ import { runStaffRoute } from "@/lib/staff-route";
 
 export async function POST(
   request: Request,
-  { params }: { params: { documentId: string; id: string } },
+  props: { params: Promise<{ documentId: string; id: string }> },
 ) {
+  const params = await props.params;
   return runStaffRoute("Unable to update document.", async () => {
     const body = await request.json().catch(() => null);
 

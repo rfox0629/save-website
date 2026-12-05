@@ -11,14 +11,15 @@ const lora = Lora({
 });
 
 type PublicDonorBriefPageProps = {
-  params: {
+  params: Promise<{
     slug: string;
-  };
+  }>;
 };
 
-export default async function PublicDonorBriefPage({
-  params,
-}: PublicDonorBriefPageProps) {
+export default async function PublicDonorBriefPage(
+  props: PublicDonorBriefPageProps,
+) {
+  const params = await props.params;
   const data = await getPublishedBriefBySlug(params.slug);
 
   if (!data) {

@@ -24,31 +24,42 @@ type AuthProviderProps = {
   initialUser?: User | null;
 };
 
-export function AuthProvider({
-  children,
-  initialUser = null,
-}: AuthProviderProps) {
+// The same signed-in user, even as a new object from another fetch.
+function isSameUser(current: User | null, next: User | null) {
+  return (current?.id ?? null) === (next?.id ?? null);
+}
+
+export function AuthProvider({ children, initialUser }: AuthProviderProps) {
   const [supabase] = useState(() => createClient());
-  const [user, setUser] = useState<User | null>(initialUser);
-  const [loading, setLoading] = useState(!initialUser);
+  const [user, setUser] = useState<User | null>(initialUser ?? null);
+  // The root layout passes the user it already checked on the server (null
+  // when signed out), so there is nothing left to load unless it passed none.
+  const [loading, setLoading] = useState(initialUser === undefined);
 
   useEffect(() => {
     let isMounted = true;
+
+    // Change the context value only when the user actually changes. A new
+    // value right after hydration makes React re-render, in the browser, every
+    // loading.tsx boundary still streaming from the server, discarding the
+    // server's HTML for it.
+    const settle = (next: User | null) => {
+      setUser((current) => (isSameUser(current, next) ? current : next));
+      setLoading(false);
+    };
 
     void supabase.auth.getUser().then(({ data }) => {
       if (!isMounted) {
         return;
       }
 
-      setUser(data.user ?? null);
-      setLoading(false);
+      settle(data.user ?? null);
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-      setLoading(false);
+      settle(session?.user ?? null);
     });
 
     return () => {

@@ -259,7 +259,9 @@ beforeEach(() => {
 describe.each(ROUTES)("POST /api/$name", ({ load, params }) => {
   it("answers a caller with no session 401, before reading the request", async () => {
     const { POST } = await load();
-    const response = await POST(post(), { params } as never);
+    const response = await POST(post(), {
+      params: Promise.resolve(params),
+    } as never);
 
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "Unauthorized" });
@@ -273,7 +275,9 @@ describe.each(ROUTES)("POST /api/$name", ({ load, params }) => {
       user: { id: "ministry-1" },
     };
     const { POST } = await load();
-    const response = await POST(post(), { params } as never);
+    const response = await POST(post(), {
+      params: Promise.resolve(params),
+    } as never);
 
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: "Forbidden" });
@@ -284,7 +288,9 @@ describe.each(ROUTES)("POST /api/$name", ({ load, params }) => {
   it("answers a donor session 403", async () => {
     mocks.state.session = { profile: { role: "donor" }, user: { id: "d-1" } };
     const { POST } = await load();
-    const response = await POST(post(), { params } as never);
+    const response = await POST(post(), {
+      params: Promise.resolve(params),
+    } as never);
 
     expect(response.status).toBe(403);
     expect(actionCalls()).toBe(0);
@@ -300,7 +306,7 @@ describe("refusals inside a staff route", () => {
     const { POST } =
       await import("@/app/api/organizations/[id]/library-visibility/route");
     const response = await POST(post({ visible: true }), {
-      params: { id: "org-1" },
+      params: Promise.resolve({ id: "org-1" }),
     });
 
     expect(response.status).toBe(403);
@@ -313,7 +319,7 @@ describe("refusals inside a staff route", () => {
     const { POST } =
       await import("@/app/api/applications/[id]/inquiry-decision/route");
     const response = await POST(post({ action: "publish" }), {
-      params: { id: APP },
+      params: Promise.resolve({ id: APP }),
     });
 
     expect(response.status).toBe(400);
@@ -324,7 +330,7 @@ describe("refusals inside a staff route", () => {
     mocks.state.session = { profile: { role: "admin" }, user: { id: "a-1" } };
     const { POST } = await import("@/app/api/applications/[id]/notes/route");
     const response = await POST(post({ note: "E2E fixture note" }), {
-      params: { id: APP },
+      params: Promise.resolve({ id: APP }),
     });
 
     expect(response.status).toBe(200);

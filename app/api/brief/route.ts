@@ -226,7 +226,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const baseUrl = getRequestBaseUrl();
+    const baseUrl = await getRequestBaseUrl();
     const publicSlug = payload.slug ?? resolvedExistingBrief?.slug ?? null;
 
     return NextResponse.json({
