@@ -59,9 +59,10 @@ const FIELD_LABELS: Partial<Record<keyof InquiryFormValues, string>> = {
   year_founded: "Year founded",
 };
 
+// Partial on purpose: unanswered questions start empty, not pre-selected.
 function mergeDefaults(
   initialValues: Partial<InquiryFormValues>,
-): InquiryFormValues {
+): Partial<InquiryFormValues> {
   return mergeFormDefaults(inquiryDefaultValues, initialValues);
 }
 
@@ -111,14 +112,18 @@ const TextArea = forwardRef<
 const SelectInput = forwardRef<
   HTMLSelectElement,
   React.SelectHTMLAttributes<HTMLSelectElement>
->(function SelectInput({ disabled = false, ...props }, ref) {
+>(function SelectInput({ children, disabled = false, ...props }, ref) {
   return (
     <select
       {...props}
       ref={ref}
       disabled={disabled}
       className={`w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480] outline-none transition focus:border-[#1A4480] focus:ring-2 focus:ring-[#1A4480]/10 ${disabled ? "cursor-not-allowed bg-[#F4EFE4] text-[#7088A5]" : ""} ${props.className ?? ""}`}
-    />
+    >
+      {/* Nothing is pre-selected: the ministry chooses every answer. */}
+      <option value="">Select…</option>
+      {children}
+    </select>
   );
 });
 
@@ -532,6 +537,11 @@ export function InquiryForm({
                           </option>
                         ))}
                       </SelectInput>
+                      <FieldError
+                        message={
+                          form.formState.errors.state_of_incorporation?.message
+                        }
+                      />
                     </div>
 
                     <div className="space-y-2">
@@ -546,6 +556,9 @@ export function InquiryForm({
                           </option>
                         ))}
                       </SelectInput>
+                      <FieldError
+                        message={form.formState.errors.entity_type?.message}
+                      />
                     </div>
 
                     <div className="space-y-2">
@@ -562,6 +575,11 @@ export function InquiryForm({
                           </option>
                         ))}
                       </SelectInput>
+                      <FieldError
+                        message={
+                          form.formState.errors.geographic_scope?.message
+                        }
+                      />
                     </div>
 
                     <div className="space-y-2 md:col-span-2">
@@ -704,6 +722,11 @@ export function InquiryForm({
                           </option>
                         ))}
                       </SelectInput>
+                      <FieldError
+                        message={
+                          form.formState.errors.theological_education?.message
+                        }
+                      />
                     </div>
                     <div className="space-y-2">
                       <label className="text-sm font-medium">
@@ -719,6 +742,11 @@ export function InquiryForm({
                           </option>
                         ))}
                       </SelectInput>
+                      <FieldError
+                        message={
+                          form.formState.errors.ordination_status?.message
+                        }
+                      />
                     </div>
                     {(readOnly || ordinationStatus === "Ordained") && (
                       <div className="space-y-2 md:col-span-2">
@@ -763,6 +791,11 @@ export function InquiryForm({
                           </option>
                         ))}
                       </SelectInput>
+                      <FieldError
+                        message={
+                          form.formState.errors.board_compensated?.message
+                        }
+                      />
                     </div>
                   </div>
                 </>
@@ -782,6 +815,9 @@ export function InquiryForm({
                         </option>
                       ))}
                     </SelectInput>
+                    <FieldError
+                      message={form.formState.errors.denomination?.message}
+                    />
                   </div>
                   <div className="space-y-2">
                     <label className="text-sm font-medium">
@@ -794,6 +830,12 @@ export function InquiryForm({
                         form.setValue("doctrinal_statement_public", value)
                       }
                       value={form.watch("doctrinal_statement_public")}
+                    />
+                    <FieldError
+                      message={
+                        form.formState.errors.doctrinal_statement_public
+                          ?.message
+                      }
                     />
                   </div>
                   {(readOnly || doctrinalStatementPublic) && (
@@ -827,6 +869,11 @@ export function InquiryForm({
                         </option>
                       ))}
                     </SelectInput>
+                    <FieldError
+                      message={
+                        form.formState.errors.scripture_position?.message
+                      }
+                    />
                   </div>
                   <div className="space-y-2">
                     <label className="text-sm font-medium">
@@ -842,6 +889,9 @@ export function InquiryForm({
                         </option>
                       ))}
                     </SelectInput>
+                    <FieldError
+                      message={form.formState.errors.gospel_clarity?.message}
+                    />
                   </div>
                   <div className="space-y-2 md:col-span-2">
                     <label className="text-sm font-medium">
@@ -857,6 +907,9 @@ export function InquiryForm({
                         </option>
                       ))}
                     </SelectInput>
+                    <FieldError
+                      message={form.formState.errors.baptism_position?.message}
+                    />
                   </div>
                 </div>
               )}
@@ -878,6 +931,11 @@ export function InquiryForm({
                           </option>
                         ))}
                       </SelectInput>
+                      <FieldError
+                        message={
+                          form.formState.errors.annual_revenue_range?.message
+                        }
+                      />
                     </div>
                     <div className="space-y-2">
                       <label className="text-sm font-medium">Files 990</label>
@@ -891,6 +949,9 @@ export function InquiryForm({
                           </option>
                         ))}
                       </SelectInput>
+                      <FieldError
+                        message={form.formState.errors.files_990?.message}
+                      />
                     </div>
                     <div className="space-y-2">
                       <label className="text-sm font-medium">Audit Level</label>
@@ -904,6 +965,9 @@ export function InquiryForm({
                           </option>
                         ))}
                       </SelectInput>
+                      <FieldError
+                        message={form.formState.errors.audit_level?.message}
+                      />
                     </div>
                     <div className="space-y-2">
                       <label className="text-sm font-medium">
@@ -916,6 +980,11 @@ export function InquiryForm({
                           form.setValue("board_approved_budget", value)
                         }
                         value={form.watch("board_approved_budget")}
+                      />
+                      <FieldError
+                        message={
+                          form.formState.errors.board_approved_budget?.message
+                        }
                       />
                     </div>
                   </div>
@@ -984,6 +1053,9 @@ export function InquiryForm({
                       }
                       value={form.watch("has_references")}
                     />
+                    <FieldError
+                      message={form.formState.errors.has_references?.message}
+                    />
                   </div>
                   <div className="space-y-2 md:col-span-2">
                     <label className="text-sm font-medium">Key Metric</label>
@@ -1025,6 +1097,9 @@ export function InquiryForm({
                       onChange={(value) => form.setValue("legal_action", value)}
                       value={form.watch("legal_action")}
                     />
+                    <FieldError
+                      message={form.formState.errors.legal_action?.message}
+                    />
                   </div>
 
                   {legalAction ? (
@@ -1043,6 +1118,9 @@ export function InquiryForm({
                       }
                       value={form.watch("moral_failure")}
                     />
+                    <FieldError
+                      message={form.formState.errors.moral_failure?.message}
+                    />
                   </div>
 
                   <div className="space-y-2">
@@ -1056,6 +1134,11 @@ export function InquiryForm({
                         form.setValue("financial_investigation", value)
                       }
                       value={form.watch("financial_investigation")}
+                    />
+                    <FieldError
+                      message={
+                        form.formState.errors.financial_investigation?.message
+                      }
                     />
                   </div>
 
@@ -1094,6 +1177,9 @@ export function InquiryForm({
                         </option>
                       ))}
                     </SelectInput>
+                    <FieldError
+                      message={form.formState.errors.referral_source?.message}
+                    />
                   </div>
 
                   <div className="space-y-3">

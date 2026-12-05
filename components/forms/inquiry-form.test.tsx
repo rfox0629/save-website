@@ -77,7 +77,7 @@ describe("InquiryForm initialisation", () => {
     expect(field("ein")).toHaveValue("99-9999999");
   });
 
-  it("does not let undefined server values destroy enum defaults", () => {
+  it("leaves enums unanswered, never pre-selected, when the server has none", () => {
     renderForm({
       initialValues: {
         entity_type: undefined,
@@ -87,9 +87,9 @@ describe("InquiryForm initialisation", () => {
       },
     });
 
-    expect(field("state_of_incorporation")).toHaveValue("Alabama");
-    expect(field("geographic_scope")).toHaveValue("Local");
-    expect(field("entity_type")).toHaveValue("501(c)(3)");
+    expect(field("state_of_incorporation")).toHaveValue("");
+    expect(field("geographic_scope")).toHaveValue("");
+    expect(field("entity_type")).toHaveValue("");
     expect(field("legal_name")).toHaveValue("");
   });
 
@@ -168,6 +168,11 @@ describe("InquiryForm step 1 completion", () => {
       },
     });
 
+    // Nothing is pre-selected, so step 1 needs the ministry's own choices.
+    await user.type(field("year_founded"), "2025");
+    await user.selectOptions(field("state_of_incorporation"), "Arizona");
+    await user.selectOptions(field("entity_type"), "501(c)(3)");
+    await user.selectOptions(field("geographic_scope"), "National");
     await user.click(screen.getByText("Discipleship"));
     await user.click(screen.getByRole("button", { name: "Next" }));
 
