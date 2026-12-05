@@ -47,13 +47,19 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       )
       .toBe("inquiry_approved");
 
-    const { data: events } = await admin
-      .from("inquiry_events")
-      .select("kind")
-      .eq("application_id", state.applicationId!);
-    const kinds = (events ?? []).map((event) => event.kind);
-    expect(kinds).toContain("submitted");
-    expect(kinds).toContain("approved");
+    // The decision updates the status first and records its event second, so
+    // wait for the event rather than read it the moment the status changes.
+    const eventKinds = async () =>
+      (
+        (
+          await admin
+            .from("inquiry_events")
+            .select("kind")
+            .eq("application_id", state.applicationId!)
+        ).data ?? []
+      ).map((event) => event.kind);
+    await expect.poll(eventKinds, { timeout: 20_000 }).toContain("approved");
+    expect(await eventKinds()).toContain("submitted");
   });
 
   test("the ministry completes and submits the Complete Application", async ({

@@ -190,8 +190,21 @@ test.describe.serial("ministry registration and inquiry", () => {
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await expect(page.getByText(/Step 3 of 6/)).toBeVisible();
 
-    // Step 3 — Theological Foundation
+    // Step 3 — Theological Foundation. Nothing is pre-selected: the browser
+    // receives an empty choice, and Next refuses until the ministry chooses.
+    for (const name of ["denomination", "scripture_position", "gospel_clarity", "baptism_position"]) {
+      await expect(page.locator(`[name="${name}"]`)).toHaveValue("");
+    }
+    await expect(page.getByRole("button", { name: "Yes", exact: true })).toHaveAttribute("aria-pressed", "false");
+    await expect(page.getByRole("button", { name: "No", exact: true })).toHaveAttribute("aria-pressed", "false");
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.getByText("Select a denomination.")).toBeVisible();
+    await expect(page.getByText("Select gospel clarity.")).toBeVisible();
+    await expect(page.getByText("Say whether your doctrinal statement is public.")).toBeVisible();
+    await expect(page.getByText(/Step 3 of 6/)).toBeVisible();
+
     await page.locator('[name="denomination"]').selectOption("Non-denominational");
+    await answerYesNo(page, "Doctrinal Statement Public", "No");
     await page.locator('[name="scripture_position"]').selectOption("Inerrant");
     await page.locator('[name="gospel_clarity"]').selectOption(
       "Faith alone in Christ alone",
@@ -200,17 +213,25 @@ test.describe.serial("ministry registration and inquiry", () => {
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await expect(page.getByText(/Step 4 of 6/)).toBeVisible();
 
-    // Step 4 — Financials
+    // Step 4 — Financials: compliance answers are chosen too.
+    await expect(page.locator('[name="files_990"]')).toHaveValue("");
+    await expect(page.locator('[name="audit_level"]')).toHaveValue("");
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.getByText("Select 990 filing status.")).toBeVisible();
+    await expect(page.getByText("Select an audit level.")).toBeVisible();
+
     await page.locator('[name="annual_revenue_range"]').selectOption("$100K–$500K");
     await tickOption(page, "Individual donors");
     await page.locator('[name="files_990"]').selectOption("Yes");
     await page.locator('[name="audit_level"]').selectOption("Review only");
+    await answerYesNo(page, "Board Approved Budget", "Yes");
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await expect(page.getByText(/Step 5 of 6/)).toBeVisible();
 
     // Step 5 — Fruit & Reach
     await page.locator('[name="annual_reach"]').fill("240");
     await page.locator('[name="key_metric"]').fill("Disciple-making groups started");
+    await answerYesNo(page, "Has References", "Yes");
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await expect(page.getByText(/Step 6 of 6/)).toBeVisible();
 
@@ -218,7 +239,17 @@ test.describe.serial("ministry registration and inquiry", () => {
     await page
       .locator('[name="funding_rationale"]')
       .fill("E2E test rationale: expanding a volunteer training cohort.");
+    // Risk disclosures need an explicit answer: unanswered is not "No".
+    await page.getByRole("button", { name: "Submit Inquiry" }).click();
+    await expect(page.getByText("Answer the legal action question.")).toBeVisible();
+    await expect(page.getByText("Answer the moral failure question.")).toBeVisible();
+    await expect(page.getByText("Answer the financial investigation question.")).toBeVisible();
+    await expect(page.getByText("Select a referral source.")).toBeVisible();
+
     await answerYesNo(page, "Legal Action", "No");
+    await answerYesNo(page, "Moral Failure", "No");
+    await answerYesNo(page, "Financial Investigation", "No");
+    await page.locator('[name="referral_source"]').selectOption("Other");
     await page.getByRole("button", { name: "Submit Inquiry" }).click();
     await expect(
       page.getByText(/must confirm the information is accurate/i).first(),
@@ -233,11 +264,19 @@ test.describe.serial("ministry registration and inquiry", () => {
 
     const { data: submitted } = await adminClient()
       .from("inquiry_responses")
-      .select("submitted_at, annual_reach, key_metric")
+      .select(
+        "submitted_at, annual_reach, key_metric, legal_action, moral_failure, financial_investigation, referral_source, raw_data",
+      )
       .eq("application_id", state.applicationId!)
       .single();
     expect(submitted?.submitted_at).not.toBeNull();
     expect(submitted?.annual_reach).toBe(240);
+    // What the ministry chose, recorded as chosen by the explicit-answer form.
+    expect(submitted?.legal_action).toBe(false);
+    expect(submitted?.moral_failure).toBe(false);
+    expect(submitted?.financial_investigation).toBe(false);
+    expect(submitted?.referral_source).toBe("Other");
+    expect((submitted?.raw_data as Record<string, unknown>).answer_form).toBe("explicit-answers-v1");
 
     await page.goto("/portal/inquiry");
     await expect(page.getByText(/read-only/i).first()).toBeVisible();
