@@ -21,8 +21,8 @@ export function realStatusLabel(
 export function DemonstrationNotice() {
   return (
     <div className="rounded-[24px] border border-[#7f1d1d]/25 bg-[#7f1d1d]/[0.06] px-5 py-4 text-sm leading-6 text-[#5c1414]">
-      <p className="font-semibold">
-        Demonstration only: this is not a SAVE assessment.
+      <p className="text-base font-bold">
+        Demonstration — Not an Official SAVE Assessment.
       </p>
       <p>
         No score, recommendation, approval, decision or Brief shown here is a

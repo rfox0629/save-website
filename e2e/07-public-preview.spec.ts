@@ -114,7 +114,9 @@ async function openPreview(page: Page, path: string) {
   expect(headers["x-robots-tag"]).toContain("noindex");
   expect(headers["cache-control"]).toContain("no-store");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
-  await expect(page.getByTestId("preview-banner")).toContainText("SAVE DEMONSTRATION");
+  const banner = page.getByTestId("preview-banner");
+  await expect(banner).toContainText("Demonstration — Not an Official SAVE Assessment.");
+  await expect(banner).toContainText("has not received formal SAVE approval");
   await expect(page.getByRole("navigation", { name: "Viewing as" })).toBeVisible();
   await expectLinksStayInPreview(page);
   return response!;
@@ -257,7 +259,7 @@ test("the Staff Portal simulates the Brief and approval, sending nothing", async
 test("the Donor Portal shows the library, the profile and the Brief", async ({ browser }) => {
   const { context, page } = await freshPage(browser);
   await openPreview(page, "/preview/donor");
-  await expect(page.getByText("Demonstration only: this is not a SAVE assessment.")).toBeVisible();
+  await expect(page.getByText("Demonstration — Not an Official SAVE Assessment.")).toHaveCount(2);
   await expect(page.getByText(NAME).first()).toBeVisible();
 
   await page.getByRole("link", { name: `${NAME} profile` }).click();
