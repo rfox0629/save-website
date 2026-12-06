@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { Badge, Monogram, SealMark } from "@/components/save/primitives";
+import { Monogram, SealMark } from "@/components/save/primitives";
 import { cn } from "@/lib/utils";
 
 /* ==========================================================================
@@ -333,109 +333,5 @@ export function TopBar({
         ) : null}
       </div>
     </div>
-  );
-}
-
-/* --------------------------------------------------------- Public chrome -- */
-
-export function PublicShell({
-  children,
-  cta,
-  nav,
-}: {
-  children: ReactNode;
-  cta?: ReactNode;
-  nav: { active?: boolean; href: string; label: string }[];
-}) {
-  return (
-    <div className="min-h-screen bg-paper-100">
-      <header className="bg-paper-100/90 sticky top-0 z-30 border-b border-hairline backdrop-blur-md">
-        <div className="mx-auto flex max-w-content items-center justify-between gap-6 px-5 py-4 md:px-8">
-          <Link href="/preview/library">
-            <SaveWordmark sublabel="The SAVE Standard" />
-          </Link>
-          <nav className="hidden items-center gap-7 md:flex">
-            {nav.map((item) => (
-              <Link
-                className={cn(
-                  "text-sm font-medium transition",
-                  item.active
-                    ? "text-ink-900"
-                    : "text-ink-500 hover:text-ink-800",
-                )}
-                href={item.href}
-                key={item.href}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-          <div className="flex items-center gap-2.5">{cta}</div>
-        </div>
-      </header>
-      {children}
-      <PublicFooter />
-    </div>
-  );
-}
-
-function PublicFooter() {
-  return (
-    <footer className="mt-section border-t border-hairline bg-paper-200">
-      <div className="mx-auto max-w-content px-5 py-12 md:px-8">
-        <div className="flex flex-col justify-between gap-10 md:flex-row">
-          <div className="max-w-sm">
-            <SaveWordmark sublabel="The SAVE Standard" />
-            <p className="mt-4 text-sm leading-relaxed text-ink-500">
-              SAVE assesses Christian ministries against a single published
-              standard so donors can give with conviction and ministries can be
-              known for their fruit.
-            </p>
-            <Badge className="mt-5" tone="sage">
-              No ministry pays for a recommendation
-            </Badge>
-          </div>
-          <div className="grid grid-cols-2 gap-10 sm:grid-cols-3">
-            {[
-              {
-                links: [
-                  "Ministry library",
-                  "The standard",
-                  "How assessment works",
-                ],
-                title: "Discover",
-              },
-              {
-                links: ["For donors", "Request access", "Annual statements"],
-                title: "Give",
-              },
-              {
-                links: ["For ministries", "Apply", "Assessment guide"],
-                title: "Serve",
-              },
-            ].map((column) => (
-              <div key={column.title}>
-                <p className="save-eyebrow mb-3.5 text-brass-700">
-                  {column.title}
-                </p>
-                <ul className="space-y-2.5">
-                  {column.links.map((link) => (
-                    <li key={link}>
-                      <span className="text-sm text-ink-500 transition hover:text-ink-800">
-                        {link}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="mt-10 flex flex-col justify-between gap-2 border-t border-hairline pt-6 text-caption text-ink-400 md:flex-row">
-          <span>© 2026 SAVE Foundation</span>
-          <span>Serving ministries and donors for over 30 years</span>
-        </div>
-      </div>
-    </footer>
   );
 }

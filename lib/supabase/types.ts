@@ -481,6 +481,30 @@ export type Database = {
           },
         ];
       };
+      public_preview: {
+        Row: {
+          content: Json;
+          enabled: boolean;
+          id: number;
+          updated_at: string;
+          updated_by_name: string | null;
+        };
+        Insert: {
+          content: Json;
+          enabled?: boolean;
+          id?: number;
+          updated_at?: string;
+          updated_by_name?: string | null;
+        };
+        Update: {
+          content?: Json;
+          enabled?: boolean;
+          id?: number;
+          updated_at?: string;
+          updated_by_name?: string | null;
+        };
+        Relationships: [];
+      };
       preview_demonstrations: {
         Row: {
           content: Json;

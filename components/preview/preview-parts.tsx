@@ -3,6 +3,36 @@ import type {
   Demonstration,
   DemonstrationFactState,
 } from "@/lib/preview-demonstration";
+import type { PreviewSubject } from "@/lib/preview-view-model";
+
+/**
+ * Where the ministry really stands. The public preview simulates the whole
+ * lifecycle, so it states the real position in words; a Platform Preview link
+ * reads the real application's status.
+ */
+export function realStatusLabel(
+  preview: PreviewSubject,
+  demo: Demonstration | null,
+) {
+  return demo?.real_status ?? preview.application?.status ?? "No application";
+}
+
+/** Above every simulated score, recommendation and Brief. */
+export function DemonstrationNotice() {
+  return (
+    <div className="rounded-[24px] border border-[#7f1d1d]/25 bg-[#7f1d1d]/[0.06] px-5 py-4 text-sm leading-6 text-[#5c1414]">
+      <p className="font-semibold">
+        Demonstration only: this is not a SAVE assessment.
+      </p>
+      <p>
+        No score, recommendation, approval, decision or Brief shown here is a
+        real SAVE result. Real donors see a ministry only after an independent
+        author and a different second reviewer approve its Brief, SAVE records
+        a decision, and the founder authorises publication.
+      </p>
+    </div>
+  );
+}
 
 const FACT_STATE: Record<
   DemonstrationFactState,

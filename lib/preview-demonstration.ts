@@ -32,7 +32,31 @@ const step = z.object({
   step: text,
 });
 
+/** Public, registry-level facts about the ministry: never contact or financial detail. */
+const organization = z.object({
+  countries: z.array(text).default([]),
+  dba_name: z.string().nullable().default(null),
+  ein: z.string().nullable().default(null),
+  entity_type: z.string().nullable().default(null),
+  geographic_scope: z.array(text).default([]),
+  legal_name: text,
+  primary_focus: z.array(text).default([]),
+  state_of_incorporation: z.string().nullable().default(null),
+  website_url: z.string().nullable().default(null),
+  year_founded: z.number().int().nullable().default(null),
+});
+
 export const demonstrationSchema = z.object({
+  /** The Complete Application, section by section, as the demonstration shows it. */
+  application_sections: z
+    .array(
+      z.object({
+        state: z.enum(["answered", "pending", "simulated"]),
+        summary: z.string().default(""),
+        title: text,
+      }),
+    )
+    .default([]),
   approval: z.array(step).default([]),
   brief: z
     .object({
@@ -47,6 +71,11 @@ export const demonstrationSchema = z.object({
         "Not Recommended",
       ]),
     })
+    .nullable()
+    .default(null),
+  /** A demonstration formal decision; never a recorded SAVE decision. */
+  decision: z
+    .object({ notes: text, outcome: text })
     .nullable()
     .default(null),
   documents: z
@@ -69,12 +98,38 @@ export const demonstrationSchema = z.object({
       }),
     )
     .default([]),
-  findings: z.array(z.object({ body: text, title: text })).default([]),
+  /** What a donor might do next, as the donor preview shows it. */
+  donor_recommendations: z.array(text).default([]),
+  findings: z
+    .array(
+      z.object({
+        body: text,
+        /** A strength, a finding, or a roadmap recommendation for the ministry. */
+        kind: z.enum(["strength", "finding", "recommendation"]).default("finding"),
+        title: text,
+      }),
+    )
+    .default([]),
   inquiry: z.record(z.string(), z.unknown()).default({}),
   next_steps: z.array(text).default([]),
   notice: text,
+  /** Only the public preview carries this: it never reads the real organization. */
+  organization: organization.nullable().default(null),
   pending: z.array(z.object({ item: text, owner: text })).default([]),
   progress: z.array(step).default([]),
+  /** Other applications in the staff queue: fictional, and labelled so. */
+  queue: z
+    .array(
+      z.object({
+        fictional: z.boolean().default(true),
+        name: text,
+        stage: text,
+        updated: z.string().default(""),
+      }),
+    )
+    .default([]),
+  /** Where the ministry really stands, in words, beside the demonstration. */
+  real_status: z.string().nullable().default(null),
   reviewer_notes: z
     .array(z.object({ body: text, section: text, source: z.string().default("") }))
     .default([]),

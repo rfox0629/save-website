@@ -1,25 +1,59 @@
+import { SaveBriefV1 } from "@/components/brief/save-brief-v1";
 import { InquiryForm } from "@/components/forms/inquiry-form";
 import {
   MinistryNav,
   type MinistryNavKey,
 } from "@/components/portal/ministry-nav";
 import { DemoTag } from "@/components/preview/preview-banner";
-import { GatheredFacts, ProgressList } from "@/components/preview/preview-parts";
+import {
+  DemonstrationNotice,
+  GatheredFacts,
+  ProgressList,
+  realStatusLabel,
+} from "@/components/preview/preview-parts";
 import { Badge } from "@/components/save/primitives";
 import type { Demonstration } from "@/lib/preview-demonstration";
-import type { ResolvedPreview } from "@/lib/preview-links";
+import {
+  demonstrationApplication,
+  demonstrationBrief,
+  type PreviewSubject,
+} from "@/lib/preview-view-model";
 import { vettingStepTitles } from "@/lib/vetting";
 
-const VIEWS: Record<string, MinistryNavKey> = {
+export type MinistryPreviewView =
+  | "application"
+  | "brief"
+  | "documents"
+  | "findings"
+  | "inquiry"
+  | "overview"
+  | "progress";
+
+const VIEWS: MinistryPreviewView[] = [
+  "application",
+  "brief",
+  "documents",
+  "findings",
+  "inquiry",
+  "overview",
+  "progress",
+];
+
+/** The portal tab each view sits under; null for the preview-only tabs. */
+const NAV_KEY: Record<MinistryPreviewView, MinistryNavKey | null> = {
   application: "vetting",
+  brief: null,
   documents: "documents",
   findings: "findings",
   inquiry: "inquiry",
   overview: "overview",
+  progress: null,
 };
 
-export function ministryPreviewView(view: string | undefined): MinistryNavKey {
-  return VIEWS[view ?? ""] ?? "overview";
+export function ministryPreviewView(
+  view: string | undefined,
+): MinistryPreviewView {
+  return VIEWS.find((item) => item === view) ?? "overview";
 }
 
 function Section({
@@ -49,6 +83,21 @@ function Section({
   );
 }
 
+function Finding({ body, title }: { body: string; title: string }) {
+  return (
+    <li className="rounded-2xl border border-[#E4DCCB] bg-[#FFFDF8] p-4">
+      <p className="font-semibold">{title}</p>
+      <p className="mt-1 text-sm leading-6 text-[#4F6357]">{body}</p>
+    </li>
+  );
+}
+
+const SECTION_STATE = {
+  answered: { label: "Answered from the ministry's records", tone: "sage" },
+  pending: { label: "Pending: ministry to answer", tone: "clay" },
+  simulated: { label: "Demonstration only", tone: "risk" },
+} as const;
+
 export function MinistryPreview({
   base,
   demo,
@@ -57,39 +106,72 @@ export function MinistryPreview({
 }: {
   base: string;
   demo: Demonstration | null;
-  preview: ResolvedPreview;
-  view: MinistryNavKey;
+  preview: PreviewSubject;
+  view: MinistryPreviewView;
 }) {
+  const href = (key: MinistryPreviewView) =>
+    key === "overview" ? base : `${base}?view=${key}`;
   const nav = {
+    extra: [
+      { active: view === "progress", href: href("progress"), label: "Assessment progress" },
+      ...(demo?.brief
+        ? [{ active: view === "brief", href: href("brief"), label: "SAVE Brief" }]
+        : []),
+    ],
     hrefs: {
-      documents: `${base}?view=documents`,
-      findings: `${base}?view=findings`,
-      inquiry: `${base}?view=inquiry`,
-      overview: base,
-      vetting: `${base}?view=application`,
+      documents: href("documents"),
+      findings: href("findings"),
+      inquiry: href("inquiry"),
+      overview: href("overview"),
+      vetting: href("application"),
     },
   };
-  const formProps = {
-    applicationId: null,
-    applicationStatus: preview.application?.status ?? null,
-    canPreview: false,
-    currentViewMode: "ministry" as const,
-    previewNav: nav,
-    readOnly: true,
-    submittedAt: null,
-  };
+  const org = preview.organization;
+  const realStatus = realStatusLabel(preview, demo);
 
   if (view === "inquiry") {
-    return <InquiryForm {...formProps} initialValues={demo?.inquiry ?? {}} />;
+    return (
+      <InquiryForm
+        applicationId={null}
+        applicationStatus={preview.application?.status ?? null}
+        canPreview={false}
+        currentViewMode="ministry"
+        initialValues={demo?.inquiry ?? {}}
+        previewNav={nav}
+        readOnly
+        submittedAt={null}
+      />
+    );
   }
 
+  const brief = demo ? demonstrationBrief(preview, demo) : null;
+  if (view === "brief" && demo && brief) {
+    return (
+      <main className="min-h-screen px-4 py-8">
+        <div className="mx-auto mb-4 max-w-6xl space-y-4">
+          <MinistryNav active={null} preview={nav} />
+          <DemonstrationNotice />
+        </div>
+        <SaveBriefV1
+          application={demonstrationApplication(preview)}
+          brief={brief}
+          externalChecks={[]}
+          org={org}
+          titleClassName="font-[family-name:var(--font-auth-serif)]"
+          voiceAlignment={null}
+        />
+      </main>
+    );
+  }
 
-  const org = preview.organization;
+  const findings = demo?.findings.filter((item) => item.kind !== "recommendation") ?? [];
+  const recommendations =
+    demo?.findings.filter((item) => item.kind === "recommendation") ?? [];
 
   return (
     <main className="min-h-screen px-4 py-8 md:px-6 md:py-10">
       <div className="mx-auto max-w-6xl space-y-8">
-        <MinistryNav active={view} preview={nav} />
+        <MinistryNav active={NAV_KEY[view]} preview={nav} />
 
         {view === "overview" ? (
           <>
@@ -108,21 +190,12 @@ export function MinistryPreview({
                 what it has provided, and what happens next.
               </p>
               <p className="mt-3 text-sm text-[#7088A5]">
-                Real application status:{" "}
-                <Badge tone="ink">
-                  {preview.application?.status ?? "No application"}
-                </Badge>
+                Real status: <Badge tone="ink">{realStatus}</Badge>
               </p>
             </section>
 
             {demo ? (
               <>
-                <Section
-                  eyebrow="Assessment progress"
-                  title={<>Where the assessment stands</>}
-                >
-                  <ProgressList progress={demo.progress} />
-                </Section>
                 <div className="grid gap-6 lg:grid-cols-2">
                   <Section eyebrow="Next steps">
                     <ul className="list-disc space-y-2 pl-5 text-sm leading-6 text-[#344054]">
@@ -144,10 +217,7 @@ export function MinistryPreview({
                     </ul>
                   </Section>
                 </div>
-                <Section
-                  eyebrow="Information gathered"
-                  title="What SAVE has on file"
-                >
+                <Section eyebrow="Information gathered" title="What SAVE has on file">
                   <GatheredFacts facts={demo.facts} />
                 </Section>
               </>
@@ -157,68 +227,108 @@ export function MinistryPreview({
           </>
         ) : null}
 
-        {view === "vetting" ? (
-          // The Complete Application form still pre-selects answers (marital
-          // status, accountability, syncretism, self-scores). Rendered for a
-          // ministry that has not answered, those defaults would read as its
-          // answers, so the preview lists the sections and their status instead.
-          <Section
-            eyebrow="Complete Application"
-            title="Opens after SAVE approves the inquiry"
-          >
-            <p className="text-sm leading-6 text-[#4F6357]">
-              The ministry answers these sections, with documents, once its
-              inquiry is approved. None has been answered yet.
-            </p>
-            <ol className="mt-4 grid gap-2 sm:grid-cols-2">
-              {vettingStepTitles.map((title, index) => (
-                <li
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-[#E4DCCB] bg-[#FFFDF8] px-4 py-3"
-                  key={title}
-                >
-                  <span className="text-sm font-semibold">
-                    {index + 1}. {title}
-                  </span>
-                  <Badge tone="neutral">Not yet answered</Badge>
-                </li>
-              ))}
-            </ol>
+        {view === "progress" ? (
+          <Section eyebrow="Assessment progress" title="Where the assessment stands">
+            {demo ? <ProgressList progress={demo.progress} /> : <NoDemonstration />}
           </Section>
+        ) : null}
+
+        {view === "application" ? (
+          demo && demo.application_sections.length > 0 ? (
+            <Section eyebrow="Complete Application" title="Section by section">
+              <p className="text-sm leading-6 text-[#4F6357]">
+                Each section shows whether it is answered from the
+                ministry&apos;s own records, still waits on the ministry, or is
+                shown only to demonstrate the screen.
+              </p>
+              <ol className="mt-4 space-y-3">
+                {demo.application_sections.map((section, index) => (
+                  <li
+                    className="rounded-2xl border border-[#E4DCCB] bg-[#FFFDF8] px-4 py-3"
+                    key={section.title}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-semibold">
+                        {index + 1}. {section.title}
+                      </span>
+                      <Badge tone={SECTION_STATE[section.state].tone}>
+                        {SECTION_STATE[section.state].label}
+                      </Badge>
+                    </div>
+                    {section.summary ? (
+                      <p className="mt-1 text-sm leading-6 text-[#4F6357]">
+                        {section.summary}
+                      </p>
+                    ) : null}
+                  </li>
+                ))}
+              </ol>
+            </Section>
+          ) : (
+            // The Complete Application form still pre-selects answers (marital
+            // status, accountability, syncretism, self-scores). Rendered for a
+            // ministry that has not answered, those defaults would read as its
+            // answers, so the preview lists the sections and their status.
+            <Section eyebrow="Complete Application" title="Opens after SAVE approves the inquiry">
+              <p className="text-sm leading-6 text-[#4F6357]">
+                The ministry answers these sections, with documents, once its
+                inquiry is approved. None has been answered yet.
+              </p>
+              <ol className="mt-4 grid gap-2 sm:grid-cols-2">
+                {vettingStepTitles.map((title, index) => (
+                  <li
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-[#E4DCCB] bg-[#FFFDF8] px-4 py-3"
+                    key={title}
+                  >
+                    <span className="text-sm font-semibold">
+                      {index + 1}. {title}
+                    </span>
+                    <Badge tone="neutral">Not yet answered</Badge>
+                  </li>
+                ))}
+              </ol>
+            </Section>
+          )
         ) : null}
 
         {view === "documents" ? (
           <Section eyebrow="Documents" title="Supporting documents">
             {demo && demo.documents.length > 0 ? (
-              <ul className="divide-y divide-[#E4DCCB]">
-                {demo.documents.map((doc) => (
-                  <li
-                    className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between"
-                    key={doc.name}
-                  >
-                    <div>
-                      <p className="text-sm font-semibold">{doc.name}</p>
-                      {doc.note ? (
-                        <p className="text-xs text-[#7088A5]">{doc.note}</p>
-                      ) : null}
-                    </div>
-                    <Badge
-                      tone={
-                        doc.status === "uploaded"
-                          ? "sage"
-                          : doc.status === "on_file"
-                            ? "ink"
-                            : "clay"
-                      }
+              <>
+                <p className="mb-3 text-sm leading-6 text-[#4F6357]">
+                  An inventory only: no document&apos;s contents are shown here.
+                </p>
+                <ul className="divide-y divide-[#E4DCCB]">
+                  {demo.documents.map((doc) => (
+                    <li
+                      className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:justify-between"
+                      key={doc.name}
                     >
-                      {doc.status === "uploaded"
-                        ? "Uploaded to SAVE"
-                        : doc.status === "on_file"
-                          ? "On file at the ministry, not yet uploaded"
-                          : "Does not exist yet"}
-                    </Badge>
-                  </li>
-                ))}
-              </ul>
+                      <div>
+                        <p className="text-sm font-semibold">{doc.name}</p>
+                        {doc.note ? (
+                          <p className="text-xs text-[#7088A5]">{doc.note}</p>
+                        ) : null}
+                      </div>
+                      <Badge
+                        tone={
+                          doc.status === "uploaded"
+                            ? "sage"
+                            : doc.status === "on_file"
+                              ? "ink"
+                              : "clay"
+                        }
+                      >
+                        {doc.status === "uploaded"
+                          ? "Uploaded to SAVE"
+                          : doc.status === "on_file"
+                            ? "On file at the ministry, not yet uploaded"
+                            : "Does not exist yet"}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              </>
             ) : (
               <NoDemonstration />
             )}
@@ -226,33 +336,44 @@ export function MinistryPreview({
         ) : null}
 
         {view === "findings" ? (
-          <Section
-            eyebrow="Findings and roadmap"
-            title={
-              <>
-                Assessment results
-                <DemoTag />
-              </>
-            }
-          >
-            {demo && demo.findings.length > 0 ? (
-              <ul className="space-y-4">
-                {demo.findings.map((finding) => (
-                  <li
-                    className="rounded-2xl border border-[#E4DCCB] bg-[#FFFDF8] p-4"
-                    key={finding.title}
-                  >
-                    <p className="font-semibold">{finding.title}</p>
-                    <p className="mt-1 text-sm leading-6 text-[#4F6357]">
-                      {finding.body}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <NoDemonstration />
-            )}
-          </Section>
+          <>
+            <Section
+              eyebrow="Findings"
+              title={
+                <>
+                  Assessment results
+                  <DemoTag />
+                </>
+              }
+            >
+              {findings.length > 0 ? (
+                <ul className="space-y-4">
+                  {findings.map((finding) => (
+                    <Finding body={finding.body} key={finding.title} title={finding.title} />
+                  ))}
+                </ul>
+              ) : (
+                <NoDemonstration />
+              )}
+            </Section>
+            {recommendations.length > 0 ? (
+              <Section
+                eyebrow="Recommendations"
+                title={
+                  <>
+                    The ministry&apos;s roadmap
+                    <DemoTag />
+                  </>
+                }
+              >
+                <ul className="space-y-4">
+                  {recommendations.map((item) => (
+                    <Finding body={item.body} key={item.title} title={item.title} />
+                  ))}
+                </ul>
+              </Section>
+            ) : null}
+          </>
         ) : null}
       </div>
     </main>

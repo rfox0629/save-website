@@ -1,6 +1,9 @@
 import { notFound } from "next/navigation";
 
-import { DonorPreview } from "@/components/preview/donor-preview";
+import {
+  DonorPreview,
+  donorPreviewView,
+} from "@/components/preview/donor-preview";
 import {
   MinistryPreview,
   ministryPreviewView,
@@ -71,7 +74,7 @@ export default async function PlatformPreviewPage({
           base={base}
           demo={demo}
           preview={preview}
-          view={view === "brief" ? "brief" : "library"}
+          view={donorPreviewView(view)}
         />
       )}
     </>

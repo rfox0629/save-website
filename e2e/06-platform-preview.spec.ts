@@ -160,15 +160,16 @@ test("a signed-out browser opens the Staff Portal preview for that ministry only
   const state = loadRunState();
   const { context, page } = await freshPage(browser);
   const response = await expectPrivateResponse(page, links.staff!);
-  await expect(page.getByText(`${DEMO_MARK} risk`, { exact: true })).toBeVisible();
+  await expect(page.getByText("Applications in the queue")).toBeVisible();
   const html = await response.text();
   expect(html).not.toContain(`E2E Other Ministry ${state.runId}`);
 
   for (const [label, text] of [
+    ["Application review", `${DEMO_MARK} risk`],
     ["Evaluation and scoring", "of 100"],
-    ["Reviewer findings", `${DEMO_MARK} note`],
-    ["SAVE Brief preparation", `${DEMO_MARK} headline`],
-    ["Approval workflow", "Second-reviewer approval"],
+    ["Reviewer notes", `${DEMO_MARK} note`],
+    ["SAVE Brief editor", `${DEMO_MARK} headline`],
+    ["Approval and decision", "Second-reviewer approval"],
   ] as const) {
     await page.getByRole("link", { name: label }).first().click();
     await expect(page.getByText(text).first()).toBeVisible();

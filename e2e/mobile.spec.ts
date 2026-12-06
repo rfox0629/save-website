@@ -42,6 +42,26 @@ test.describe("mobile layout", () => {
     });
   }
 
+  test("public preview, every perspective, signed out", async ({ page }) => {
+    // Seeded by 07-public-preview.spec.ts, which leaves the preview switched on.
+    for (const path of [
+      "/preview",
+      "/preview/ministry",
+      "/preview/staff",
+      "/preview/staff?view=approval",
+      "/preview/donor",
+      "/preview/donor?view=ministry",
+      "/preview/donor?view=brief&slug=demonstration",
+    ]) {
+      const response = await page.goto(path);
+      expect(response?.status(), path).toBe(200);
+      expect(page.url()).not.toContain("/login");
+      await expect(page.getByRole("navigation", { name: "Viewing as" })).toBeVisible();
+      await expectNoSidewaysScroll(page);
+      await capture(page, `mobile${path.replace(/[/?=&]/g, "-")}`);
+    }
+  });
+
   test("ministry portal, inquiry and findings", async ({ page }) => {
     const state = loadRunState();
     await signIn(page, state.ministry, "/portal");
