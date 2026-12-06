@@ -149,6 +149,7 @@ export function demonstrationApplication(
 export function demonstrationBriefCard(
   preview: PreviewSubject,
   demo: Demonstration,
+  review = false,
 ): PublishedBriefCard | null {
   if (!demo.brief) {
     return null;
@@ -172,7 +173,9 @@ export function demonstrationBriefCard(
       updated_at: preview.application?.updated_at ?? new Date().toISOString(),
     },
     cautions: demo.brief.cautions,
-    categorySummary: "Demonstration only: not a SAVE assessment",
+    categorySummary: review
+      ? "Six categories assessed"
+      : "Demonstration only: not a SAVE assessment",
     commendations: demo.brief.commendations,
     generated_at: new Date().toISOString(),
     headline: demo.brief.headline,

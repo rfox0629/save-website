@@ -1,11 +1,14 @@
 // @vitest-environment node
+import { createHash } from "node:crypto";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   loadPublicPreview,
   publicPreviewSwitchedOn,
+  reviewKeyMatches,
 } from "@/lib/public-preview";
-import { parseDemonstration } from "@/lib/preview-demonstration";
+import { asReviewView, parseDemonstration } from "@/lib/preview-demonstration";
 import { publicPreviewSubject } from "@/lib/preview-view-model";
 
 /**
@@ -106,5 +109,51 @@ describe("the demonstration subject", () => {
     expect(subject.organization.library_visible).toBe(false);
     expect(subject.organization.notes).toBeNull();
     expect(subject.application?.id).toBe("00000000-0000-4000-8000-00000000d3e0");
+  });
+});
+
+describe("the private review view", () => {
+  const key = "R".repeat(43);
+  const hash = createHash("sha256").update(key).digest("hex");
+
+  it("opens only with the key whose hash the content holds", async () => {
+    expect(reviewKeyMatches(key, hash)).toBe(true);
+    expect(reviewKeyMatches(`${"R".repeat(42)}S`, hash)).toBe(false);
+    expect(reviewKeyMatches("short", hash)).toBe(false);
+    expect(reviewKeyMatches(key, null)).toBe(false);
+    expect(reviewKeyMatches(undefined, hash)).toBe(false);
+
+    mocks.row = { content: { ...content, review_key_hash: hash } };
+    expect((await loadPublicPreview(key))?.review).toBe(true);
+    expect(await loadPublicPreview(`${"R".repeat(42)}S`)).toBeNull();
+    expect((await loadPublicPreview())?.review).toBe(false);
+  });
+
+  it("opens nothing when no review key was ever set", async () => {
+    expect(await loadPublicPreview(key)).toBeNull();
+  });
+
+  it("drops the demonstration wording, keeping the content", () => {
+    const demo = parseDemonstration({
+      ...content,
+      brief: {
+        cautions: ["A caution"],
+        commendations: ["A strength"],
+        headline: "DEMONSTRATION: The headline",
+        ministry_description: "DEMONSTRATION ONLY, not a SAVE assessment. The description.",
+        recommendation_level: "Recommended",
+      },
+      decision: { notes: "Shown to demonstrate.", outcome: "Approved (demonstration)" },
+      progress: [{ note: "Real: not yet.", state: "simulated", step: "Brief" }],
+      queue: [{ fictional: true, name: "Example", stage: "Inquiry", updated: "Fictional" }],
+    })!;
+    const view = asReviewView(demo);
+    expect(view.brief?.headline).toBe("The headline");
+    expect(view.brief?.ministry_description).toBe("The description.");
+    expect(view.decision?.outcome).toBe("Approved");
+    expect(view.progress[0]).toMatchObject({ note: undefined, state: "done" });
+    expect(view.queue[0]).toMatchObject({ fictional: false, updated: "" });
+    // The notice is not rendered in the review view; everything shown is clean.
+    expect(JSON.stringify({ ...view, notice: "" })).not.toMatch(/demonstrat|simulat|fictional"?:\s*true/i);
   });
 });

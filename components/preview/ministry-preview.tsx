@@ -102,11 +102,14 @@ export function MinistryPreview({
   base,
   demo,
   preview,
+  review = false,
   view,
 }: {
   base: string;
   demo: Demonstration | null;
   preview: PreviewSubject;
+  /** The private review view: shown as in real use, without demonstration wording. */
+  review?: boolean;
   view: MinistryPreviewView;
 }) {
   const href = (key: MinistryPreviewView) =>
@@ -190,7 +193,8 @@ export function MinistryPreview({
                 what it has provided, and what happens next.
               </p>
               <p className="mt-3 text-sm text-[#7088A5]">
-                Real status: <Badge tone="ink">{realStatus}</Badge>
+                {review ? "Status" : "Real status"}:{" "}
+                <Badge tone="ink">{realStatus}</Badge>
               </p>
             </section>
 
@@ -237,9 +241,9 @@ export function MinistryPreview({
           demo && demo.application_sections.length > 0 ? (
             <Section eyebrow="Complete Application" title="Section by section">
               <p className="text-sm leading-6 text-[#4F6357]">
-                Each section shows whether it is answered from the
-                ministry&apos;s own records, still waits on the ministry, or is
-                shown only to demonstrate the screen.
+                {review
+                  ? "Each section and where it stands."
+                  : "Each section shows whether it is answered from the ministry's own records, still waits on the ministry, or is shown only to demonstrate the screen."}
               </p>
               <ol className="mt-4 space-y-3">
                 {demo.application_sections.map((section, index) => (

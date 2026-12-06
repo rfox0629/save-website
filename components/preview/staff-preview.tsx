@@ -84,6 +84,7 @@ export function StaffPreview({
   demo,
   donorBriefHref,
   preview,
+  review = false,
   simulate = false,
   view,
 }: {
@@ -92,6 +93,8 @@ export function StaffPreview({
   /** Where the simulated publication leads: the preview's donor Brief. */
   donorBriefHref?: string;
   preview: PreviewSubject;
+  /** The private review view: shown as in real use, without demonstration wording. */
+  review?: boolean;
   simulate?: boolean;
   view: StaffPreviewView;
 }) {
@@ -118,10 +121,14 @@ export function StaffPreview({
   return (
     <div className="save-root">
       <AppShell
-        account={{
-          name: simulate ? "Demonstration" : "Platform Preview",
-          role: simulate ? "Demonstration staff view" : "Read-only, no staff rights",
-        }}
+        account={
+          review
+            ? { name: "SAVE Reviewer", role: "Staff" }
+            : {
+                name: simulate ? "Demonstration" : "Platform Preview",
+                role: simulate ? "Demonstration staff view" : "Read-only, no staff rights",
+              }
+        }
         groups={groups}
         homeHref={base}
         persona="staff"
@@ -129,16 +136,20 @@ export function StaffPreview({
           <TopBar
             breadcrumb={[{ label: "SAVE staff" }, { label: title }]}
             status={
-              <Badge tone="risk">
-                {simulate ? "Demonstration: nothing is saved" : "Preview: read-only"}
-              </Badge>
+              review ? undefined : (
+                <Badge tone="risk">
+                  {simulate ? "Demonstration: nothing is saved" : "Preview: read-only"}
+                </Badge>
+              )
             }
           />
         }
       >
         <PageTitle
           description={
-            simulate
+            review
+              ? "Applications, evidence, scoring, Briefs and decisions."
+              : simulate
               ? "The SAVE staff workspace, as staff use it. Every action here is simulated in your browser and changes nothing."
               : "One ministry, as SAVE staff see it. Nothing here can be approved, edited, published or deleted."
           }
@@ -162,7 +173,7 @@ export function StaffPreview({
                 <Stat label="Applications in the queue" value={demo.queue.length + 1} />
                 <Stat label="Facts verified" value={verified} />
                 <Stat label="Pending the ministry" value={pending} />
-                <Stat label="Risk flags (demonstration)" value={demo.risk_flags.length} />
+                <Stat label={review ? "Risk flags" : "Risk flags (demonstration)"} value={demo.risk_flags.length} />
               </StatRow>
               <Card>
                 <CardHeader
@@ -171,7 +182,7 @@ export function StaffPreview({
                 />
                 <CardBody className="space-y-4">
                   <p className="text-sm text-ink-700">
-                    Real status: <Badge tone="ink">{realStatus}</Badge>
+                    {review ? "Status" : "Real status"}: <Badge tone="ink">{realStatus}</Badge>
                   </p>
                   <ProgressList progress={demo.progress} />
                   <Link
@@ -188,7 +199,11 @@ export function StaffPreview({
           {demo && view === "queue" ? (
             <Card>
               <CardHeader
-                description="Every application and where it is. Rows marked Fictional example are invented to fill the screen."
+                description={
+                  review
+                    ? "Every application and where it is."
+                    : "Every application and where it is. Rows marked Fictional example are invented to fill the screen."
+                }
                 title="Application queue"
               />
               <Table>
@@ -233,10 +248,10 @@ export function StaffPreview({
           {demo && view === "review" ? (
             <>
               <StatRow>
-                <Stat label="Real status" value={realStatus} />
+                <Stat label={review ? "Status" : "Real status"} value={realStatus} />
                 <Stat label="Facts verified" value={verified} />
                 <Stat label="Pending the ministry" value={pending} />
-                <Stat label="Risk flags (demonstration)" value={demo.risk_flags.length} />
+                <Stat label={review ? "Risk flags" : "Risk flags (demonstration)"} value={demo.risk_flags.length} />
               </StatRow>
               <Card>
                 <CardHeader
@@ -270,7 +285,11 @@ export function StaffPreview({
             demo.score ? (
               <Card>
                 <CardHeader
-                  description="Illustrative figures to show the evaluation screen. They are not computed from this ministry's answers and are not a SAVE score."
+                  description={
+                    review
+                      ? "The SAVE score across its six categories."
+                      : "Illustrative figures to show the evaluation screen. They are not computed from this ministry's answers and are not a SAVE score."
+                  }
                   title={<>SAVE score<DemoTag /></>}
                 />
                 <CardBody>
@@ -338,16 +357,18 @@ export function StaffPreview({
             brief ? (
               simulate && donorBriefHref ? (
                 <>
-                  <Callout title="The real Brief editor, in demonstration mode" tone="risk">
-                    Edit anything to see the donor preview change. Saving and
-                    publishing are simulated: nothing is sent to SAVE. The
-                    approval shown is simulated too.
-                  </Callout>
+                  {review ? null : (
+                    <Callout title="The real Brief editor, in demonstration mode" tone="risk">
+                      Edit anything to see the donor preview change. Saving and
+                      publishing are simulated: nothing is sent to SAVE. The
+                      approval shown is simulated too.
+                    </Callout>
+                  )}
                   <BriefEditor
                     applicationId={brief.application_id}
                     approvedAt={new Date().toISOString()}
-                    approvedByEmail="a second reviewer (simulated)"
-                    demonstration={{ publishedHref: donorBriefHref }}
+                    approvedByEmail={review ? "the second reviewer" : "a second reviewer (simulated)"}
+                    demonstration={{ publishedHref: donorBriefHref, quiet: review }}
                     initialData={toBriefFormData(brief)}
                     initialGeneratedAt={brief.generated_at}
                     initialIsStale={false}
@@ -384,6 +405,7 @@ export function StaffPreview({
             simulate && donorBriefHref ? (
               <SimulatedApproval
                 decision={demo.decision}
+                review={review}
                 donorBriefHref={donorBriefHref}
                 realStatus={realStatus}
               />

@@ -20,7 +20,10 @@ export function realStatusLabel(
 /** Above every simulated score, recommendation and Brief. */
 export function DemonstrationNotice() {
   return (
-    <div className="rounded-[24px] border border-[#7f1d1d]/25 bg-[#7f1d1d]/[0.06] px-5 py-4 text-sm leading-6 text-[#5c1414]">
+    <div
+      className="rounded-[24px] border border-[#7f1d1d]/25 bg-[#7f1d1d]/[0.06] px-5 py-4 text-sm leading-6 text-[#5c1414]"
+      data-demo-label=""
+    >
       <p className="text-base font-bold">
         Demonstration — Not an Official SAVE Assessment.
       </p>

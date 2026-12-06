@@ -18,15 +18,63 @@ export function isPreviewPerspective(value: string): value is PreviewPerspective
 
 /**
  * The bar at the top of every public preview page: what this is, and one tap
- * to any other perspective. Every link stays inside /preview.
+ * to any other perspective. Every link stays inside `root`. In the private
+ * review view it is a plain switcher, as a staff member's own bar would be.
  */
 export function PerspectiveSwitcher({
   active,
   organizationName,
+  review = false,
+  root = "/preview",
 }: {
   active: PreviewPerspective | null;
   organizationName: string;
+  review?: boolean;
+  root?: string;
 }) {
+  const links = (
+    <nav aria-label="Viewing as" className="flex items-center gap-1.5 text-[13px]">
+      <span className="mr-1 font-semibold">Viewing as:</span>
+      {PERSPECTIVES.map((item) => (
+        <Link
+          aria-current={item.key === active ? "page" : undefined}
+          className={`rounded-full px-3 py-1 font-semibold transition ${
+            review
+              ? item.key === active
+                ? "bg-[#1A4480] text-white"
+                : "border border-[#D8D1C3] text-[#1A4480] hover:bg-[#EBE4D5]"
+              : item.key === active
+                ? "bg-white text-[#7f1d1d]"
+                : "border border-white/40 hover:bg-white/10"
+          }`}
+          href={`${root}/${item.key}`}
+          key={item.key}
+        >
+          {item.label}
+        </Link>
+      ))}
+    </nav>
+  );
+
+  if (review) {
+    return (
+      <div
+        className="sticky top-0 z-50 border-b border-[#D8D1C3] bg-[#FFFDF8]/95 px-4 py-2 text-[#1A4480] backdrop-blur print:hidden"
+        data-testid="review-switcher"
+      >
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <p
+            className="text-base font-semibold"
+            style={{ fontFamily: "var(--font-auth-serif)" }}
+          >
+            SAVE Standard
+          </p>
+          {links}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className="sticky top-0 z-50 border-b border-[#5c1414] bg-[#7f1d1d] px-4 py-2.5 text-white shadow-md print:hidden"
@@ -46,23 +94,7 @@ export function PerspectiveSwitcher({
             score, recommendation, approval and decision shown is simulated.
           </p>
         </div>
-        <nav aria-label="Viewing as" className="flex items-center gap-1.5 text-[13px]">
-          <span className="mr-1 font-semibold">Viewing as:</span>
-          {PERSPECTIVES.map((item) => (
-            <Link
-              aria-current={item.key === active ? "page" : undefined}
-              className={`rounded-full px-3 py-1 font-semibold transition ${
-                item.key === active
-                  ? "bg-white text-[#7f1d1d]"
-                  : "border border-white/40 hover:bg-white/10"
-              }`}
-              href={`/preview/${item.key}`}
-              key={item.key}
-            >
-              {item.label}
-            </Link>
-          ))}
-        </nav>
+        {links}
       </div>
     </div>
   );

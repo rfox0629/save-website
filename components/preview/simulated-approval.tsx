@@ -14,6 +14,8 @@ import {
 
 type Step = {
   action: string;
+  /** The button as it reads in real use. */
+  reviewAction: string;
   done: string;
   note: string;
   title: string;
@@ -22,24 +24,28 @@ type Step = {
 const STEPS: Step[] = [
   {
     action: "Simulate author submission",
+    reviewAction: "Submit for review",
     done: "Draft submitted for review",
     note: "The author, who has no tie to the ministry, finishes the draft and submits it.",
     title: "SAVE Brief drafted",
   },
   {
     action: "Simulate second-reviewer approval",
+    reviewAction: "Approve as second reviewer",
     done: "Approved by a second reviewer",
     note: "A different reviewer, also independent of the ministry, approves it. SAVE refuses an author's approval of their own Brief.",
     title: "Independent second-reviewer approval",
   },
   {
     action: "Simulate formal decision",
+    reviewAction: "Record decision",
     done: "Decision recorded",
     note: "An administrator records SAVE's formal decision on the application.",
     title: "Formal SAVE decision",
   },
   {
     action: "Simulate publication",
+    reviewAction: "Publish to donors",
     done: "Published to donors",
     note: "Publication needs the approval, the recorded decision, and the founder's authorisation.",
     title: "Publication to donors",
@@ -55,20 +61,25 @@ export function SimulatedApproval({
   decision,
   donorBriefHref,
   realStatus,
+  review = false,
 }: {
   decision: { notes: string; outcome: string } | null;
   donorBriefHref: string;
   realStatus: string;
+  /** The private review view: the steps without simulation wording. */
+  review?: boolean;
 }) {
   const [completed, setCompleted] = useState(0);
 
   return (
     <div className="space-y-6">
-      <Callout title="A simulation: nothing here is recorded" tone="risk">
-        Each button below shows what the next step looks like. It changes
-        nothing in SAVE, and reloading the page starts again. Real status:{" "}
-        {realStatus}.
-      </Callout>
+      {review ? null : (
+        <Callout title="A simulation: nothing here is recorded" tone="risk">
+          Each button below shows what the next step looks like. It changes
+          nothing in SAVE, and reloading the page starts again. Real status:{" "}
+          {realStatus}.
+        </Callout>
+      )}
 
       <Card>
         <CardHeader
@@ -100,7 +111,9 @@ export function SimulatedApproval({
                     <p className="mt-1 text-sm text-ink-600">{step.note}</p>
                     {isDone && index === 2 && decision ? (
                       <p className="mt-2 text-sm text-ink-800">
-                        <span className="font-semibold">Decision (simulated):</span>{" "}
+                        <span className="font-semibold">
+                          {review ? "Decision:" : "Decision (simulated):"}
+                        </span>{" "}
                         {decision.outcome}. {decision.notes}
                       </p>
                     ) : null}
@@ -115,10 +128,12 @@ export function SimulatedApproval({
                   </div>
                   <div className="shrink-0">
                     {isDone ? (
-                      <Badge tone="sage">{step.done} (simulated)</Badge>
+                      <Badge tone="sage">
+                        {review ? step.done : `${step.done} (simulated)`}
+                      </Badge>
                     ) : isNext ? (
                       <Btn onClick={() => setCompleted(index + 1)} size="sm">
-                        {step.action}
+                        {review ? step.reviewAction : step.action}
                       </Btn>
                     ) : (
                       <Badge tone="neutral">Waiting</Badge>

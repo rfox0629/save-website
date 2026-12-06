@@ -45,14 +45,17 @@ export function DonorPreview({
   base,
   demo,
   preview,
+  review = false,
   view,
 }: {
   base: string;
   demo: Demonstration | null;
   preview: PreviewSubject;
+  /** The private review view: shown as in real use, without demonstration wording. */
+  review?: boolean;
   view: DonorPreviewView;
 }) {
-  const card = demo ? demonstrationBriefCard(preview, demo) : null;
+  const card = demo ? demonstrationBriefCard(preview, demo, review) : null;
   const brief = demo ? demonstrationBrief(preview, demo) : null;
   const org = preview.organization;
   const href = (key: DonorPreviewView) =>
