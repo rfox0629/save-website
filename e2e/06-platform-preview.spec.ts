@@ -193,7 +193,8 @@ test("a signed-out browser opens the Donor Portal preview and its Brief", async 
   await expect(page.getByText(state.ministry.organizationName).first()).toBeVisible();
   await page.getByRole("link", { name: /view brief/i }).first().click();
   await expect(page).toHaveURL(/view=brief/);
-  await expect(page.getByText(`${DEMO_MARK} headline`)).toBeVisible();
+  // The donor Brief is titled with the ministry's name; its summary is the description.
+  await expect(page.getByText(`${DEMO_MARK} description`).first()).toBeVisible();
   await expect(page.getByText(`${DEMO_MARK}: commendation`).first()).toBeVisible();
   await context.close();
 });
