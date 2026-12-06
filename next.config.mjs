@@ -42,6 +42,8 @@ const nextConfig = {
         headers: [
           { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
           { key: "Cache-Control", value: "private, no-store, max-age=0" },
+          // The private review address carries its key in the path.
+          { key: "Referrer-Policy", value: "no-referrer" },
         ],
       })),
     ];

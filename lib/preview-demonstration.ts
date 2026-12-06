@@ -128,6 +128,12 @@ export const demonstrationSchema = z.object({
       }),
     )
     .default([]),
+  /** SHA-256 of the private review key; the key itself is never stored. */
+  review_key_hash: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable()
+    .default(null),
   /** Where the ministry really stands, in words, beside the demonstration. */
   real_status: z.string().nullable().default(null),
   reviewer_notes: z
@@ -173,4 +179,44 @@ export function parseDemonstration(content: unknown): Demonstration | null {
   }
 
   return parsed.data as Demonstration;
+}
+
+const DEMO_PREFIX = /^DEMONSTRATION(?: ONLY)?[:,.]?\s*(?:not a SAVE assessment\.\s*)?/i;
+
+/**
+ * The private review view of a demonstration: the same content, shown as the
+ * product shows a completed assessment, without the demonstration labels the
+ * public view carries. Used only behind the private review key; nothing is
+ * stored in this form.
+ */
+export function asReviewView(demo: Demonstration): Demonstration {
+  return {
+    ...demo,
+    application_sections: demo.application_sections.map((section) => ({
+      ...section,
+      state: section.state === "simulated" ? "answered" : section.state,
+      summary: section.state === "simulated" ? "" : section.summary,
+    })),
+    approval: demo.approval.map((step) => ({ ...step, note: undefined, state: "done" })),
+    brief: demo.brief
+      ? {
+          ...demo.brief,
+          headline: demo.brief.headline.replace(DEMO_PREFIX, ""),
+          ministry_description: demo.brief.ministry_description.replace(DEMO_PREFIX, ""),
+        }
+      : null,
+    decision: demo.decision
+      ? {
+          notes: "Recorded after second-reviewer approval of the SAVE Brief.",
+          outcome: demo.decision.outcome.replace(/\s*\(demonstration\)/i, ""),
+        }
+      : null,
+    progress: demo.progress.map((step) => ({ ...step, note: undefined, state: "done" })),
+    queue: demo.queue.map((row) => ({
+      ...row,
+      fictional: false,
+      updated: row.updated === "Fictional" ? "" : row.updated,
+    })),
+    real_status: "Published to donors",
+  };
 }

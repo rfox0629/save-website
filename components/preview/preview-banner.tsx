@@ -63,7 +63,10 @@ export function PreviewBanner({
 /** Marks one piece of content as demonstration-only, inline. */
 export function DemoTag({ children = "Demonstration only" }: { children?: string }) {
   return (
-    <span className="ml-2 inline-flex items-center rounded-full border border-[#7f1d1d]/30 bg-[#7f1d1d]/10 px-2 py-0.5 align-middle text-[11px] font-semibold uppercase tracking-wide text-[#7f1d1d]">
+    <span
+      className="ml-2 inline-flex items-center rounded-full border border-[#7f1d1d]/30 bg-[#7f1d1d]/10 px-2 py-0.5 align-middle text-[11px] font-semibold uppercase tracking-wide text-[#7f1d1d]"
+      data-demo-label=""
+    >
       {children}
     </span>
   );

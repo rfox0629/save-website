@@ -59,7 +59,7 @@ export function BriefEditor({
    * the browser: nothing is sent to the server, and "publishing" links to the
    * preview's own donor view.
    */
-  demonstration?: { publishedHref: string };
+  demonstration?: { publishedHref: string; quiet?: boolean };
   initialData: BriefFormData;
   initialGeneratedAt: string | null;
   initialIsStale: boolean;
@@ -102,7 +102,13 @@ export function BriefEditor({
       setForm((current) => ({ ...current, published }));
       setPublicUrl(published ? demonstration.publishedHref : null);
       setMessage(
-        publishedOverride === true
+        demonstration.quiet
+          ? publishedOverride === true
+            ? "Donor brief published."
+            : publishedOverride === false
+              ? "Donor brief unpublished."
+              : "Draft saved."
+          : publishedOverride === true
           ? "Simulated: the Brief would now be published to donors. Nothing was saved or published."
           : publishedOverride === false
             ? "Simulated: the Brief would now be unpublished. Nothing was saved."

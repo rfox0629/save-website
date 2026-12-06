@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { createClient } from "@supabase/supabase-js";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
@@ -15,6 +17,10 @@ test.describe.configure({ mode: "serial" });
 
 const MARK = "E2E fixture public demonstration";
 const NAME = "E2E Fixture Demonstration Ministry";
+
+/** The founder's private review key, for this fixture only. */
+const REVIEW_KEY = "E2EfixtureReviewKey_0123456789abcdefghijklm";
+const REVIEW_ROOT = `/preview/review/${REVIEW_KEY}`;
 
 const content = {
   application_sections: [
@@ -43,6 +49,7 @@ const content = {
   inquiry: { legal_name: NAME, website_url: "https://example.org" },
   next_steps: [`${MARK} next step`],
   notice: `${MARK}: not a SAVE assessment.`,
+  review_key_hash: createHash("sha256").update(REVIEW_KEY).digest("hex"),
   organization: {
     ein: "00-0000000",
     entity_type: "501(c)(3)",
@@ -96,12 +103,12 @@ function watchWrites(page: Page) {
 }
 
 /** Every same-site link on the page stays inside the preview. */
-async function expectLinksStayInPreview(page: Page) {
+async function expectLinksStayInPreview(page: Page, root = "/preview") {
   const hrefs = await page
     .locator("a[href]")
     .evaluateAll((anchors) => anchors.map((a) => a.getAttribute("href") ?? ""));
   const outside = hrefs.filter(
-    (href) => href.startsWith("/") && !/^\/preview(\/|\?|$)/.test(href),
+    (href) => href.startsWith("/") && !(href === root || href.startsWith(`${root}/`) || href.startsWith(`${root}?`)),
   );
   expect(outside, "links that leave the preview").toEqual([]);
 }
@@ -322,10 +329,93 @@ test("the public can read the demonstration row only, and never change it", asyn
   expect((row!.content as { notice: string }).notice).toBe(content.notice);
 });
 
+/** Wording that marks the public view as a demonstration. */
+const DEMO_WORDING =
+  /Not an Official SAVE Assessment|Demonstration only|has not received formal SAVE approval|simulated|Fictional example|Real status|not a SAVE (assessment|score)/i;
+
+test("the private review view shows the portals as in real use", async ({ browser }) => {
+  const { context, page } = await freshPage(browser);
+  const writes = watchWrites(page);
+
+  // The bare review address opens on the Donor Portal.
+  await page.goto(REVIEW_ROOT);
+  await expect(page).toHaveURL(new RegExp(`${REVIEW_ROOT}/donor$`));
+
+  for (const path of [
+    "/donor",
+    "/donor?view=ministry",
+    "/donor?view=brief&slug=demonstration",
+    "/ministry",
+    "/ministry?view=progress",
+    "/ministry?view=application",
+    "/ministry?view=findings",
+    "/ministry?view=brief",
+    "/staff",
+    "/staff?view=queue",
+    "/staff?view=review",
+    "/staff?view=scoring",
+    "/staff?view=findings",
+    "/staff?view=brief",
+    "/staff?view=approval",
+  ]) {
+    const response = await page.goto(`${REVIEW_ROOT}${path}`);
+    expect(response?.status(), path).toBe(200);
+    const headers = response!.headers();
+    expect(headers["x-robots-tag"]).toContain("noindex");
+    expect(headers["referrer-policy"]).toBe("no-referrer");
+    await expect(page.getByTestId("preview-banner")).toHaveCount(0);
+    await expect(page.getByTestId("review-switcher")).toBeVisible();
+    const visible = await page.locator("body").innerText();
+    expect(visible, `${path} shows demonstration wording`).not.toMatch(DEMO_WORDING);
+    await expectLinksStayInPreview(page, REVIEW_ROOT);
+  }
+
+  // Switching keeps to the review view.
+  const switcher = page.getByRole("navigation", { name: "Viewing as" });
+  for (const label of ["Ministry", "Donor", "Staff"]) {
+    await switcher.getByRole("link", { name: label, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${REVIEW_ROOT}/${label.toLowerCase()}$`));
+  }
+
+  // The approval steps, as in real use, still change nothing.
+  await page.goto(`${REVIEW_ROOT}/staff?view=approval`);
+  for (const action of [
+    "Submit for review",
+    "Approve as second reviewer",
+    "Record decision",
+    "Publish to donors",
+  ]) {
+    await page.getByRole("button", { name: action }).click();
+  }
+  await page.getByRole("link", { name: "See the Brief as a donor sees it" }).click();
+  await expect(page).toHaveURL(new RegExp(`${REVIEW_ROOT}/donor\\?view=brief`));
+  expect(writes, "the review view sent a write").toEqual([]);
+  await context.close();
+});
+
+test("the review view opens only with its key", async ({ browser }) => {
+  const { context, page } = await freshPage(browser);
+  for (const key of ["not-a-key", "A".repeat(43), `${REVIEW_KEY.slice(0, -1)}x`]) {
+    for (const path of ["", "/donor", "/staff"]) {
+      const response = await page.goto(`/preview/review/${key}${path}`);
+      expect(response?.status(), `${key}${path}`).toBe(404);
+    }
+  }
+  // The public view is unchanged and still labelled.
+  await openPreview(page, "/preview/donor");
+  await context.close();
+});
+
 test("switched off, every preview route answers 404 at once", async ({ browser }) => {
   await setEnabled(false);
   const { context, page } = await freshPage(browser);
-  for (const path of ["/preview", "/preview/ministry", "/preview/staff", "/preview/donor"]) {
+  for (const path of [
+    "/preview",
+    "/preview/ministry",
+    "/preview/staff",
+    "/preview/donor",
+    `${REVIEW_ROOT}/donor`,
+  ]) {
     expect((await page.goto(path))?.status(), path).toBe(404);
   }
   const anonymous = createClient(supabaseUrl(), anonKey(), {

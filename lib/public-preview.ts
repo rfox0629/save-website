@@ -1,8 +1,11 @@
 import "server-only";
 
+import { createHash, timingSafeEqual } from "node:crypto";
+
 import { createClient } from "@supabase/supabase-js";
 
 import {
+  asReviewView,
   parseDemonstration,
   type Demonstration,
 } from "@/lib/preview-demonstration";
@@ -27,8 +30,23 @@ import {
  */
 export type PublicPreview = {
   demo: Demonstration;
+  /** True in the private review view: the screens appear as in real use. */
+  review: boolean;
   subject: PreviewSubject;
 };
+
+/** 32 random bytes in base64url, like a Platform Preview token. */
+const REVIEW_KEY_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+/** True only for the key whose SHA-256 the content holds. */
+export function reviewKeyMatches(key: unknown, storedHash: string | null) {
+  if (typeof key !== "string" || !REVIEW_KEY_PATTERN.test(key) || !storedHash) {
+    return false;
+  }
+  const given = createHash("sha256").update(key, "utf8").digest();
+  const stored = Buffer.from(storedHash, "hex");
+  return stored.length === given.length && timingSafeEqual(given, stored);
+}
 
 export function publicPreviewSwitchedOn(
   value: string | undefined = process.env.PUBLIC_PREVIEW_ENABLED,
@@ -36,7 +54,14 @@ export function publicPreviewSwitchedOn(
   return value?.trim().toLowerCase() !== "false";
 }
 
-export async function loadPublicPreview(): Promise<PublicPreview | null> {
+/**
+ * Without a review key: the labelled public demonstration. With the private
+ * review key: the same content shown as in real use, for the founder's own
+ * review (asReviewView). A wrong key opens nothing.
+ */
+export async function loadPublicPreview(
+  reviewKey?: string,
+): Promise<PublicPreview | null> {
   if (!publicPreviewSwitchedOn()) {
     return null;
   }
@@ -56,8 +81,18 @@ export async function loadPublicPreview(): Promise<PublicPreview | null> {
     .eq("id", 1)
     .maybeSingle();
 
-  const demo = data ? parseDemonstration(data.content) : null;
+  const base = data ? parseDemonstration(data.content) : null;
+  if (!base) {
+    return null;
+  }
+
+  const review = reviewKey !== undefined;
+  if (review && !reviewKeyMatches(reviewKey, base.review_key_hash)) {
+    return null;
+  }
+
+  const demo = review ? asReviewView(base) : base;
   const subject = demo ? publicPreviewSubject(demo) : null;
 
-  return demo && subject ? { demo, subject } : null;
+  return demo && subject ? { demo, review, subject } : null;
 }

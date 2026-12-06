@@ -104,3 +104,9 @@
     font-family: var(--font-public-serif), serif;
   }
 }
+
+/* The private review view of the public preview shows the screens as in real
+   use: every demonstration label is left out. */
+.preview-review [data-demo-label] {
+  display: none !important;
+}
