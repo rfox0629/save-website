@@ -1,22 +1,25 @@
 import type { Metadata } from "next";
-import { Fraunces, Inter } from "next/font/google";
+import { Fraunces, Inter, Lora, Plus_Jakarta_Sans } from "next/font/google";
 import type { ReactNode } from "react";
 
 /**
- * The redesigned SAVE surfaces.
- *
- * Fraunces carries warmth and editorial authority in headings; Inter carries
- * precision in the interface and, critically, tabular figures for money and
- * scores. This replaces the three unrelated font pairings currently running
- * across the public site, the portals and the internal tools.
+ * The public preview: the real SAVE ministry, staff and donor surfaces,
+ * rendered from sanitized demonstration content with no sign-in. The ministry
+ * and donor surfaces use Lora and Plus Jakarta Sans; the staff workspace uses
+ * Fraunces and Inter, so both pairs load. No page may be indexed or cached;
+ * next.config.mjs sends the same in the response headers.
  */
+const lora = Lora({ subsets: ["latin"], variable: "--font-auth-serif" });
+const jakarta = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-auth-sans",
+});
 const saveDisplay = Fraunces({
   axes: ["SOFT", "WONK", "opsz"],
   display: "swap",
   subsets: ["latin"],
   variable: "--font-save-display",
 });
-
 const saveSans = Inter({
   display: "swap",
   subsets: ["latin"],
@@ -24,17 +27,20 @@ const saveSans = Inter({
 });
 
 export const metadata: Metadata = {
-  description:
-    "The redesigned SAVE platform: public ministry library, donor portal, ministry portal and staff operating system.",
-  title: {
-    default: "SAVE — Design Preview",
-    template: "%s · SAVE",
+  robots: {
+    follow: false,
+    googleBot: { follow: false, index: false, noimageindex: true },
+    index: false,
+    nocache: true,
   },
+  title: "SAVE Demonstration",
 };
 
 export default function PreviewLayout({ children }: { children: ReactNode }) {
   return (
-    <div className={`${saveDisplay.variable} ${saveSans.variable} save-root`}>
+    <div
+      className={`${lora.variable} ${jakarta.variable} ${saveDisplay.variable} ${saveSans.variable} min-h-screen bg-[#F9F6F0] text-[#1A4480]`}
+    >
       {children}
     </div>
   );

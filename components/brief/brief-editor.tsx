@@ -43,6 +43,7 @@ export function BriefEditor({
   applicationId,
   approvedAt,
   approvedByEmail,
+  demonstration,
   initialData,
   initialGeneratedAt,
   initialIsStale,
@@ -53,6 +54,12 @@ export function BriefEditor({
   applicationId: string;
   approvedAt: string | null;
   approvedByEmail: string | null;
+  /**
+   * Set only by the public preview. Saving and publishing are simulated in
+   * the browser: nothing is sent to the server, and "publishing" links to the
+   * preview's own donor view.
+   */
+  demonstration?: { publishedHref: string };
   initialData: BriefFormData;
   initialGeneratedAt: string | null;
   initialIsStale: boolean;
@@ -90,6 +97,20 @@ export function BriefEditor({
       typeof publishedOverride === "boolean"
         ? publishedOverride
         : form.published;
+
+    if (demonstration) {
+      setForm((current) => ({ ...current, published }));
+      setPublicUrl(published ? demonstration.publishedHref : null);
+      setMessage(
+        publishedOverride === true
+          ? "Simulated: the Brief would now be published to donors. Nothing was saved or published."
+          : publishedOverride === false
+            ? "Simulated: the Brief would now be unpublished. Nothing was saved."
+            : "Simulated: the draft would now be saved. Nothing was saved.",
+      );
+      setPending(false);
+      return;
+    }
 
     try {
       const response = await fetch("/api/brief", {
@@ -417,13 +438,15 @@ export function BriefEditor({
               >
                 {pending ? "Saving…" : "Save draft"}
               </Btn>
-              <Btn
-                href={`/applications/${applicationId}/brief/export`}
-                size="sm"
-                variant="ghost"
-              >
-                Export PDF
-              </Btn>
+              {demonstration ? null : (
+                <Btn
+                  href={`/applications/${applicationId}/brief/export`}
+                  size="sm"
+                  variant="ghost"
+                >
+                  Export PDF
+                </Btn>
+              )}
               <PrintButton label="Print" />
             </div>
 

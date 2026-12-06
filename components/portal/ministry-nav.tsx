@@ -39,7 +39,11 @@ export type MinistryNavKey =
  * the read-only preview, and without the account controls a preview viewer
  * does not have.
  */
-export type MinistryNavPreview = { hrefs: Record<MinistryNavKey, string> };
+export type MinistryNavPreview = {
+  /** Further preview-only tabs, after the portal's own. */
+  extra?: { active: boolean; href: string; label: string }[];
+  hrefs: Record<MinistryNavKey, string>;
+};
 
 const PORTAL_HREFS: Record<MinistryNavKey, string> = {
   documents: "/portal/documents",
@@ -55,7 +59,8 @@ export function MinistryNav({
   currentViewMode = "admin",
   preview,
 }: {
-  active: MinistryNavKey;
+  /** null when a preview-only tab is the active one. */
+  active: MinistryNavKey | null;
   canPreview?: boolean;
   currentViewMode?: ViewMode;
   preview?: MinistryNavPreview;
@@ -91,6 +96,14 @@ export function MinistryNav({
             href={hrefs.findings}
             label="Findings"
           />
+          {preview?.extra?.map((item) => (
+            <PortalNavLink
+              active={item.active}
+              href={item.href}
+              key={item.href}
+              label={item.label}
+            />
+          ))}
         </div>
 
         {preview ? null : (

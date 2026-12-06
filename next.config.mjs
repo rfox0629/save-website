@@ -35,6 +35,15 @@ const nextConfig = {
           { key: "Referrer-Policy", value: "no-referrer" },
         ],
       },
+      // The public demonstration is open to anyone with the address, but it is
+      // never indexed or cached, so switching it off takes effect at once.
+      ...["/preview", "/preview/:path*"].map((source) => ({
+        source,
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+          { key: "Cache-Control", value: "private, no-store, max-age=0" },
+        ],
+      })),
     ];
   },
 };

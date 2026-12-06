@@ -2,7 +2,6 @@ import "server-only";
 
 import type { PublishedBriefCard } from "@/lib/donors";
 import type { Demonstration } from "@/lib/preview-demonstration";
-import type { ResolvedPreview } from "@/lib/preview-links";
 import { getSaveTier } from "@/lib/save-tier";
 import type {
   Applications,
@@ -18,9 +17,65 @@ import type {
  */
 export const DEMONSTRATION_SLUG = "demonstration";
 const DEMO_ID = "00000000-0000-4000-8000-00000000d3e0";
+const DEMO_ORGANIZATION_ID = "00000000-0000-4000-8000-00000000d3e1";
+
+/**
+ * What every preview renders: one organization and, where there is one, its
+ * application. A Platform Preview link reads the real organization; the
+ * public preview builds both from its sanitized content and reads no record.
+ */
+export type PreviewSubject = {
+  application: Pick<
+    Applications,
+    "created_at" | "cycle_year" | "id" | "status" | "updated_at"
+  > | null;
+  organization: Organizations;
+};
+
+/** The public preview's subject, built only from its demonstration content. */
+export function publicPreviewSubject(
+  demo: Demonstration,
+): PreviewSubject | null {
+  const org = demo.organization;
+  if (!org) {
+    return null;
+  }
+
+  const now = new Date().toISOString();
+  return {
+    application: {
+      created_at: now,
+      cycle_year: new Date().getFullYear(),
+      id: DEMO_ID,
+      // The demonstration walks the whole lifecycle, so its simulated
+      // application has reached a decision. The real status is shown beside it.
+      status: "approved",
+      updated_at: now,
+    },
+    organization: {
+      assigned_reviewer_id: null,
+      countries: org.countries,
+      created_at: now,
+      dba_name: org.dba_name,
+      ein: org.ein,
+      entity_type: org.entity_type,
+      geographic_scope: org.geographic_scope,
+      id: DEMO_ORGANIZATION_ID,
+      legal_name: org.legal_name,
+      library_visible: false,
+      notes: null,
+      primary_focus: org.primary_focus,
+      state_of_incorporation: org.state_of_incorporation,
+      status: "demonstration",
+      updated_at: now,
+      website_url: org.website_url,
+      year_founded: org.year_founded,
+    },
+  };
+}
 
 export function demonstrationBrief(
-  preview: ResolvedPreview,
+  preview: PreviewSubject,
   demo: Demonstration,
 ): DonorBrief | null {
   if (!demo.brief) {
@@ -64,7 +119,7 @@ export function demonstrationBrief(
 }
 
 export function demonstrationApplication(
-  preview: ResolvedPreview,
+  preview: PreviewSubject,
 ): Applications {
   const now = new Date().toISOString();
   return {
@@ -92,7 +147,7 @@ export function demonstrationApplication(
 
 /** The one card the donor library shows inside a preview. */
 export function demonstrationBriefCard(
-  preview: ResolvedPreview,
+  preview: PreviewSubject,
   demo: Demonstration,
 ): PublishedBriefCard | null {
   if (!demo.brief) {

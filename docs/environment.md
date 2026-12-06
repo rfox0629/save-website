@@ -21,6 +21,17 @@ checks, document analysis) additionally require:
 `ANTHROPIC_API_KEY` is no longer read by any code path — the AI features moved
 to OpenAI in USA-133 Phase A.
 
+## Public preview
+
+| Variable                 | Used by                  | Notes                                                                                     |
+| ------------------------ | ------------------------ | ----------------------------------------------------------------------------------------- |
+| `PUBLIC_PREVIEW_ENABLED` | `lib/public-preview.ts`  | Optional. Set to `false` to turn off `/preview` and its perspectives (they answer 404).   |
+
+The preview can also be turned off without a deploy, from the database:
+`update public.public_preview set enabled = false;` (set it back to `true` to
+reopen). Either switch is enough. The preview reads only that one row, with the
+public key, and never a real record.
+
 ## Backends
 
 | Environment                                 | Supabase project                                                             |
