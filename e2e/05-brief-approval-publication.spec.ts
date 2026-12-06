@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import { adminClient } from "./support/env";
@@ -24,16 +26,44 @@ async function brief(applicationId: string) {
   return data;
 }
 
+/** Both public addresses of a Brief. */
+function publicBriefPaths(slug: string) {
+  return [`/donors/${slug}`, `/brief/${slug}`];
+}
+
+/** The ministry's description, as the author writes it (and later revises it). */
+const DESCRIPTION_TEXT = "trains volunteers to lead discipleship groups";
+
 /**
- * An unpublished brief must show nothing about the ministry. The route streams
- * behind a loading state, so Next answers HTTP 200 with its not-found page
- * (a "soft 404"); what matters is what the visitor receives.
+ * A Brief that is not public answers a real 404 at every public address, and
+ * the whole server response (the HTML and the props serialised into it) says
+ * nothing about the ministry or the Brief. L2: a loading state above these
+ * pages used to commit HTTP 200 before the page could decide (a "soft 404").
  */
-async function expectNotPublic(page: Page, slug: string, organizationName: string) {
+async function expectNotPublic(page: Page, slug: string, organizationName?: string) {
+  const mustNotContain = organizationName
+    ? [organizationName, "E2E fixture brief", DESCRIPTION_TEXT]
+    : [];
+
+  for (const path of publicBriefPaths(slug)) {
+    const response = await page.request.get(path);
+    expect(response.status(), path).toBe(404);
+    const html = await response.text();
+    for (const text of mustNotContain) {
+      expect(html, `${path} leaked: ${text}`).not.toContain(text);
+    }
+  }
+
+  // The visitor sees the not-found page.
   await page.goto(`/donors/${slug}`);
   await expect(page.getByText("This page could not be found.")).toBeVisible();
-  expect(await page.content()).not.toContain(organizationName);
 }
+
+test("an unknown Brief address answers 404", async ({ page }) => {
+  // One slug-shaped and one id-shaped address; neither exists.
+  await expectNotPublic(page, "e2e-fixture-no-such-brief");
+  await expectNotPublic(page, randomUUID());
+});
 
 test.describe.serial("SAVE Brief, approval, decision, publication", () => {
   test("the author drafts the brief, and an export is marked as a draft", async ({
@@ -141,6 +171,10 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
       .single();
     expect(application?.decision).toBe("approved");
     expect(application?.decision_made_by).toBe(state.author.userId);
+
+    // Approved and decided, but not yet published: still not public.
+    await signOut(page);
+    await expectNotPublic(page, state.briefSlug!, state.ministry.organizationName);
   });
 
   test("the brief is published and the public page appears", async ({ page }) => {
@@ -166,6 +200,16 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
 
     const briefPage = await page.goto(`/brief/${state.briefSlug}`);
     expect(briefPage?.status()).toBe(200);
+
+    // Both addresses serve the Brief, with the text that expectNotPublic looks
+    // for, so its absence there is meaningful.
+    for (const path of publicBriefPaths(state.briefSlug!)) {
+      const published = await page.request.get(path);
+      expect(published.status(), path).toBe(200);
+      const html = await published.text();
+      expect(html, path).toContain(state.ministry.organizationName);
+      expect(html, path).toContain(DESCRIPTION_TEXT);
+    }
   });
 
   test("a donor sees the ministry, and nothing internal reaches the donor's browser", async ({

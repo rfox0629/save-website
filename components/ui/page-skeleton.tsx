@@ -37,16 +37,3 @@ export function DashboardSkeleton() {
     </main>
   );
 }
-
-export function PublicBriefSkeleton() {
-  return (
-    <main className="min-h-screen bg-[#F9F6F0] px-4 py-8">
-      <div className="mx-auto max-w-4xl space-y-6">
-        <div className="flex justify-end">
-          <SkeletonBlock className="h-10 w-32" />
-        </div>
-        <SkeletonBlock className="h-[920px] w-full rounded-[32px]" />
-      </div>
-    </main>
-  );
-}
