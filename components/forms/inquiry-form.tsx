@@ -11,7 +11,10 @@ import { useForm, type FieldPath, type FieldValues } from "react-hook-form";
 import { toast } from "sonner";
 
 import { saveInquiryDraft, submitInquiry } from "@/app/actions/inquiry";
-import { MinistryNav } from "@/components/portal/ministry-nav";
+import {
+  MinistryNav,
+  type MinistryNavPreview,
+} from "@/components/portal/ministry-nav";
 import { mergeFormDefaults, toActionableMessage } from "@/lib/form-defaults";
 import {
   ANNUAL_REVENUE_RANGE_OPTIONS,
@@ -46,6 +49,8 @@ type InquiryFormProps = {
   currentViewMode: ViewMode;
   initialValues: Partial<InquiryFormValues>;
   readOnly: boolean;
+  /** Set inside a Platform Preview: navigation stays in the preview. */
+  previewNav?: MinistryNavPreview;
   submittedAt: string | null;
 };
 
@@ -264,6 +269,7 @@ export function InquiryForm({
   canPreview,
   currentViewMode,
   initialValues,
+  previewNav,
   readOnly,
   submittedAt,
 }: InquiryFormProps) {
@@ -404,6 +410,7 @@ export function InquiryForm({
             active="inquiry"
             canPreview={canPreview}
             currentViewMode={currentViewMode}
+            preview={previewNav}
           />
           <div className="mx-auto max-w-3xl rounded-[32px] border border-[#D8D1C3] bg-white px-8 py-12 text-center shadow-[0_25px_80px_rgba(26,68,128,0.08)]">
             <p className="text-sm font-semibold uppercase tracking-[0.35em] text-[#7088A5]">
@@ -431,6 +438,7 @@ export function InquiryForm({
           active="inquiry"
           canPreview={canPreview}
           currentViewMode={currentViewMode}
+          preview={previewNav}
         />
         <ReadOnlyBanner submittedAt={submittedAt} />
         {!readOnly ? <StepHeader currentStep={currentStep} /> : null}

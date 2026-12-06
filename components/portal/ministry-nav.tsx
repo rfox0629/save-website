@@ -27,53 +27,81 @@ function PortalNavLink({
   );
 }
 
+export type MinistryNavKey =
+  | "documents"
+  | "findings"
+  | "inquiry"
+  | "overview"
+  | "vetting";
+
+/**
+ * A Platform Preview renders this same navigation with links that stay inside
+ * the read-only preview, and without the account controls a preview viewer
+ * does not have.
+ */
+export type MinistryNavPreview = { hrefs: Record<MinistryNavKey, string> };
+
+const PORTAL_HREFS: Record<MinistryNavKey, string> = {
+  documents: "/portal/documents",
+  findings: "/portal/findings",
+  inquiry: "/portal/inquiry",
+  overview: "/portal",
+  vetting: "/portal/application",
+};
+
 export function MinistryNav({
   active,
   canPreview = false,
   currentViewMode = "admin",
+  preview,
 }: {
-  active: "documents" | "findings" | "inquiry" | "overview" | "vetting";
+  active: MinistryNavKey;
   canPreview?: boolean;
   currentViewMode?: ViewMode;
+  preview?: MinistryNavPreview;
 }) {
+  const hrefs = preview?.hrefs ?? PORTAL_HREFS;
+
   return (
     <nav className="rounded-[28px] border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 shadow-[0_18px_40px_rgba(26,68,128,0.06)]">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           <PortalNavLink
             active={active === "overview"}
-            href="/portal"
+            href={hrefs.overview}
             label="Overview"
           />
           <PortalNavLink
             active={active === "inquiry"}
-            href="/portal/inquiry"
+            href={hrefs.inquiry}
             label="Inquiry"
           />
           <PortalNavLink
             active={active === "vetting"}
-            href="/portal/application"
+            href={hrefs.vetting}
             label="Complete Application"
           />
           <PortalNavLink
             active={active === "documents"}
-            href="/portal/documents"
+            href={hrefs.documents}
             label="Documents"
           />
           <PortalNavLink
             active={active === "findings"}
-            href="/portal/findings"
+            href={hrefs.findings}
             label="Findings"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <ViewModeSwitcher
-            canPreview={canPreview}
-            currentViewMode={currentViewMode}
-          />
-          <SignOutButton className="rounded-full border border-[#D8D1C3] px-4 py-2 text-sm font-semibold text-[#4F6357] transition hover:bg-[#EBE4D5] hover:text-[#1A4480]" />
-        </div>
+        {preview ? null : (
+          <div className="flex flex-wrap items-center gap-3">
+            <ViewModeSwitcher
+              canPreview={canPreview}
+              currentViewMode={currentViewMode}
+            />
+            <SignOutButton className="rounded-full border border-[#D8D1C3] px-4 py-2 text-sm font-semibold text-[#4F6357] transition hover:bg-[#EBE4D5] hover:text-[#1A4480]" />
+          </div>
+        )}
       </div>
     </nav>
   );

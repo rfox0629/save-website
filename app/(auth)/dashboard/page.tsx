@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { ViewModeSwitcher } from "@/components/app/view-mode-switcher";
 import { SignOutButton } from "@/components/auth/sign-out-button";
+import { PlatformPreviewPanel } from "@/components/dashboard/platform-preview-panel";
 import { StaffShell } from "@/components/dashboard/staff-shell";
 import {
   Badge,
@@ -21,6 +22,7 @@ import {
 } from "@/components/save/primitives";
 import { TopBar } from "@/components/save/shell";
 import { getInquiryAgeAnchor } from "@/lib/inquiry-workflow";
+import { getPlatformPreviewData } from "@/lib/platform-preview-admin";
 import {
   getDashboardData,
   getReviewerOptions,
@@ -78,6 +80,10 @@ export default async function DashboardPage({
     getReviewerOptions(),
   ]);
 
+  // Platform Preview is an administrator's tool: reviewers do not see it.
+  const platformPreview =
+    viewer.realRole === "admin" ? await getPlatformPreviewData() : null;
+
   const unassigned = data.rows.filter((row) => !row.assignedReviewer);
   const activeStatus = searchParams?.status ?? "";
 
@@ -133,6 +139,15 @@ export default async function DashboardPage({
           />
         </StatRow>
       </div>
+
+      {platformPreview ? (
+        <div className="mt-8" id="platform-preview">
+          <PlatformPreviewPanel
+            links={platformPreview.links}
+            ministries={platformPreview.ministries}
+          />
+        </div>
+      ) : null}
 
       <div className="mt-8 grid gap-6 2xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-6">
