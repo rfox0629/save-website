@@ -19,7 +19,10 @@ import {
 import { toast } from "sonner";
 
 import { saveVettingDraft, submitVetting } from "@/app/actions/vetting";
-import { MinistryNav } from "@/components/portal/ministry-nav";
+import {
+  MinistryNav,
+  type MinistryNavPreview,
+} from "@/components/portal/ministry-nav";
 import { mergeFormDefaults } from "@/lib/form-defaults";
 import {
   DocumentUploadError,
@@ -53,6 +56,8 @@ type VettingFormProps = {
   initialValues: Partial<VettingFormValues>;
   organizationId: string | null;
   readOnly: boolean;
+  /** Set inside a Platform Preview: navigation stays in the preview. */
+  previewNav?: MinistryNavPreview;
   submittedAt: string | null;
   uploadedDocuments: Partial<Record<string, UploadedDoc>>;
 };
@@ -393,6 +398,7 @@ export function VettingForm({
   initialStep = 0,
   initialValues,
   organizationId,
+  previewNav,
   readOnly,
   submittedAt,
   uploadedDocuments: initialDocuments,
@@ -698,6 +704,7 @@ export function VettingForm({
             active="vetting"
             canPreview={canPreview}
             currentViewMode={currentViewMode}
+            preview={previewNav}
           />
           <div className="mx-auto max-w-3xl rounded-[32px] border border-[#D8D1C3] bg-white px-8 py-12 text-center shadow-[0_25px_80px_rgba(26,68,128,0.08)]">
             <p className="text-sm font-semibold uppercase tracking-[0.35em] text-[#7088A5]">
@@ -734,6 +741,7 @@ export function VettingForm({
             active="vetting"
             canPreview={canPreview}
             currentViewMode={currentViewMode}
+            preview={previewNav}
           />
           <div className="mx-auto max-w-3xl rounded-[32px] border border-[#D8D1C3] bg-white px-8 py-12 text-center shadow-[0_25px_80px_rgba(26,68,128,0.08)]">
             <p className="text-sm font-semibold uppercase tracking-[0.35em] text-[#7088A5]">
@@ -791,6 +799,7 @@ export function VettingForm({
           active="vetting"
           canPreview={canPreview}
           currentViewMode={currentViewMode}
+          preview={previewNav}
         />
         <ReadOnlyBanner submittedAt={submittedAt} />
         {!readOnly ? <StepHeader currentStep={currentStep} /> : null}

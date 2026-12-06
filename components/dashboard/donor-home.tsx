@@ -8,6 +8,8 @@ import type { PublishedBriefCard } from "@/lib/donors";
 
 type DonorHomeProps = {
   briefs: PublishedBriefCard[];
+  /** Where a Brief opens: the slug is appended. A Platform Preview keeps it inside the preview. */
+  briefHrefPrefix?: string;
 };
 
 function getSummarySentences(
@@ -148,7 +150,10 @@ function getAlignmentClass(
   return "border-rose-200 bg-rose-50 text-rose-900";
 }
 
-export function DonorHome({ briefs }: DonorHomeProps) {
+export function DonorHome({
+  briefHrefPrefix = "/donors/",
+  briefs,
+}: DonorHomeProps) {
   const [expandedId, setExpandedId] = useState<string | null>(
     briefs[0]?.id ?? null,
   );
@@ -341,7 +346,7 @@ export function DonorHome({ briefs }: DonorHomeProps) {
                             <div className="flex flex-wrap items-center gap-3">
                               <Link
                                 className="inline-flex items-center rounded-full bg-[#1A4480] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#2A5FA0]"
-                                href={`/donors/${brief.slug}`}
+                                href={`${briefHrefPrefix}${brief.slug ?? ""}`}
                               >
                                 View Brief
                               </Link>

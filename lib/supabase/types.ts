@@ -481,6 +481,72 @@ export type Database = {
           },
         ];
       };
+      preview_demonstrations: {
+        Row: {
+          content: Json;
+          organization_id: string;
+          updated_at: string;
+          updated_by_name: string | null;
+        };
+        Insert: {
+          content: Json;
+          organization_id: string;
+          updated_at?: string;
+          updated_by_name?: string | null;
+        };
+        Update: {
+          content?: Json;
+          organization_id?: string;
+          updated_at?: string;
+          updated_by_name?: string | null;
+        };
+        Relationships: [];
+      };
+      preview_links: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          created_by_name: string | null;
+          expires_at: string;
+          id: string;
+          label: string | null;
+          last_opened_at: string | null;
+          organization_id: string;
+          revoked_at: string | null;
+          revoked_by: string | null;
+          scope: "ministry" | "staff" | "donor";
+          token_hash: string;
+        };
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          created_by_name?: string | null;
+          expires_at: string;
+          id?: string;
+          label?: string | null;
+          last_opened_at?: string | null;
+          organization_id: string;
+          revoked_at?: string | null;
+          revoked_by?: string | null;
+          scope: "ministry" | "staff" | "donor";
+          token_hash: string;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          created_by_name?: string | null;
+          expires_at?: string;
+          id?: string;
+          label?: string | null;
+          last_opened_at?: string | null;
+          organization_id?: string;
+          revoked_at?: string | null;
+          revoked_by?: string | null;
+          scope?: "ministry" | "staff" | "donor";
+          token_hash?: string;
+        };
+        Relationships: [];
+      };
       inquiry_events: {
         Row: {
           actor_id: string | null;
@@ -1563,3 +1629,4 @@ export type VoiceAlignmentSummaryRecord =
 export type DiligenceEngagement =
   Database["public"]["Tables"]["diligence_engagements"]["Row"];
 export type RoadmapItem = Database["public"]["Tables"]["roadmap_items"]["Row"];
+export type PreviewLink = Database["public"]["Tables"]["preview_links"]["Row"];

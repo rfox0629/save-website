@@ -8,21 +8,25 @@ export function DonorNav({
   canPreview,
   currentViewMode,
   email,
+  previewHomeHref,
 }: {
   canPreview: boolean;
   currentViewMode: ViewMode;
   email: string | null;
+  /** Set inside a Platform Preview: no account controls, links stay inside. */
+  previewHomeHref?: string;
 }) {
   return (
     <nav className="rounded-[28px] border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 shadow-[0_18px_40px_rgba(26,68,128,0.06)]">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           className="rounded-full bg-[#1A4480] px-4 py-2 text-sm font-semibold text-white"
-          href="/donors"
+          href={previewHomeHref ?? "/donors"}
         >
           Verified Ministries
         </Link>
 
+        {previewHomeHref ? null : (
         <div className="flex flex-wrap items-center gap-3">
           <ViewModeSwitcher
             canPreview={canPreview}
@@ -33,6 +37,7 @@ export function DonorNav({
           </span>
           <SignOutButton className="rounded-full border border-[#D8D1C3] px-4 py-2 text-sm font-semibold text-[#4F6357] transition hover:bg-[#EBE4D5] hover:text-[#1A4480]" />
         </div>
+        )}
       </div>
     </nav>
   );
