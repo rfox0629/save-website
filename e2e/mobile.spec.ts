@@ -42,20 +42,31 @@ test.describe("mobile layout", () => {
     });
   }
 
-  test("public preview, every perspective, signed out", async ({ page }) => {
+  test("public preview, both states and every perspective, signed out", async ({ page }) => {
     // Seeded by 07-public-preview.spec.ts, which leaves the preview switched on.
+    const response = await page.goto("/preview");
+    expect(response?.status()).toBe(200);
+    await expect(page.getByTestId("stage-card-current")).toBeVisible();
+    await expect(page.getByTestId("stage-card-demo")).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await capture(page, "mobile-preview");
+
     for (const path of [
-      "/preview",
-      "/preview/ministry",
-      "/preview/staff",
-      "/preview/staff?view=approval",
-      "/preview/donor",
-      "/preview/donor?view=ministry",
+      "/preview/current/ministry",
+      "/preview/current/staff",
+      "/preview/current/donor",
+      "/preview/demo/ministry",
+      "/preview/demo/staff",
+      "/preview/demo/staff?view=approval",
+      "/preview/demo/donor",
+      "/preview/demo/donor?view=ministry",
+      // An earlier address, which now redirects.
       "/preview/donor?view=brief&slug=demonstration",
     ]) {
       const response = await page.goto(path);
       expect(response?.status(), path).toBe(200);
       expect(page.url()).not.toContain("/login");
+      await expect(page.getByRole("navigation", { name: "Preview state" })).toBeVisible();
       await expect(page.getByRole("navigation", { name: "Viewing as" })).toBeVisible();
       await expectNoSidewaysScroll(page);
       await capture(page, `mobile${path.replace(/[/?=&]/g, "-")}`);

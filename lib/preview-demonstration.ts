@@ -46,6 +46,47 @@ const organization = z.object({
   year_founded: z.number().int().nullable().default(null),
 });
 
+const documentItem = z.object({
+  name: text,
+  note: z.string().optional(),
+  slot: z.string().nullable().default(null),
+  status: z.enum(["uploaded", "on_file", "missing"]),
+});
+
+const factItem = z.object({
+  label: text,
+  source: z.string().default(""),
+  state: factState,
+  value: text,
+});
+
+const pendingItem = z.object({ item: text, owner: text });
+
+/** A step or fact of the Current Stage: anything but simulated. */
+const realStep = step.extend({ state: stepState.exclude(["simulated"]) });
+const realFactItem = factItem.extend({ state: factState.exclude(["simulated"]) });
+
+/**
+ * Where the ministry really stands, as verified on `as_of`. Nothing in it is
+ * simulated: it has no score, finding, risk flag, Brief, approval or decision,
+ * because the real assessment has produced none, and a simulated step or fact
+ * does not parse.
+ */
+const currentStage = z.object({
+  approval: z.array(realStep).default([]),
+  /** The date the snapshot was verified, as YYYY-MM-DD. */
+  as_of: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  documents: z.array(documentItem).default([]),
+  facts: z.array(realFactItem).default([]),
+  inquiry: z.record(z.string(), z.unknown()).default({}),
+  next_steps: z.array(text).default([]),
+  pending: z.array(pendingItem).default([]),
+  progress: z.array(realStep).default([]),
+  /** In words, e.g. "Inquiry started, not yet submitted". */
+  status: text,
+  summary: text,
+});
+
 export const demonstrationSchema = z.object({
   /** The Complete Application, section by section, as the demonstration shows it. */
   application_sections: z
@@ -78,26 +119,14 @@ export const demonstrationSchema = z.object({
     .object({ notes: text, outcome: text })
     .nullable()
     .default(null),
-  documents: z
-    .array(
-      z.object({
-        name: text,
-        note: z.string().optional(),
-        slot: z.string().nullable().default(null),
-        status: z.enum(["uploaded", "on_file", "missing"]),
-      }),
-    )
-    .default([]),
-  facts: z
-    .array(
-      z.object({
-        label: text,
-        source: z.string().default(""),
-        state: factState,
-        value: text,
-      }),
-    )
-    .default([]),
+  /**
+   * The public preview's Current Stage: the real position, never simulated.
+   * Content that does not match leaves it out (the stage does not open)
+   * rather than taking the demonstration down with it.
+   */
+  current_stage: currentStage.nullable().default(null).catch(null),
+  documents: z.array(documentItem).default([]),
+  facts: z.array(factItem).default([]),
   /** What a donor might do next, as the donor preview shows it. */
   donor_recommendations: z.array(text).default([]),
   findings: z
@@ -115,7 +144,7 @@ export const demonstrationSchema = z.object({
   notice: text,
   /** Only the public preview carries this: it never reads the real organization. */
   organization: organization.nullable().default(null),
-  pending: z.array(z.object({ item: text, owner: text })).default([]),
+  pending: z.array(pendingItem).default([]),
   progress: z.array(step).default([]),
   /** Other applications in the staff queue: fictional, and labelled so. */
   queue: z
@@ -171,6 +200,15 @@ export type Demonstration = Omit<
 
 export type DemonstrationFactState = z.infer<typeof factState>;
 
+export type CurrentStage = z.infer<typeof currentStage>;
+
+/** The two states the public preview offers. */
+export type PreviewStage = "current" | "demo";
+
+export function isPreviewStage(value: string): value is PreviewStage {
+  return value === "current" || value === "demo";
+}
+
 /** Returns null for content that does not match, rather than rendering it. */
 export function parseDemonstration(content: unknown): Demonstration | null {
   const parsed = demonstrationSchema.safeParse(content);
@@ -219,4 +257,59 @@ export function asReviewView(demo: Demonstration): Demonstration {
     })),
     real_status: "Published to donors",
   };
+}
+
+/**
+ * The Current Stage view: the ministry's real, verified position, in the shape
+ * the screens render. Nothing simulated carries over: no score, finding, risk
+ * flag, reviewer note, Brief, approval or decision, and no fictional queue
+ * rows. Null when the content has no Current Stage.
+ */
+export function asCurrentStage(demo: Demonstration): Demonstration | null {
+  const current = demo.current_stage;
+  if (!current) {
+    return null;
+  }
+
+  return {
+    ...demo,
+    application_sections: [],
+    approval: current.approval,
+    brief: null,
+    decision: null,
+    documents: current.documents,
+    donor_recommendations: [],
+    facts: current.facts,
+    findings: [],
+    inquiry: current.inquiry as Partial<InquiryFormValues>,
+    next_steps: current.next_steps,
+    notice: current.summary,
+    pending: current.pending,
+    progress: current.progress,
+    queue: [],
+    real_status: current.status,
+    reviewer_notes: [],
+    risk_flags: [],
+    score: null,
+  };
+}
+
+/** "2026-12-08" as "8 December 2026", without depending on the server's zone. */
+export function formatAsOf(isoDate: string) {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  const months = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+  ];
+  return `${day} ${months[(month ?? 1) - 1]} ${year}`;
 }

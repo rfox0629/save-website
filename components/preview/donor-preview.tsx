@@ -6,7 +6,10 @@ import { DonorNav } from "@/components/donors/donor-nav";
 import { NoDemonstration } from "@/components/preview/ministry-preview";
 import { DemoTag } from "@/components/preview/preview-banner";
 import { DemonstrationNotice } from "@/components/preview/preview-parts";
-import type { Demonstration } from "@/lib/preview-demonstration";
+import type {
+  Demonstration,
+  PreviewStage,
+} from "@/lib/preview-demonstration";
 import {
   DEMONSTRATION_SLUG,
   demonstrationApplication,
@@ -46,6 +49,7 @@ export function DonorPreview({
   demo,
   preview,
   review = false,
+  stage = "demo",
   view,
 }: {
   base: string;
@@ -53,8 +57,11 @@ export function DonorPreview({
   preview: PreviewSubject;
   /** The private review view: shown as in real use, without demonstration wording. */
   review?: boolean;
+  /** "current": the ministry's real position: no Brief, so nothing in the library. */
+  stage?: PreviewStage;
   view: DonorPreviewView;
 }) {
+  const current = stage === "current";
   const card = demo ? demonstrationBriefCard(preview, demo, review) : null;
   const brief = demo ? demonstrationBrief(preview, demo) : null;
   const org = preview.organization;
@@ -231,6 +238,31 @@ export function DonorPreview({
               </ul>
             </Panel>
           ) : null}
+        </div>
+      </main>
+    );
+  }
+
+  if (current) {
+    // What a donor really sees today: no SAVE Brief for this ministry, so it
+    // is not in the library.
+    return (
+      <main className="min-h-screen px-4 py-8 md:px-6 md:py-10">
+        <div className="mx-auto max-w-6xl space-y-8">
+          {nav}
+          <DonorHome briefHrefPrefix={`${base}?view=brief&slug=`} briefs={[]} />
+          <Panel title={`Why ${org.legal_name} is not listed`}>
+            <p>
+              SAVE has not published a Brief for {org.legal_name}. Its
+              assessment is at this stage: {demo?.real_status ?? "not started"}.
+            </p>
+            <p className="mt-2">
+              A ministry appears here only after an author with no tie to it
+              writes its SAVE Brief, a different reviewer with no tie approves
+              it, SAVE records a formal decision, and publication is
+              authorised.
+            </p>
+          </Panel>
         </div>
       </main>
     );

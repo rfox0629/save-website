@@ -8,7 +8,13 @@ import {
   publicPreviewSwitchedOn,
   reviewKeyMatches,
 } from "@/lib/public-preview";
-import { asReviewView, parseDemonstration } from "@/lib/preview-demonstration";
+import {
+  asCurrentStage,
+  asReviewView,
+  formatAsOf,
+  isPreviewStage,
+  parseDemonstration,
+} from "@/lib/preview-demonstration";
 import { publicPreviewSubject } from "@/lib/preview-view-model";
 
 /**
@@ -155,5 +161,126 @@ describe("the private review view", () => {
     expect(view.queue[0]).toMatchObject({ fictional: false, updated: "" });
     // The notice is not rendered in the review view; everything shown is clean.
     expect(JSON.stringify({ ...view, notice: "" })).not.toMatch(/demonstrat|simulat|fictional"?:\s*true/i);
+  });
+});
+
+describe("the Current Stage", () => {
+  const currentStage = {
+    approval: [{ state: "pending", step: "Second-reviewer approval" }],
+    as_of: "2026-12-08",
+    documents: [{ name: "Fixture bylaws", status: "on_file" }],
+    facts: [{ label: "Founded", source: "Fixture registry", state: "verified", value: "2001" }],
+    inquiry: { primary_contact_name: "E2E fixture contact" },
+    next_steps: ["Finish and submit the inquiry"],
+    pending: [{ item: "Board roster", owner: "Founder" }],
+    progress: [
+      { state: "done", step: "Registration" },
+      { state: "current", step: "Inquiry" },
+    ],
+    status: "Inquiry started, not yet submitted",
+    summary: "E2E fixture: the real position.",
+  };
+
+  // Everything the completed demonstration simulates.
+  const simulated = {
+    application_sections: [{ state: "simulated", summary: "Simulated", title: "Leadership" }],
+    brief: {
+      headline: "DEMONSTRATION: Headline",
+      ministry_description: "DEMONSTRATION: Description",
+      recommendation_level: "Recommended",
+    },
+    decision: { notes: "Demonstration", outcome: "Approved (demonstration)" },
+    donor_recommendations: ["Give"],
+    findings: [{ body: "Simulated", title: "Finding" }],
+    queue: [{ name: "Example", stage: "Inquiry" }],
+    reviewer_notes: [{ body: "Simulated", section: "Leadership" }],
+    risk_flags: [{ detail: "Simulated", severity: "low", title: "Flag" }],
+    score: {
+      doctrine_score: 12,
+      external_trust_score: 8,
+      financial_score: 15,
+      fruit_score: 15,
+      governance_score: 12,
+      leadership_score: 15,
+      total_score: 77,
+    },
+  };
+
+  it("names its two states", () => {
+    expect(isPreviewStage("current")).toBe(true);
+    expect(isPreviewStage("demo")).toBe(true);
+    expect(isPreviewStage("donor")).toBe(false);
+  });
+
+  it("dates the snapshot without depending on the server's time zone", () => {
+    expect(formatAsOf("2026-12-08")).toBe("8 December 2026");
+    expect(formatAsOf("2027-01-31")).toBe("31 January 2027");
+  });
+
+  it("is absent until the content has one", () => {
+    expect(asCurrentStage(parseDemonstration(content)!)).toBeNull();
+  });
+
+  it("carries nothing simulated: no score, finding, flag, note, Brief, approval or decision", () => {
+    const demo = parseDemonstration({ ...content, ...simulated, current_stage: currentStage })!;
+    const view = asCurrentStage(demo)!;
+    expect(view).toMatchObject({
+      application_sections: [],
+      brief: null,
+      decision: null,
+      donor_recommendations: [],
+      findings: [],
+      notice: "E2E fixture: the real position.",
+      queue: [],
+      real_status: "Inquiry started, not yet submitted",
+      reviewer_notes: [],
+      risk_flags: [],
+      score: null,
+    });
+    expect(view.progress.map((step) => step.state)).toEqual(["done", "current"]);
+    expect(view.pending).toEqual([{ item: "Board roster", owner: "Founder" }]);
+    expect(view.inquiry).toEqual({ primary_contact_name: "E2E fixture contact" });
+    expect(JSON.stringify({ ...view, current_stage: null })).not.toMatch(/simulat|demonstrat/i);
+  });
+
+  it("does not open if anything in it is marked simulated, and the demonstration still does", () => {
+    const demo = parseDemonstration({
+      ...content,
+      current_stage: {
+        ...currentStage,
+        progress: [{ state: "simulated", step: "Brief" }],
+      },
+    });
+    expect(demo).not.toBeNull();
+    expect(demo!.current_stage).toBeNull();
+    expect(asCurrentStage(demo!)).toBeNull();
+  });
+
+  it("loads as a draft that is not submitted, approved or library-visible", async () => {
+    mocks.row = { content: { ...content, ...simulated, current_stage: currentStage } };
+    const preview = await loadPublicPreview(undefined, "current");
+    expect(preview?.stage).toBe("current");
+    expect(preview?.review).toBe(false);
+    expect(preview?.demo.score).toBeNull();
+    expect(preview?.subject.application?.status).toBe("draft");
+    expect(preview?.subject.organization.library_visible).toBe(false);
+
+    const demo = await loadPublicPreview(undefined, "demo");
+    expect(demo?.stage).toBe("demo");
+    expect(demo?.demo.score?.total_score).toBe(77);
+  });
+
+  it("opens nothing when the content has no Current Stage", async () => {
+    expect(await loadPublicPreview(undefined, "current")).toBeNull();
+  });
+
+  it("opens in the private review view too, unchanged, and only with the key", async () => {
+    const key = "R".repeat(43);
+    const hash = createHash("sha256").update(key).digest("hex");
+    mocks.row = { content: { ...content, current_stage: currentStage, review_key_hash: hash } };
+    const preview = await loadPublicPreview(key, "current");
+    expect(preview?.review).toBe(true);
+    expect(preview?.demo.real_status).toBe("Inquiry started, not yet submitted");
+    expect(await loadPublicPreview(`${"R".repeat(42)}S`, "current")).toBeNull();
   });
 });

@@ -1,41 +1,32 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { isPreviewPerspective } from "@/components/preview/perspective-switcher";
-import { PublicPreviewPage } from "@/components/preview/public-preview-page";
-import { loadPublicPreview } from "@/lib/public-preview";
+import { isPreviewStage } from "@/lib/preview-demonstration";
+import { previewViewQuery } from "@/lib/preview-routes";
 
-// Read on every request, so switching the preview off takes effect at once.
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 /**
- * /preview/ministry, /preview/staff and /preview/donor: the real portals,
- * rendered from the sanitized demonstration, labelled as such, with no
- * sign-in. Nothing here reads a real record or can write anything; see
- * lib/public-preview.ts.
+ * /preview/ministry, /preview/staff and /preview/donor, the preview's first
+ * addresses, now open the completed demonstration they always showed, at
+ * /preview/demo/<perspective>. /preview/current and /preview/demo open each
+ * state on the Ministry Portal.
  */
-export default async function PublicPreviewPerspective({
+export default function PublicPreviewPerspectiveRedirect({
   params,
   searchParams,
 }: {
-  params: { perspective: string };
-  searchParams?: { view?: string };
+  params: { slot: string };
+  searchParams?: { slug?: string; view?: string };
 }) {
-  if (!isPreviewPerspective(params.perspective)) {
+  if (isPreviewStage(params.slot)) {
+    redirect(`/preview/${params.slot}/ministry`);
+  }
+
+  if (!isPreviewPerspective(params.slot)) {
     notFound();
   }
 
-  const preview = await loadPublicPreview();
-  if (!preview) {
-    notFound();
-  }
-
-  return (
-    <PublicPreviewPage
-      perspective={params.perspective}
-      preview={preview}
-      root="/preview"
-      view={searchParams?.view}
-    />
-  );
+  redirect(`/preview/demo/${params.slot}${previewViewQuery(searchParams)}`);
 }

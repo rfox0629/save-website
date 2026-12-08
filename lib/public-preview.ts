@@ -5,9 +5,11 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 
 import {
+  asCurrentStage,
   asReviewView,
   parseDemonstration,
   type Demonstration,
+  type PreviewStage,
 } from "@/lib/preview-demonstration";
 import type { Database } from "@/lib/supabase/types";
 import {
@@ -32,6 +34,11 @@ export type PublicPreview = {
   demo: Demonstration;
   /** True in the private review view: the screens appear as in real use. */
   review: boolean;
+  /**
+   * "current": the ministry's real, verified position, with nothing simulated.
+   * "demo": the whole process completed, with illustrative results.
+   */
+  stage: PreviewStage;
   subject: PreviewSubject;
 };
 
@@ -58,9 +65,13 @@ export function publicPreviewSwitchedOn(
  * Without a review key: the labelled public demonstration. With the private
  * review key: the same content shown as in real use, for the founder's own
  * review (asReviewView). A wrong key opens nothing.
+ *
+ * `stage` chooses the Current Stage (the real position) or the completed
+ * demonstration; a content row without a Current Stage opens none.
  */
 export async function loadPublicPreview(
   reviewKey?: string,
+  stage: PreviewStage = "demo",
 ): Promise<PublicPreview | null> {
   if (!publicPreviewSwitchedOn()) {
     return null;
@@ -91,8 +102,13 @@ export async function loadPublicPreview(
     return null;
   }
 
-  const demo = review ? asReviewView(base) : base;
-  const subject = demo ? publicPreviewSubject(demo) : null;
+  const demo =
+    stage === "current"
+      ? asCurrentStage(base)
+      : review
+        ? asReviewView(base)
+        : base;
+  const subject = demo ? publicPreviewSubject(demo, stage) : null;
 
-  return demo && subject ? { demo, review, subject } : null;
+  return demo && subject ? { demo, review, stage, subject } : null;
 }

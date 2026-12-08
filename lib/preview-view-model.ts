@@ -1,7 +1,10 @@
 import "server-only";
 
 import type { PublishedBriefCard } from "@/lib/donors";
-import type { Demonstration } from "@/lib/preview-demonstration";
+import type {
+  Demonstration,
+  PreviewStage,
+} from "@/lib/preview-demonstration";
 import { getSaveTier } from "@/lib/save-tier";
 import type {
   Applications,
@@ -35,6 +38,7 @@ export type PreviewSubject = {
 /** The public preview's subject, built only from its demonstration content. */
 export function publicPreviewSubject(
   demo: Demonstration,
+  stage: PreviewStage = "demo",
 ): PreviewSubject | null {
   const org = demo.organization;
   if (!org) {
@@ -48,8 +52,9 @@ export function publicPreviewSubject(
       cycle_year: new Date().getFullYear(),
       id: DEMO_ID,
       // The demonstration walks the whole lifecycle, so its simulated
-      // application has reached a decision. The real status is shown beside it.
-      status: "approved",
+      // application has reached a decision. The Current Stage shows the real
+      // position, which has not passed the unsubmitted inquiry.
+      status: stage === "current" ? "draft" : "approved",
       updated_at: now,
     },
     organization: {

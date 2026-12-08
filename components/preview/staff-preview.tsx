@@ -27,7 +27,11 @@ import {
   Th,
 } from "@/components/save/primitives";
 import { toBriefFormData } from "@/lib/brief-shared";
-import type { Demonstration } from "@/lib/preview-demonstration";
+import {
+  formatAsOf,
+  type Demonstration,
+  type PreviewStage,
+} from "@/lib/preview-demonstration";
 import {
   demonstrationBrief,
   type PreviewSubject,
@@ -86,6 +90,7 @@ export function StaffPreview({
   preview,
   review = false,
   simulate = false,
+  stage = "demo",
   view,
 }: {
   base: string;
@@ -96,8 +101,12 @@ export function StaffPreview({
   /** The private review view: shown as in real use, without demonstration wording. */
   review?: boolean;
   simulate?: boolean;
+  /** "current": the ministry's real position, so nothing is labelled simulated. */
+  stage?: PreviewStage;
   view: StaffPreviewView;
 }) {
+  const current = stage === "current";
+  const asOf = demo?.current_stage ? formatAsOf(demo.current_stage.as_of) : null;
   const href = (key: StaffPreviewView) =>
     key === "dashboard" ? base : `${base}?view=${key}`;
   const org = preview.organization;
@@ -124,6 +133,8 @@ export function StaffPreview({
         account={
           review
             ? { name: "SAVE Reviewer", role: "Staff" }
+            : current
+            ? { name: "Current stage", role: "Read-only preview" }
             : {
                 name: simulate ? "Demonstration" : "Platform Preview",
                 role: simulate ? "Demonstration staff view" : "Read-only, no staff rights",
@@ -169,12 +180,24 @@ export function StaffPreview({
 
           {demo && view === "dashboard" ? (
             <>
-              <StatRow>
-                <Stat label="Applications in the queue" value={demo.queue.length + 1} />
-                <Stat label="Facts verified" value={verified} />
-                <Stat label="Pending the ministry" value={pending} />
-                <Stat label={review ? "Risk flags" : "Risk flags (demonstration)"} value={demo.risk_flags.length} />
-              </StatRow>
+              {current ? (
+                <StatRow>
+                  <Stat label="Status" value={realStatus} />
+                  <Stat label="Facts verified" value={verified} />
+                  <Stat label="Items still to come" value={demo.pending.length} />
+                  <Stat
+                    label="Documents uploaded to SAVE"
+                    value={demo.documents.filter((doc) => doc.status === "uploaded").length}
+                  />
+                </StatRow>
+              ) : (
+                <StatRow>
+                  <Stat label="Applications in the queue" value={demo.queue.length + 1} />
+                  <Stat label="Facts verified" value={verified} />
+                  <Stat label="Pending the ministry" value={pending} />
+                  <Stat label={review ? "Risk flags" : "Risk flags (demonstration)"} value={demo.risk_flags.length} />
+                </StatRow>
+              )}
               <Card>
                 <CardHeader
                   description="Where this ministry's assessment stands, step by step."
@@ -182,7 +205,8 @@ export function StaffPreview({
                 />
                 <CardBody className="space-y-4">
                   <p className="text-sm text-ink-700">
-                    {review ? "Status" : "Real status"}: <Badge tone="ink">{realStatus}</Badge>
+                    {review || current ? "Status" : "Real status"}: <Badge tone="ink">{realStatus}</Badge>
+                    {asOf && current ? <span className="ml-2 text-ink-400">Verified {asOf}</span> : null}
                   </p>
                   <ProgressList progress={demo.progress} />
                   <Link
@@ -200,7 +224,7 @@ export function StaffPreview({
             <Card>
               <CardHeader
                 description={
-                  review
+                  review || current
                     ? "Every application and where it is."
                     : "Every application and where it is. Rows marked Fictional example are invented to fill the screen."
                 }
@@ -228,7 +252,7 @@ export function StaffPreview({
                       {realStatus}
                       {simulate ? <DemoTag>Lifecycle simulated</DemoTag> : null}
                     </Td>
-                    <Td>—</Td>
+                    <Td>{current && asOf ? asOf : "—"}</Td>
                   </tr>
                   {demo.queue.map((row) => (
                     <tr key={row.name}>
@@ -248,10 +272,16 @@ export function StaffPreview({
           {demo && view === "review" ? (
             <>
               <StatRow>
-                <Stat label={review ? "Status" : "Real status"} value={realStatus} />
+                <Stat label={review || current ? "Status" : "Real status"} value={realStatus} />
                 <Stat label="Facts verified" value={verified} />
-                <Stat label="Pending the ministry" value={pending} />
-                <Stat label={review ? "Risk flags" : "Risk flags (demonstration)"} value={demo.risk_flags.length} />
+                <Stat
+                  label={current ? "Items still to come" : "Pending the ministry"}
+                  value={current ? demo.pending.length : pending}
+                />
+                <Stat
+                  label={review || current ? "Risk flags" : "Risk flags (demonstration)"}
+                  value={demo.risk_flags.length}
+                />
               </StatRow>
               <Card>
                 <CardHeader
@@ -263,8 +293,14 @@ export function StaffPreview({
                 </CardBody>
               </Card>
               <Card>
-                <CardHeader title={<>Risk flags<DemoTag /></>} />
+                <CardHeader title={<>Risk flags{current ? null : <DemoTag />}</>} />
                 <CardBody>
+                  {current && demo.risk_flags.length === 0 ? (
+                    <p className="text-sm text-ink-600">
+                      None raised. Risk flags come from scoring the Complete
+                      Application, which has not been submitted.
+                    </p>
+                  ) : null}
                   <ul className="space-y-3">
                     {demo.risk_flags.map((flag) => (
                       <li key={flag.title}>
@@ -311,12 +347,35 @@ export function StaffPreview({
                   </div>
                 </CardBody>
               </Card>
+            ) : current ? (
+              <Card>
+                <CardHeader title="SAVE score" />
+                <CardBody>
+                  <p className="text-sm text-ink-600">
+                    Not scored. SAVE scores the Complete Application once it is
+                    submitted; it opens after the inquiry is submitted and
+                    approved.
+                  </p>
+                </CardBody>
+              </Card>
             ) : (
               <Card><CardBody><NoDemonstration /></CardBody></Card>
             )
           ) : null}
 
-          {demo && view === "findings" ? (
+          {demo && view === "findings" && current ? (
+            <Card>
+              <CardHeader title="Reviewer notes" />
+              <CardBody>
+                <p className="text-sm text-ink-600">
+                  None yet. Reviewers write notes during the assessment, which
+                  has not started.
+                </p>
+              </CardBody>
+            </Card>
+          ) : null}
+
+          {demo && view === "findings" && !current ? (
             <>
               <Card>
                 <CardHeader
@@ -394,6 +453,18 @@ export function StaffPreview({
                   />
                 </>
               )
+            ) : current ? (
+              <Card>
+                <CardHeader title="SAVE Brief" />
+                <CardBody>
+                  <p className="text-sm leading-6 text-ink-600">
+                    No Brief yet. A SAVE Brief is written after scoring, Voice
+                    Alignment and time with the ministry&apos;s leadership, by an
+                    author with no tie to {org.legal_name}, and approved by a
+                    different reviewer who also has none.
+                  </p>
+                </CardBody>
+              </Card>
             ) : (
               <Card><CardBody><NoDemonstration /></CardBody></Card>
             )

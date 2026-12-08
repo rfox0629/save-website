@@ -12,7 +12,11 @@ import {
   realStatusLabel,
 } from "@/components/preview/preview-parts";
 import { Badge } from "@/components/save/primitives";
-import type { Demonstration } from "@/lib/preview-demonstration";
+import {
+  formatAsOf,
+  type Demonstration,
+  type PreviewStage,
+} from "@/lib/preview-demonstration";
 import {
   demonstrationApplication,
   demonstrationBrief,
@@ -103,15 +107,22 @@ export function MinistryPreview({
   demo,
   preview,
   review = false,
-  view,
+  stage = "demo",
+  view: requestedView,
 }: {
   base: string;
   demo: Demonstration | null;
   preview: PreviewSubject;
   /** The private review view: shown as in real use, without demonstration wording. */
   review?: boolean;
+  /** "current": the ministry's real position, so nothing is labelled simulated. */
+  stage?: PreviewStage;
   view: MinistryPreviewView;
 }) {
+  const current = stage === "current";
+  // No Brief exists yet in the Current Stage: its address shows the overview.
+  const view: MinistryPreviewView =
+    requestedView === "brief" && !demo?.brief ? "overview" : requestedView;
   const href = (key: MinistryPreviewView) =>
     key === "overview" ? base : `${base}?view=${key}`;
   const nav = {
@@ -142,6 +153,14 @@ export function MinistryPreview({
         initialValues={demo?.inquiry ?? {}}
         previewNav={nav}
         readOnly
+        readOnlyHeading={
+          current
+            ? {
+                body: "What the inquiry holds so far, from the ministry's own records. It has not been submitted, so SAVE has not reviewed it. Blank answers are still to come from the ministry.",
+                title: "Inquiry, not yet submitted",
+              }
+            : undefined
+        }
         submittedAt={null}
       />
     );
@@ -193,9 +212,19 @@ export function MinistryPreview({
                 what it has provided, and what happens next.
               </p>
               <p className="mt-3 text-sm text-[#7088A5]">
-                {review ? "Status" : "Real status"}:{" "}
+                {review || current ? "Status" : "Real status"}:{" "}
                 <Badge tone="ink">{realStatus}</Badge>
+                {current && demo?.current_stage ? (
+                  <span className="ml-2">
+                    Verified {formatAsOf(demo.current_stage.as_of)}
+                  </span>
+                ) : null}
               </p>
+              {current && demo ? (
+                <p className="mt-3 max-w-3xl text-sm leading-6 text-[#4F6357]">
+                  {demo.notice}
+                </p>
+              ) : null}
             </section>
 
             {demo ? (
@@ -208,7 +237,7 @@ export function MinistryPreview({
                       ))}
                     </ul>
                   </Section>
-                  <Section eyebrow="Waiting on the ministry">
+                  <Section eyebrow={current ? "Still to come, and from whom" : "Waiting on the ministry"}>
                     <ul className="space-y-2 text-sm leading-6 text-[#344054]">
                       {demo.pending.map((item) => (
                         <li className="flex justify-between gap-4" key={item.item}>
@@ -221,7 +250,14 @@ export function MinistryPreview({
                     </ul>
                   </Section>
                 </div>
-                <Section eyebrow="Information gathered" title="What SAVE has on file">
+                <Section
+                  eyebrow="Information gathered"
+                  title={
+                    current
+                      ? "Verified from the ministry's own records"
+                      : "What SAVE has on file"
+                  }
+                >
                   <GatheredFacts facts={demo.facts} />
                 </Section>
               </>
@@ -269,10 +305,8 @@ export function MinistryPreview({
               </ol>
             </Section>
           ) : (
-            // The Complete Application form still pre-selects answers (marital
-            // status, accountability, syncretism, self-scores). Rendered for a
-            // ministry that has not answered, those defaults would read as its
-            // answers, so the preview lists the sections and their status.
+            // A ministry that has not reached the Complete Application sees its
+            // sections and that they open after the inquiry is approved.
             <Section eyebrow="Complete Application" title="Opens after SAVE approves the inquiry">
               <p className="text-sm leading-6 text-[#4F6357]">
                 The ministry answers these sections, with documents, once its
@@ -346,7 +380,7 @@ export function MinistryPreview({
               title={
                 <>
                   Assessment results
-                  <DemoTag />
+                  {current ? null : <DemoTag />}
                 </>
               }
             >
@@ -356,6 +390,11 @@ export function MinistryPreview({
                     <Finding body={finding.body} key={finding.title} title={finding.title} />
                   ))}
                 </ul>
+              ) : current ? (
+                <p className="text-sm leading-6 text-[#4F6357]">
+                  None yet. SAVE shares its findings and a roadmap with the
+                  ministry after the assessment, which has not started.
+                </p>
               ) : (
                 <NoDemonstration />
               )}

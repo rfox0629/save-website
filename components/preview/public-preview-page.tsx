@@ -18,9 +18,10 @@ import type { PublicPreview } from "@/lib/public-preview";
 import { DEMONSTRATION_SLUG } from "@/lib/preview-view-model";
 
 /**
- * One perspective of the public preview. `root` is where the perspectives
- * live: /preview for the labelled demonstration, or the private review
- * address, so every link stays inside the view it started in.
+ * One perspective of the public preview, in one state. `root` is where the
+ * states live: /preview, or the private review address, so every link stays
+ * inside the view it started in. The Current Stage simulates nothing, so its
+ * staff screens offer no simulated editing or approval.
  */
 export function PublicPreviewPage({
   perspective,
@@ -33,17 +34,19 @@ export function PublicPreviewPage({
   root: string;
   view: string | undefined;
 }) {
-  const { demo, review, subject } = preview;
-  const base = `${root}/${perspective}`;
-  const donorBriefHref = `${root}/donor?view=brief&slug=${DEMONSTRATION_SLUG}`;
+  const { demo, review, stage, subject } = preview;
+  const base = `${root}/${stage}/${perspective}`;
+  const donorBriefHref = `${root}/${stage}/donor?view=brief&slug=${DEMONSTRATION_SLUG}`;
 
   return (
-    <div className={review ? "preview-review" : undefined}>
+    <div className={review ? "preview-review" : undefined} data-stage={stage}>
       <PerspectiveSwitcher
         active={perspective}
+        asOf={demo.current_stage?.as_of ?? null}
         organizationName={subject.organization.legal_name}
         review={review}
         root={root}
+        stage={stage}
       />
       {perspective === "ministry" ? (
         <MinistryPreview
@@ -51,6 +54,7 @@ export function PublicPreviewPage({
           demo={demo}
           preview={subject}
           review={review}
+          stage={stage}
           view={ministryPreviewView(view)}
         />
       ) : perspective === "staff" ? (
@@ -60,7 +64,8 @@ export function PublicPreviewPage({
           donorBriefHref={donorBriefHref}
           preview={subject}
           review={review}
-          simulate
+          simulate={stage === "demo"}
+          stage={stage}
           view={staffPreviewView(view)}
         />
       ) : (
@@ -69,6 +74,7 @@ export function PublicPreviewPage({
           demo={demo}
           preview={subject}
           review={review}
+          stage={stage}
           view={donorPreviewView(view)}
         />
       )}

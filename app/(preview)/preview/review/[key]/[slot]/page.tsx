@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { isPreviewPerspective } from "@/components/preview/perspective-switcher";
-import { PublicPreviewPage } from "@/components/preview/public-preview-page";
+import { isPreviewStage } from "@/lib/preview-demonstration";
+import { previewViewQuery } from "@/lib/preview-routes";
 import { loadPublicPreview } from "@/lib/public-preview";
 
 export const metadata: Metadata = {
@@ -14,33 +15,30 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 /**
- * The founder's private review view: the same demonstration, shown as in
- * real use, without its labels. It opens only with the review key whose hash
- * the preview content holds, and only while the preview is switched on; any
- * other key is a plain 404. Never indexed, cached or sent on as a referrer.
+ * The private review view's first addresses, /preview/review/<key>/<perspective>,
+ * open the completed process they always showed, now at
+ * /preview/review/<key>/demo/<perspective>. Only the right key redirects; any
+ * other is a plain 404.
  */
-export default async function PrivateReviewPerspective({
+export default async function PrivateReviewPerspectiveRedirect({
   params,
   searchParams,
 }: {
-  params: { key: string; perspective: string };
-  searchParams?: { view?: string };
+  params: { key: string; slot: string };
+  searchParams?: { slug?: string; view?: string };
 }) {
-  if (!isPreviewPerspective(params.perspective)) {
+  const stage = isPreviewStage(params.slot) ? params.slot : null;
+  if (!stage && !isPreviewPerspective(params.slot)) {
     notFound();
   }
 
-  const preview = await loadPublicPreview(params.key);
-  if (!preview) {
+  if (!(await loadPublicPreview(params.key))) {
     notFound();
   }
 
-  return (
-    <PublicPreviewPage
-      perspective={params.perspective}
-      preview={preview}
-      root={`/preview/review/${params.key}`}
-      view={searchParams?.view}
-    />
+  redirect(
+    stage
+      ? `/preview/review/${params.key}/${stage}/ministry`
+      : `/preview/review/${params.key}/demo/${params.slot}${previewViewQuery(searchParams)}`,
   );
 }
