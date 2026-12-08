@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run the E2E suite on this machine against the local Supabase stack.
 #
-#   supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,realtime,postgres-meta,mailpit
+#   supabase start -x studio,imgproxy,edge-runtime,logflare,vector,supavisor,realtime,postgres-meta
+#   (keep Mailpit: 08-account-recovery reads the reset email from it)
 #   e2e/run-local.sh            # build, then run every spec
 #   SKIP_BUILD=1 e2e/run-local.sh e2e/02-permission-boundaries.spec.ts
 #
