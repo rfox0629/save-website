@@ -31,7 +31,7 @@ export function DemonstrationNotice() {
         No score, recommendation, approval, decision or Brief shown here is a
         real SAVE result. Real donors see a ministry only after an independent
         author and a different second reviewer approve its Brief, SAVE records
-        a decision, and the founder authorises publication.
+        a decision, and the founder authorizes publication.
       </p>
     </div>
   );

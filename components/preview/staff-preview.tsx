@@ -442,7 +442,7 @@ export function StaffPreview({
                   <Callout title="Demonstration draft, never approved or published" tone="risk">
                     This draft shows the Brief editor&apos;s preview. A real Brief
                     needs an author and a different second reviewer, a recorded
-                    decision, and publication authorised by the founder.
+                    decision, and publication authorized by the founder.
                   </Callout>
                   <BriefPreview
                     brief={{

@@ -260,7 +260,7 @@ export function DonorPreview({
               A ministry appears here only after an author with no tie to it
               writes its SAVE Brief, a different reviewer with no tie approves
               it, SAVE records a formal decision, and publication is
-              authorised.
+              authorized.
             </p>
           </Panel>
         </div>

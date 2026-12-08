@@ -887,7 +887,7 @@ export default async function ApplicationWorkspacePage({
           <Card id="diligence">
             <CardHeader
               action={<RecordEngagementForm applicationId={params.id} />}
-              description="SAVE's judgement is not only documentary. This is the record of time actually spent with this leadership — internal to SAVE unless a reviewer writes a donor excerpt."
+              description="SAVE's judgment is not only documentary. This is the record of time actually spent with this leadership — internal to SAVE unless a reviewer writes a donor excerpt."
               title="Time with leadership"
             />
             <CardBody>

@@ -73,7 +73,7 @@ export function AddRoadmapItemForm({
             onChange={(event) => setCategory(event.target.value)}
             value={category}
           >
-            <option value="">Not categorised</option>
+            <option value="">Not categorized</option>
             {ROADMAP_CATEGORIES.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}

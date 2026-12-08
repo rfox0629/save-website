@@ -369,7 +369,7 @@ export function BriefEditor({
                 <Badge tone="clay">Awaiting second reviewer</Badge>
               )
             }
-            description="SAVE does not put its name behind a ministry on one reviewer's judgement."
+            description="SAVE does not put its name behind a ministry on one reviewer's judgment."
             title="Publishing"
           />
           <CardBody className="space-y-5">

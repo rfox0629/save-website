@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { adminClient } from "./support/env";
 import { loadRunState } from "./support/identities";
-import { signIn } from "./support/ui";
+import { railGapBelowBar, signIn } from "./support/ui";
 
 /**
  * Stage 6 — Platform Preview. An administrator makes temporary read-only
@@ -161,6 +161,10 @@ test("a signed-out browser opens the Staff Portal preview for that ministry only
   const { context, page } = await freshPage(browser);
   const response = await expectPrivateResponse(page, links.staff!);
   await expect(page.getByText("Applications in the queue")).toBeVisible();
+  // The side rail starts below the preview banner, so its SAVE logo shows.
+  await expect
+    .poll(() => railGapBelowBar(page), { message: "the staff rail starts below the banner" })
+    .toBeGreaterThanOrEqual(0);
   const html = await response.text();
   expect(html).not.toContain(`E2E Other Ministry ${state.runId}`);
 
