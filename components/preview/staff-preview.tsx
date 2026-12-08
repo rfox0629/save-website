@@ -143,6 +143,7 @@ export function StaffPreview({
         groups={groups}
         homeHref={base}
         persona="staff"
+        railTop="var(--preview-bar-h, 0px)"
         topBar={
           <TopBar
             breadcrumb={[{ label: "SAVE staff" }, { label: title }]}

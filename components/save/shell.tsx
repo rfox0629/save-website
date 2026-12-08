@@ -206,6 +206,7 @@ export function AppShell({
   groups,
   homeHref,
   persona,
+  railTop,
   topBar,
 }: {
   account: { name: string; role: string };
@@ -213,12 +214,17 @@ export function AppShell({
   groups: NavGroup[];
   homeHref?: string;
   persona: ShellPersona;
+  /** Where the fixed side rail starts, when a sticky bar sits above the shell. */
+  railTop?: string;
   topBar?: ReactNode;
 }) {
   return (
     <div className="min-h-screen bg-paper-100">
       {/* Mobile: the rail collapses to a bottom tab bar (see MobileTabBar). */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-rail border-r border-hairline bg-paper-50 lg:block">
+      <aside
+        className="fixed inset-y-0 left-0 z-30 hidden w-rail border-r border-hairline bg-paper-50 lg:block"
+        style={railTop ? { top: railTop } : undefined}
+      >
         <SideNav
           footer={
             <AccountChip

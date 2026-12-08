@@ -339,7 +339,7 @@ export function buildVettingSections(
         ),
       ),
       row(
-        "Authorises SAVE to contact references and research independently",
+        "Authorizes SAVE to contact references and research independently",
         confirmed(raw.attestation_research),
       ),
       row("Signatory", text(vetting.attestation_name ?? raw.signatory_name)),

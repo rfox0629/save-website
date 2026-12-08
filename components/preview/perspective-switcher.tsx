@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { BarHeight } from "@/components/preview/bar-height";
 import { formatAsOf, type PreviewStage } from "@/lib/preview-demonstration";
 
 /** Shown at the top of every public preview page of the demonstration. */
@@ -7,6 +8,9 @@ export const DEMONSTRATION_HEADING =
   "Demonstration — Not an Official SAVE Assessment.";
 
 export type PreviewPerspective = "donor" | "ministry" | "staff";
+
+/** The sticky bar at the top of every preview page; the staff rail starts below it. */
+const PREVIEW_BAR_ID = "preview-bar";
 
 export const PERSPECTIVES: { key: PreviewPerspective; label: string }[] = [
   { key: "ministry", label: "Ministry" },
@@ -99,7 +103,9 @@ export function PerspectiveSwitcher({
       <div
         className="sticky top-0 z-50 border-b border-[#D8D1C3] bg-[#FFFDF8]/95 px-4 py-2 text-[#1A4480] backdrop-blur print:hidden"
         data-testid="review-switcher"
+        id={PREVIEW_BAR_ID}
       >
+        <BarHeight targetId={PREVIEW_BAR_ID} />
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <div className="min-w-0">
             <p
@@ -126,8 +132,10 @@ export function PerspectiveSwitcher({
         aria-label="Current stage"
         className="sticky top-0 z-50 border-b border-[#0E2E5C] bg-[#1A4480] px-4 py-2.5 text-white shadow-md print:hidden"
         data-testid="preview-banner"
+        id={PREVIEW_BAR_ID}
         role="region"
       >
+        <BarHeight targetId={PREVIEW_BAR_ID} />
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <div className="min-w-0">
             <p className="text-[15px] font-bold leading-snug tracking-wide md:text-base">
@@ -152,8 +160,10 @@ export function PerspectiveSwitcher({
       aria-label="Demonstration preview"
       className="sticky top-0 z-50 border-b border-[#5c1414] bg-[#7f1d1d] px-4 py-2.5 text-white shadow-md print:hidden"
       data-testid="preview-banner"
+      id={PREVIEW_BAR_ID}
       role="region"
     >
+      <BarHeight targetId={PREVIEW_BAR_ID} />
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <div className="min-w-0">
           <p className="text-[15px] font-bold leading-snug tracking-wide md:text-base">

@@ -1,13 +1,24 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { isPreviewPerspective } from "@/components/preview/perspective-switcher";
 import { PublicPreviewPage } from "@/components/preview/public-preview-page";
 import { isPreviewStage } from "@/lib/preview-demonstration";
 import { loadPublicPreview } from "@/lib/public-preview";
+import { previewPageTitle } from "@/lib/preview-routes";
 
 // Read on every request, so switching the preview off takes effect at once.
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+export function generateMetadata({
+  params,
+}: {
+  params: { perspective: string; slot: string };
+}): Metadata {
+  // Absolute, so no layout's title template is added to it.
+  return { title: { absolute: previewPageTitle(params.slot, params.perspective) } };
+}
 
 /**
  * /preview/current/<perspective> and /preview/demo/<perspective>: the real

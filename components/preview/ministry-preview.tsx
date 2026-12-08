@@ -97,7 +97,7 @@ function Finding({ body, title }: { body: string; title: string }) {
 }
 
 const SECTION_STATE = {
-  answered: { label: "Answered from the ministry's records", tone: "sage" },
+  answered: { label: "Answered", tone: "sage" },
   pending: { label: "Pending: ministry to answer", tone: "clay" },
   simulated: { label: "Demonstration only", tone: "risk" },
 } as const;

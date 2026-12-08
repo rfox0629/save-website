@@ -152,6 +152,13 @@ async function openPreview(page: Page, path: string, stage: "current" | "demo" =
   expect(page.url()).not.toContain("/login");
   expectNotIndexedOrCached(response!);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  // The tab names the state too, so the Current Stage is never titled a demonstration.
+  const perspective = /^\/preview\/(?:current|demo)\/(donor|ministry|staff)\b/.exec(path)?.[1];
+  if (perspective) {
+    const who = { donor: "Donor", ministry: "Ministry", staff: "Staff" }[perspective];
+    const state = stage === "current" ? "Current stage" : "Demonstration";
+    await expect(page).toHaveTitle(`${state} · ${who} · SAVE Standard`);
+  }
   const banner = page.getByTestId("preview-banner");
   if (stage === "demo") {
     await expect(banner).toContainText("Demonstration — Not an Official SAVE Assessment.");
@@ -307,6 +314,22 @@ test("the Staff Portal simulates the Brief and approval, sending nothing", async
   const { context, page } = await freshPage(browser);
   const writes = watchWrites(page);
   await openPreview(page, "/preview/demo/staff");
+
+  // On a wide screen the side rail starts below the preview bar, so its SAVE
+  // logo is not hidden under the bar. (On a phone the rail is a tab bar.)
+  const rail = page.locator("aside").first();
+  if (await rail.isVisible()) {
+    const bar = page.locator("#preview-bar");
+    await expect
+      .poll(
+        async () => {
+          const [railBox, barBox] = await Promise.all([rail.boundingBox(), bar.boundingBox()]);
+          return railBox && barBox ? Math.round(railBox.y - (barBox.y + barBox.height)) : null;
+        },
+        { message: "the staff rail starts below the preview bar" },
+      )
+      .toBeGreaterThanOrEqual(0);
+  }
 
   for (const [label, text] of [
     ["Application queue", `${MARK} queue row`],
