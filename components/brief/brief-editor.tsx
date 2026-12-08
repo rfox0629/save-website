@@ -494,7 +494,7 @@ export function BriefEditor({
         </Card>
       </div>
 
-      <aside className="min-w-0 xl:sticky xl:top-6 xl:self-start">
+      <aside className="min-w-0 xl:sticky xl:top-[calc(var(--preview-bar-h,0px)_+_1.5rem)] xl:self-start">
         <Card>
           <CardHeader
             description="Exactly what a donor will see."

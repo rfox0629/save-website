@@ -333,6 +333,25 @@ test("the Staff Portal simulates the Brief and approval, sending nothing", async
     .toBeGreaterThanOrEqual(0);
   await expectRailBelowBarWithoutScript(browser, "/preview/demo/staff");
 
+  // Scrolled further than the preview bar is tall, the page's own top bar
+  // sticks below the preview bar, as in real use, instead of sliding under it.
+  const barHeight = (await page.locator("#preview-bar").boundingBox())!.height;
+  await page.mouse.wheel(0, 1500);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(barHeight);
+  await expect
+    .poll(
+      async () => {
+        const [topBar, bar] = await Promise.all([
+          page.getByTestId("top-bar").boundingBox(),
+          page.locator("#preview-bar").boundingBox(),
+        ]);
+        return topBar && bar ? Math.round(topBar.y - (bar.y + bar.height)) : null;
+      },
+      { message: "the top bar sticks below the preview bar" },
+    )
+    .toBeGreaterThanOrEqual(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+
   for (const [label, text] of [
     ["Application queue", `${MARK} queue row`],
     ["Application review", `${MARK} risk detail`],

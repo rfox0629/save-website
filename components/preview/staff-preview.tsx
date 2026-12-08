@@ -147,6 +147,7 @@ export function StaffPreview({
         topBar={
           <TopBar
             breadcrumb={[{ label: "SAVE staff" }, { label: title }]}
+            stickyTop="var(--preview-bar-h, 0px)"
             status={
               review ? undefined : (
                 <Badge tone="risk">
