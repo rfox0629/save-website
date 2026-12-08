@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 
 import { BriefPreview } from "@/components/brief/brief-preview";
 import { PrintButton } from "@/components/brief/print-button";
+import type { BriefDiligenceItem } from "@/lib/brief-diligence";
 import {
   Badge,
   Btn,
@@ -44,6 +45,7 @@ export function BriefEditor({
   approvedAt,
   approvedByEmail,
   demonstration,
+  diligence,
   initialData,
   initialGeneratedAt,
   initialIsStale,
@@ -60,6 +62,8 @@ export function BriefEditor({
    * preview's own donor view.
    */
   demonstration?: { publishedHref: string; quiet?: boolean };
+  /** What is on record for the assessment, for the preview's diligence panel. */
+  diligence?: BriefDiligenceItem[] | null;
   initialData: BriefFormData;
   initialGeneratedAt: string | null;
   initialIsStale: boolean;
@@ -497,7 +501,11 @@ export function BriefEditor({
             title="Preview"
           />
           <CardBody className="overflow-x-auto">
-            <BriefPreview brief={previewData} org={org} />
+            <BriefPreview
+              brief={previewData}
+              diligence={diligence}
+              org={org}
+            />
           </CardBody>
         </Card>
       </aside>

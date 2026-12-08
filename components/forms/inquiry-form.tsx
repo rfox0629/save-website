@@ -51,6 +51,11 @@ type InquiryFormProps = {
   readOnly: boolean;
   /** Set inside a Platform Preview: navigation stays in the preview. */
   previewNav?: MinistryNavPreview;
+  /**
+   * The read-only heading, for a preview of an inquiry that is not submitted.
+   * By default a read-only inquiry is described as submitted.
+   */
+  readOnlyHeading?: { body: string; title: string };
   submittedAt: string | null;
 };
 
@@ -271,6 +276,7 @@ export function InquiryForm({
   initialValues,
   previewNav,
   readOnly,
+  readOnlyHeading,
   submittedAt,
 }: InquiryFormProps) {
   const [applicationId, setApplicationId] = useState<string | null>(
@@ -395,12 +401,16 @@ export function InquiryForm({
   };
 
   const introBody = useMemo(() => {
+    if (readOnly && readOnlyHeading) {
+      return readOnlyHeading.body;
+    }
+
     if (readOnly) {
       return "Your submitted inquiry is shown below for reference. Editing is disabled while review is completed.";
     }
 
     return "Complete each section carefully. Every move to the next step saves your draft automatically.";
-  }, [readOnly]);
+  }, [readOnly, readOnlyHeading]);
 
   if (confirmationVisible) {
     return (
@@ -448,7 +458,9 @@ export function InquiryForm({
             <SectionTitle
               body={introBody}
               title={
-                readOnly ? "Inquiry Submitted" : inquiryStepTitles[currentStep]
+                readOnly
+                  ? (readOnlyHeading?.title ?? "Inquiry Submitted")
+                  : inquiryStepTitles[currentStep]
               }
             />
 

@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { VettingForm } from "@/components/forms/vetting-form";
-import { vettingDefaultValues, type VettingFormValues } from "@/lib/vetting";
+import { type VettingFormValues } from "@/lib/vetting";
+import { completeVettingAnswers } from "@/lib/vetting-answers.fixture";
 
 /**
  * A Complete Application step refused by Next used to show an error beside
@@ -41,7 +42,7 @@ function renderStep(
       canPreview={false}
       currentViewMode="ministry"
       initialStep={initialStep}
-      initialValues={{ ...vettingDefaultValues, ...initialValues }}
+      initialValues={{ ...completeVettingAnswers, ...initialValues }}
       organizationId="org-pilot"
       readOnly={false}
       submittedAt={null}

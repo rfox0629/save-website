@@ -83,7 +83,7 @@ const PARTNER_ROWS = [1, 2] as const;
 
 function mergeDefaults(
   initialValues: Partial<VettingFormValues>,
-): VettingFormValues {
+): Partial<VettingFormValues> {
   return mergeFormDefaults(vettingDefaultValues, initialValues);
 }
 
@@ -219,7 +219,7 @@ const TextInput = forwardRef<
 const SelectInput = forwardRef<
   HTMLSelectElement,
   React.SelectHTMLAttributes<HTMLSelectElement>
->(function SelectInput({ disabled = false, ...props }, ref) {
+>(function SelectInput({ children, disabled = false, ...props }, ref) {
   const error = useFieldError(props.name);
 
   return (
@@ -230,7 +230,11 @@ const SelectInput = forwardRef<
         ref={ref}
         disabled={disabled}
         className={`w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480] outline-none transition focus:border-[#1A4480] focus:ring-2 focus:ring-[#1A4480]/10 ${disabled ? "cursor-not-allowed bg-[#F4EFE4] text-[#7088A5]" : ""} ${props.className ?? ""}`}
-      />
+      >
+        {/* Nothing is pre-selected: the ministry chooses every answer. */}
+        <option value="">Select…</option>
+        {children}
+      </select>
       <FieldError id={error.errorId} message={error.message} />
     </>
   );
@@ -258,26 +262,55 @@ const TextArea = forwardRef<
   );
 });
 
-const SliderInput = forwardRef<
-  HTMLInputElement,
-  React.InputHTMLAttributes<HTMLInputElement>
->(function SliderInput({ disabled = false, ...props }, ref) {
-  const error = useFieldError(props.name);
+/**
+ * A 1 to 5 self-rating that starts unanswered. It replaced a range slider,
+ * which always holds a value (its midpoint until moved), so a ministry that
+ * never touched it submitted a 3.
+ */
+function RatingInput({
+  disabled = false,
+  labelledBy,
+  name,
+  onChange,
+  value,
+}: {
+  disabled?: boolean;
+  labelledBy: string;
+  name: keyof VettingFormValues;
+  onChange: (value: number) => void;
+  value?: number;
+}) {
+  const error = useFieldError(name);
 
   return (
     <>
-      <input
-        {...props}
-        {...errorProps(error, props["aria-describedby"])}
-        ref={ref}
-        disabled={disabled}
-        type="range"
-        className={`w-full accent-[#1A4480] ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
-      />
+      <div
+        {...errorProps(error, undefined)}
+        aria-labelledby={labelledBy}
+        className="grid grid-cols-5 gap-2 rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] p-1"
+        role="group"
+      >
+        {[1, 2, 3, 4, 5].map((option) => (
+          <button
+            aria-pressed={value === option}
+            className={`rounded-[14px] px-4 py-2 text-sm font-semibold transition ${
+              value === option
+                ? "bg-[#1A4480] text-white"
+                : "text-[#7088A5] hover:bg-[#F4EFE4]"
+            } ${disabled ? "cursor-not-allowed opacity-70" : ""}`}
+            disabled={disabled}
+            key={option}
+            onClick={() => onChange(option)}
+            type="button"
+          >
+            {option}
+          </button>
+        ))}
+      </div>
       <FieldError id={error.errorId} message={error.message} />
     </>
   );
-});
+}
 
 function StepHeader({ currentStep }: { currentStep: number }) {
   const progress = ((currentStep + 1) / vettingStepTitles.length) * 100;
@@ -953,17 +986,17 @@ export function VettingForm({
                     />
                   </div>
                   <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-medium">
-                      Board confrontation willingness:{" "}
-                      {form.watch("board_confrontation_willingness")}
-                    </label>
-                    <SliderInput
+                    <p className="text-sm font-medium" id="board_confrontation_willingness-label">
+                      Board confrontation willingness
+                    </p>
+                    <RatingInput
                       disabled={readOnly}
-                      max={5}
-                      min={1}
-                      {...form.register("board_confrontation_willingness", {
-                        valueAsNumber: true,
-                      })}
+                      labelledBy="board_confrontation_willingness-label"
+                      name="board_confrontation_willingness"
+                      onChange={(value) =>
+                        form.setValue("board_confrontation_willingness", value)
+                      }
+                      value={form.watch("board_confrontation_willingness")}
                     />
                     <div className="flex justify-between text-xs text-[#7088A5]">
                       <span>1 = No mechanism exists</span>
@@ -1042,17 +1075,17 @@ export function VettingForm({
                     </div>
                   )}
                   <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-medium">
-                      Doctrinal clarity self score:{" "}
-                      {form.watch("doctrinal_clarity_self_score")}
-                    </label>
-                    <SliderInput
+                    <p className="text-sm font-medium" id="doctrinal_clarity_self_score-label">
+                      Doctrinal clarity self score
+                    </p>
+                    <RatingInput
                       disabled={readOnly}
-                      max={5}
-                      min={1}
-                      {...form.register("doctrinal_clarity_self_score", {
-                        valueAsNumber: true,
-                      })}
+                      labelledBy="doctrinal_clarity_self_score-label"
+                      name="doctrinal_clarity_self_score"
+                      onChange={(value) =>
+                        form.setValue("doctrinal_clarity_self_score", value)
+                      }
+                      value={form.watch("doctrinal_clarity_self_score")}
                     />
                     <div className="flex justify-between text-xs text-[#7088A5]">
                       <span>1 = Not addressed publicly</span>
@@ -1377,16 +1410,17 @@ export function VettingForm({
                     />
                   </div>
                   <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Fruit self score: {form.watch("fruit_self_score")}
-                    </label>
-                    <SliderInput
+                    <p className="text-sm font-medium" id="fruit_self_score-label">
+                      Fruit self score
+                    </p>
+                    <RatingInput
                       disabled={readOnly}
-                      max={5}
-                      min={1}
-                      {...form.register("fruit_self_score", {
-                        valueAsNumber: true,
-                      })}
+                      labelledBy="fruit_self_score-label"
+                      name="fruit_self_score"
+                      onChange={(value) =>
+                        form.setValue("fruit_self_score", value)
+                      }
+                      value={form.watch("fruit_self_score")}
                     />
                     <div className="flex justify-between text-xs text-[#7088A5]">
                       <span>1 = Outputs unclear or untracked</span>
@@ -1574,17 +1608,17 @@ export function VettingForm({
                     />
                   </div>
                   <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Strategic clarity self score:{" "}
-                      {form.watch("strategic_clarity_self_score")}
-                    </label>
-                    <SliderInput
+                    <p className="text-sm font-medium" id="strategic_clarity_self_score-label">
+                      Strategic clarity self score
+                    </p>
+                    <RatingInput
                       disabled={readOnly}
-                      max={5}
-                      min={1}
-                      {...form.register("strategic_clarity_self_score", {
-                        valueAsNumber: true,
-                      })}
+                      labelledBy="strategic_clarity_self_score-label"
+                      name="strategic_clarity_self_score"
+                      onChange={(value) =>
+                        form.setValue("strategic_clarity_self_score", value)
+                      }
+                      value={form.watch("strategic_clarity_self_score")}
                     />
                     <div className="flex justify-between text-xs text-[#7088A5]">
                       <span>1 = Reactive</span>

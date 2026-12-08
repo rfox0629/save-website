@@ -8,13 +8,63 @@ import {
   tinyPdf,
 } from "./support/fixtures";
 import { loadRunState } from "./support/identities";
-import { signIn, tickOption } from "./support/ui";
+import { answerYesNo, chooseRating, signIn, tickOption } from "./support/ui";
 
 /**
  * Stage 3 — SAVE approves the inquiry, the ministry completes the Complete
  * Application with a document, and the assessment pipeline scores it.
  */
 test.describe.serial("inquiry approval and Complete Application", () => {
+  test("staff cannot decide an inquiry the ministry never submitted", async ({ page }) => {
+    // The comparison ministry's application reads inquiry_submitted but holds
+    // no inquiry at all, like a record created before submissions were kept.
+    const state = loadRunState();
+    const other = state.otherMinistry;
+    await signIn(page, state.author, "/dashboard");
+
+    for (const action of ["approve", "request_more_info", "decline"]) {
+      const response = await page.request.post(
+        `/api/applications/${other.applicationId}/inquiry-decision`,
+        { data: { action, staffNote: "E2E fixture note" } },
+      );
+      expect(response.status(), action).toBe(400);
+      expect((await response.json()).error, action).toContain(
+        "The ministry has not submitted this inquiry yet",
+      );
+    }
+
+    // A saved draft is not a submission either.
+    const admin = adminClient();
+    const { error } = await admin.from("inquiry_responses").insert({
+      application_id: other.applicationId!,
+      funding_sources: [],
+      lead_name: "E2E fixture draft",
+      raw_data: {},
+      submitted_at: null,
+    });
+    expect(error).toBeNull();
+    const draft = await page.request.post(
+      `/api/applications/${other.applicationId}/inquiry-decision`,
+      { data: { action: "approve" } },
+    );
+    expect(draft.status()).toBe(400);
+
+    const { data: application } = await admin
+      .from("applications")
+      .select("status")
+      .eq("id", other.applicationId!)
+      .single();
+    expect(application?.status).toBe("inquiry_submitted");
+    const { count } = await admin
+      .from("inquiry_events")
+      .select("id", { count: "exact", head: true })
+      .eq("application_id", other.applicationId!);
+    expect(count).toBe(0);
+
+    // Leave the comparison ministry as later stages expect it.
+    await admin.from("inquiry_responses").delete().eq("application_id", other.applicationId!);
+  });
+
   test("staff find the inquiry in the queue and approve it", async ({ page }) => {
     const state = loadRunState();
     await signIn(page, state.author, "/dashboard");
@@ -78,26 +128,58 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       });
     };
 
+    // Nothing is pre-selected: a step with unanswered choices is refused,
+    // with a plain message, rather than passing on the form's own defaults.
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.getByText("Select marital status.").first()).toBeVisible();
+    await expect(page.getByText("Choose Yes or No.").first()).toBeVisible();
+    await expect(page.getByText(/Step 1 of 8/i)).toBeVisible();
+
     // 1 Leadership Character
     await page
       .locator('[name="leader_conversion_narrative"]')
       .fill("E2E fixture narrative: came to faith through a campus ministry.");
+    await page.locator('[name="leader_marital_status"]').selectOption("Married and stable");
+    await page.locator('[name="leader_accountability"]').selectOption("Yes, formal structure");
+    await page
+      .locator('[name="decision_making_model"]')
+      .selectOption("Board approval required");
+    await answerYesNo(page, /compensation set by the board/i, "Yes");
+    await page.locator('[name="leadership_conflict_notes"]').fill("None.");
+    await chooseRating(page, "Board confrontation willingness", 4);
     await next(2);
 
     // 2 Doctrinal Depth
+    await answerYesNo(page, /affirm your doctrinal statement/i, "Yes");
     await page
       .locator('[name="gospel_presentation"]')
       .fill("E2E fixture: salvation by grace through faith in Christ alone.");
+    await page.locator('[name="syncretism_practice"]').selectOption("Never");
+    await answerYesNo(page, /position on marriage and sexuality/i, "No");
+    await chooseRating(page, "Doctrinal clarity self score", 4);
     await next(3);
 
     // 3 Governance
     await page.locator('[name="independent_board_count"]').fill("3");
     await page.locator('[name="board_meeting_frequency"]').selectOption("Quarterly");
+    await answerYesNo(page, "Conflict of Interest Policy", "Yes");
+    await answerYesNo(page, "Whistleblower Policy", "Yes");
+    await answerYesNo(page, /formal annual review/i, "Yes");
+    await answerYesNo(page, /family members of the lead leader/i, "No");
+    await page
+      .locator('[name="board_turnover_notes"]')
+      .fill("E2E fixture: one member rotated off in 2025.");
     await next(4);
 
     // 4 Financial Stewardship
     await page.locator('[name="program_expense_pct"]').fill("80");
     await page.locator('[name="overhead_expense_pct"]').fill("20");
+    await page.locator('[name="reserve_fund_level"]').selectOption("3–6 months");
+    await page.locator('[name="exec_salary_benchmark"]').selectOption("At benchmark");
+    await answerYesNo(page, /operated at a deficit/i, "No");
+    await answerYesNo(page, /restricted funds tracked separately/i, "Yes");
+    await answerYesNo(page, /used for another purpose/i, "No");
+    await answerYesNo(page, /cryptocurrency or non-cash/i, "No");
     await next(5);
 
     // 5 Fruit & Effectiveness
@@ -112,6 +194,8 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     await page
       .locator('[name="case_study_1"]')
       .fill("E2E fixture: one volunteer now leads three neighbourhood groups.");
+    await answerYesNo(page, /independent third/i, "No");
+    await chooseRating(page, "Fruit self score", 4);
     await next(6);
 
     // 6 External Relationships — references are fictional .test addresses.
@@ -123,6 +207,8 @@ test.describe.serial("inquiry approval and Complete Application", () => {
         .fill(`e2e-ref-${n}-${state.runId}@example.test`);
       await page.locator(`[name="ref_${n}_relationship"]`).fill("Local partner");
     }
+    await answerYesNo(page, /significant negative/i, "No");
+    await answerYesNo(page, /member of ECFA/i, "No");
     await next(7);
 
     // 7 Strategy
@@ -136,6 +222,7 @@ test.describe.serial("inquiry approval and Complete Application", () => {
         .locator(`[name="${field}"]`)
         .fill(`E2E fixture answer for ${field.replace(/_/g, " ")}.`);
     }
+    await chooseRating(page, "Strategic clarity self score", 4);
     await next(8);
 
     // 8 Documents & Attestation — a document uploads the moment it is chosen.
@@ -164,10 +251,18 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     const admin = adminClient();
     const { data: vetting } = await admin
       .from("vetting_responses")
-      .select("submitted_at")
+      .select("submitted_at, leader_marital_status, board_confrontation_willingness, raw_data")
       .eq("application_id", state.applicationId!)
       .single();
     expect(vetting?.submitted_at).not.toBeNull();
+    // The answers recorded are the ones chosen above, saved by the form that
+    // requires every answer to be chosen.
+    expect(vetting?.leader_marital_status).toBe("Married and stable");
+    expect(vetting?.board_confrontation_willingness).toBe(4);
+    expect((vetting?.raw_data as Record<string, unknown>).answer_form).toBe(
+      "explicit-answers-v1",
+    );
+    expect((vetting?.raw_data as Record<string, unknown>).ecfa_member).toBe(false);
 
     const { data: documents } = await admin
       .from("documents")

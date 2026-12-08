@@ -44,6 +44,15 @@ export default function LoginPage() {
   // No default: without an explicit destination the server sends each role
   // to its own home (staff to /dashboard, ministries to /portal).
   const redirectTo = searchParams.get("redirectTo") ?? undefined;
+  // The page speaks to whoever was sent here: the public Sign in link sends
+  // everyone, so its default is neutral.
+  const intent = searchParams.get("intent");
+  const audience =
+    intent === "ministry" || redirectTo?.startsWith("/portal")
+      ? "ministry"
+      : intent === "donor" || redirectTo?.startsWith("/donors")
+        ? "donor"
+        : "everyone";
   const messageKey = searchParams.get("message");
   const message =
     messageKey === "check-email"
@@ -121,11 +130,18 @@ export default function LoginPage() {
             className="mt-6 max-w-[640px] text-5xl leading-[1.05] text-[#1A4480] md:text-6xl"
             style={{ fontFamily: "var(--font-auth-serif)" }}
           >
-            Sign in to continue your ministry application.
+            {audience === "ministry"
+              ? "Sign in to continue your ministry application."
+              : audience === "donor"
+                ? "Sign in to the SAVE donor library."
+                : "Sign in to SAVE."}
           </h1>
           <p className="mt-6 max-w-[560px] text-lg leading-8 text-[#4C5E52]">
-            Access your ministry dashboard, continue the inquiry, and move
-            through the SAVE process with a secure account.
+            {audience === "ministry"
+              ? "Access your ministry dashboard, continue the inquiry, and move through the SAVE process with a secure account."
+              : audience === "donor"
+                ? "Read the SAVE Briefs on ministries that have completed SAVE's assessment and independent review."
+                : "Ministries continue their application, donors read SAVE Briefs, and SAVE staff manage assessments."}
           </p>
 
           <div className="mt-10 rounded-[28px] border border-[#D8D1C3] bg-[#F4EFE4] p-6">
@@ -181,12 +197,20 @@ export default function LoginPage() {
             </div>
 
             <div className="space-y-2">
-              <label
-                className="text-sm font-medium text-[#1A4480]"
-                htmlFor="password"
-              >
-                Password
-              </label>
+              <div className="flex items-baseline justify-between gap-3">
+                <label
+                  className="text-sm font-medium text-[#1A4480]"
+                  htmlFor="password"
+                >
+                  Password
+                </label>
+                <Link
+                  className="text-sm font-medium text-[#1A4480] underline-offset-4 hover:underline"
+                  href="/forgot-password"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <div className="relative">
                 <input
                   id="password"

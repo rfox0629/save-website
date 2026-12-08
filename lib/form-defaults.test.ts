@@ -104,16 +104,13 @@ describe("mergeFormDefaults", () => {
   // The vetting form shares this helper, so the same defect cannot recur there.
   it("protects vetting defaults from undefined values", () => {
     const merged = mergeFormDefaults(vettingDefaultValues, {
-      leader_accountability: undefined,
       board_meeting_frequency: undefined,
+      leader_conversion_narrative: undefined,
     });
 
-    expect(merged.leader_accountability).toBe(
-      vettingDefaultValues.leader_accountability,
-    );
-    expect(merged.board_meeting_frequency).toBe(
-      vettingDefaultValues.board_meeting_frequency,
-    );
+    expect(merged.leader_conversion_narrative).toBe("");
+    // Choices have no default, so they stay unanswered.
+    expect(merged.board_meeting_frequency).toBeUndefined();
   });
 });
 

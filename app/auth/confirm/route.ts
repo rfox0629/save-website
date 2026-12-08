@@ -5,6 +5,17 @@ import { safeRedirectPath } from "@/lib/safe-redirect";
 import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/supabase/types";
 
+/**
+ * A redirect to a path on this site, sent as a relative Location so the
+ * browser stays on the host it came in on. The session cookie set here belongs
+ * to that host; an absolute URL built from `request.url` can name another one
+ * (a server started on 127.0.0.1 reports itself as localhost), and the person
+ * would arrive signed out. `path` is always a same-site path.
+ */
+function redirectToPath(path: string) {
+  return new NextResponse(null, { headers: { Location: path }, status: 307 });
+}
+
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get("code");
@@ -15,13 +26,12 @@ export async function GET(request: NextRequest) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
 
     if (error) {
-      const loginUrl = new URL("/login", request.url);
-      loginUrl.searchParams.set("message", "invalid-link");
+      const query = new URLSearchParams({ message: "invalid-link" });
       if (next) {
-        loginUrl.searchParams.set("redirectTo", next);
+        query.set("redirectTo", next);
       }
 
-      return NextResponse.redirect(loginUrl);
+      return redirectToPath(`/login?${query.toString()}`);
     }
 
     if (!next || next === "/auth/confirm") {
@@ -41,5 +51,5 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.redirect(new URL(next ?? "/portal", request.url));
+  return redirectToPath(next ?? "/portal");
 }

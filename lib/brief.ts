@@ -1,5 +1,9 @@
 import { redirect } from "next/navigation";
 
+import {
+  buildBriefDiligence,
+  type BriefDiligenceItem,
+} from "@/lib/brief-diligence";
 import { requireReviewerPageAccess } from "@/lib/review";
 import { getRequestBaseUrl } from "@/lib/site-url";
 import {
@@ -22,6 +26,8 @@ export type BriefEditorData = {
   approvedAt: string | null;
   approvedByEmail: string | null;
   brief: DonorBrief | null;
+  /** The record behind the Brief's "Diligence completed" panel; null if it could not be read. */
+  diligence: BriefDiligenceItem[] | null;
   /** True when the signed-in reviewer wrote this brief, so cannot approve it. */
   isAuthor: boolean;
   isStale: boolean;
@@ -38,6 +44,11 @@ export type PublicVoiceAlignmentData = {
 export type PublicBriefData = {
   application: Applications;
   brief: DonorBrief;
+  /**
+   * The record behind the Brief's diligence panel, when the caller asked for
+   * it; null if it could not be read.
+   */
+  diligence?: BriefDiligenceItem[] | null;
   externalChecks: ExternalCheck[];
   isStale: boolean;
   latestScore: Score | null;
@@ -137,6 +148,85 @@ function buildScoreSummary(score: Score | null) {
   };
 }
 
+type AdminClient = ReturnType<typeof createAdminClient>;
+
+/**
+ * Reads what the "Diligence completed" panel may claim for an application:
+ * counts only, so no record content leaves this function. Returns null when any
+ * read fails, so the panel is left out rather than showing a wrong answer.
+ */
+async function loadBriefDiligence(
+  admin: AdminClient,
+  application: Applications,
+  brief: DonorBrief | null,
+): Promise<BriefDiligenceItem[] | null> {
+  const applicationId = application.id;
+  const count = { count: "exact", head: true } as const;
+  const results = await Promise.all([
+    admin
+      .from("inquiry_events")
+      .select("id", count)
+      .eq("application_id", applicationId)
+      .eq("kind", "approved"),
+    admin.from("scores").select("id", count).eq("application_id", applicationId),
+    admin
+      .from("risk_flags")
+      .select("id", count)
+      .eq("application_id", applicationId)
+      .eq("resolved", false),
+    admin
+      .from("documents")
+      .select("id", count)
+      .eq("application_id", applicationId),
+    admin
+      .from("documents")
+      .select("id", count)
+      .eq("application_id", applicationId)
+      .eq("reviewed", false),
+    admin
+      .from("external_checks")
+      .select("id", count)
+      .eq("application_id", applicationId),
+    admin
+      .from("reviewer_notes")
+      .select("id", count)
+      .eq("application_id", applicationId),
+  ]);
+  const vetting = await admin
+    .from("vetting_responses")
+    .select("submitted_at")
+    .eq("application_id", applicationId)
+    .maybeSingle();
+
+  if (vetting.error || results.some((result) => result.error)) {
+    return null;
+  }
+
+  const [
+    inquiryApprovals,
+    scores,
+    unresolvedFlags,
+    documents,
+    unreviewedDocuments,
+    externalChecks,
+    reviewerNotes,
+  ] = results.map((result) => result.count ?? 0);
+
+  return buildBriefDiligence({
+    applicationStatus: application.status ?? null,
+    briefApproved: Boolean(brief?.approved_by),
+    completeApplicationSubmittedAt: vetting.data?.submitted_at ?? null,
+    decisionRecorded: Boolean(application.decision),
+    documentCount: documents,
+    externalCheckCount: externalChecks,
+    inquiryApprovalRecorded: inquiryApprovals > 0,
+    reviewerNoteCount: reviewerNotes,
+    scoreCount: scores,
+    unresolvedRiskFlagCount: unresolvedFlags,
+    unreviewedDocumentCount: unreviewedDocuments,
+  });
+}
+
 export async function getBriefEditorData(
   applicationId: string,
 ): Promise<BriefEditorData> {
@@ -177,6 +267,12 @@ export async function getBriefEditorData(
   const resolvedBrief = brief as DonorBrief | null;
   const baseUrl = getRequestBaseUrl();
 
+  const diligence = await loadBriefDiligence(
+    admin,
+    resolvedApplication,
+    resolvedBrief,
+  );
+
   let approvedByEmail: string | null = null;
   if (resolvedBrief?.approved_by) {
     const { data: approver } = await admin.auth.admin.getUserById(
@@ -190,6 +286,7 @@ export async function getBriefEditorData(
     approvedAt: resolvedBrief?.approved_at ?? null,
     approvedByEmail,
     brief: resolvedBrief,
+    diligence,
     isAuthor: Boolean(
       resolvedBrief && resolvedBrief.generated_by === context.user.id,
     ),
@@ -207,6 +304,7 @@ export async function getBriefEditorData(
 
 export async function getPublishedBriefBySlug(
   slug: string,
+  options: { includeDiligence?: boolean } = {},
 ): Promise<PublicBriefData | null> {
   const admin = createAdminClient();
   const { data: brief } = await admin
@@ -272,9 +370,14 @@ export async function getPublishedBriefBySlug(
     return null;
   }
 
+  const diligence = options.includeDiligence
+    ? await loadBriefDiligence(admin, resolvedApplication, resolvedBrief)
+    : undefined;
+
   return {
     application: resolvedApplication,
     brief: resolvedBrief,
+    diligence,
     externalChecks: resolvedExternalChecks,
     isStale: isBriefStale(
       resolvedApplication.updated_at,

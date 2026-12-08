@@ -28,9 +28,8 @@ export default function AboutPage() {
           </h1>
           <p className="mx-auto mt-6 max-w-[700px] text-[17px] leading-[1.9] text-[#3D5576]">
             SAVE was built to help serious donors support serious ministries
-            with clarity and confidence, bringing structure to discernment for
-            over 30 years and helping donors move beyond instinct to give with
-            conviction.
+            with clarity and confidence, bringing structure to discernment and
+            helping donors move beyond instinct to give with conviction.
           </p>
         </div>
       </section>

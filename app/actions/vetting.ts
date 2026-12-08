@@ -18,7 +18,11 @@ import type {
 } from "@/lib/supabase/types";
 import { getViewerContext } from "@/lib/view-mode";
 import type { ViewMode } from "@/lib/view-mode-shared";
-import { vettingFormSchema, type VettingFormValues } from "@/lib/vetting";
+import {
+  VETTING_EXPLICIT_ANSWERS_MARKER,
+  vettingFormSchema,
+  type VettingFormValues,
+} from "@/lib/vetting";
 import {
   buildAttestationColumns,
   readAttestation,
@@ -456,6 +460,8 @@ function mapVettingToPersistence(values: VettingFormValues) {
       whistleblower_policy: values.whistleblower_policy,
     },
     rawData: {
+      // Saved by the form that requires every answer to be chosen.
+      answer_form: VETTING_EXPLICIT_ANSWERS_MARKER,
       attestation_complete: values.attestation_complete,
       attestation_research: values.attestation_research,
       board_turnover_notes: values.board_turnover_notes,

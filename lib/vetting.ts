@@ -1,11 +1,16 @@
 import { z } from "zod";
 
-const yesNoSchema = z.boolean();
+/**
+ * A Yes or No the ministry must give on purpose. An unanswered question is
+ * never read as either answer.
+ */
+const yesNoSchema = z.boolean({ error: "Choose Yes or No." });
 
 /**
  * A whole number in a range, with one plain message for every way it can be
  * wrong (empty, not a number, a fraction, out of range), so the form never
- * shows a ministry Zod's own wording.
+ * shows a ministry Zod's own wording. Blank and null stay unanswered rather
+ * than coercing to 0, which would read as an answer.
  */
 function wholeNumber(message: string, min: number, max?: number) {
   const schema = z.coerce
@@ -13,7 +18,10 @@ function wholeNumber(message: string, min: number, max?: number) {
     .int({ error: message })
     .min(min, { error: message });
 
-  return max === undefined ? schema : schema.max(max, { error: message });
+  return z.preprocess(
+    (value) => (value === null || value === "" ? undefined : value),
+    max === undefined ? schema : schema.max(max, { error: message }),
+  );
 }
 
 const RATING_MESSAGE = "Choose a rating from 1 to 5.";
@@ -155,7 +163,8 @@ export const fruitEffectivenessSchema = z.object({
 
 export const externalRelationshipsSchema = z.object({
   ecfa_body: z.string().trim().optional(),
-  ecfa_lapsed: yesNoSchema,
+  // Asked only of members, so required by the cross-field rule below instead.
+  ecfa_lapsed: yesNoSchema.optional(),
   ecfa_member: yesNoSchema,
   negative_press: yesNoSchema,
   negative_press_notes: z.string().trim().optional(),
@@ -292,6 +301,13 @@ export function vettingCrossFieldIssues(
     });
   }
 
+  if (values.ecfa_member === true && typeof values.ecfa_lapsed !== "boolean") {
+    issues.push({
+      field: "ecfa_lapsed",
+      message: "Say whether your membership has ever lapsed or been revoked.",
+    });
+  }
+
   return issues;
 }
 
@@ -315,51 +331,38 @@ export const vettingFormSchema = leadershipCharacterSchema
 
 export type VettingFormValues = z.infer<typeof vettingFormSchema>;
 
-export const vettingDefaultValues: VettingFormValues = {
-  annual_ed_review: false,
+/**
+ * What a new Complete Application starts with: empty text, unticked
+ * attestations and today's date for signing, nothing else.
+ *
+ * Personal, doctrinal, governance, financial, risk and self-assessment answers
+ * have no default. The form once pre-selected one for each ("Married and
+ * stable", "Board approval required", a 3 on every self-rating, "No" to every
+ * risk question), so a ministry could submit positions it never chose. Each is
+ * now a deliberate selection, and an unanswered question fails validation.
+ */
+export const vettingDefaultValues: Partial<VettingFormValues> = {
   attestation_complete: false,
   attestation_research: false,
-  board_confrontation_willingness: 3,
-  board_meeting_frequency: "Quarterly",
-  board_turnover_notes: "None.",
+  board_turnover_notes: "",
   case_study_1: "",
-  compensation_set_by_board: false,
-  conflict_of_interest_policy: false,
-  crypto_policy: false,
-  decision_making_model: "Board approval required",
   deficit_explanation: "",
-  doctrinal_affirmation_required: false,
-  doctrinal_clarity_self_score: 3,
   ecfa_body: "",
-  ecfa_lapsed: false,
-  ecfa_member: false,
-  exec_salary_benchmark: "Unknown",
-  family_on_board: false,
   family_on_board_relationship: "",
-  fruit_self_score: 3,
   funding_impact: "",
   funding_reduction_response: "",
   gospel_presentation: "",
-  independent_board_count: 0,
-  leader_accountability: "Yes, formal structure",
   leader_conversion_narrative: "",
-  leader_marital_status: "Married and stable",
-  leadership_conflict_notes: "None.",
-  marriage_sexuality_public: false,
+  leadership_conflict_notes: "",
   marriage_sexuality_url: "",
-  negative_press: false,
   negative_press_notes: "",
-  overhead_expense_pct: 0,
   partner_1_contact: "",
   partner_1_name: "",
   partner_1_pastor: "",
   partner_2_contact: "",
   partner_2_name: "",
   partner_2_pastor: "",
-  primary_output_count: 0,
   primary_output_unit: "",
-  program_expense_pct: 0,
-  recent_deficit: false,
   ref_1_email: "",
   ref_1_name: "",
   ref_1_relationship: "",
@@ -372,21 +375,62 @@ export const vettingDefaultValues: VettingFormValues = {
   ref_3_name: "",
   ref_3_relationship: "",
   ref_3_role: "",
-  reserve_fund_level: "No reserve fund",
-  restricted_funds_misused: false,
-  restricted_funds_tracked: false,
   signed_at: new Date().toISOString().slice(0, 10),
   signatory_name: "",
   signatory_title: "",
-  strategic_clarity_self_score: 3,
-  strategy_description: "",
-  syncretism_practice: "Never",
   spiritual_measurement_method: "",
+  strategy_description: "",
   theory_of_change: "",
-  third_party_evaluation: false,
   three_year_plan: "",
-  whistleblower_policy: false,
 };
+
+/**
+ * The answers the form pre-selected until explicit selection was required
+ * (December 2026). A Complete Application saved before then that holds one of
+ * these values may hold it because the ministry chose it, or because it never
+ * changed the default: the record alone cannot say which. Staff are told, and
+ * the answer is left exactly as submitted.
+ */
+export const RETIRED_VETTING_DEFAULTS = {
+  annual_ed_review: false,
+  board_confrontation_willingness: 3,
+  board_meeting_frequency: "Quarterly",
+  board_turnover_notes: "None.",
+  compensation_set_by_board: false,
+  conflict_of_interest_policy: false,
+  crypto_policy: false,
+  decision_making_model: "Board approval required",
+  doctrinal_affirmation_required: false,
+  doctrinal_clarity_self_score: 3,
+  ecfa_lapsed: false,
+  ecfa_member: false,
+  exec_salary_benchmark: "Unknown",
+  family_on_board: false,
+  fruit_self_score: 3,
+  independent_board_count: 0,
+  leader_accountability: "Yes, formal structure",
+  leader_marital_status: "Married and stable",
+  leadership_conflict_notes: "None.",
+  marriage_sexuality_public: false,
+  negative_press: false,
+  overhead_expense_pct: 0,
+  primary_output_count: 0,
+  program_expense_pct: 0,
+  recent_deficit: false,
+  reserve_fund_level: "No reserve fund",
+  restricted_funds_misused: false,
+  restricted_funds_tracked: false,
+  strategic_clarity_self_score: 3,
+  syncretism_practice: "Never",
+  third_party_evaluation: false,
+  whistleblower_policy: false,
+} as const satisfies Partial<VettingFormValues>;
+
+/**
+ * Marks a Complete Application saved by the form that requires every answer to
+ * be chosen. Its absence means it was saved before that requirement.
+ */
+export const VETTING_EXPLICIT_ANSWERS_MARKER = "explicit-answers-v1";
 
 export const vettingStepTitles = [
   "Leadership Character",

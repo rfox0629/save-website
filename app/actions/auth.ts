@@ -193,6 +193,95 @@ export async function sendMagicLink(values: {
   return {};
 }
 
+const passwordResetSchema = z.object({
+  email: z.string().email("Enter a valid email address."),
+});
+
+const newPasswordSchema = z
+  .object({
+    confirmPassword: z.string().min(1, "Confirm your new password."),
+    password: z.string().min(8, PASSWORD_TOO_SHORT_MESSAGE),
+  })
+  .refine((values) => values.password === values.confirmPassword, {
+    message: "The passwords do not match.",
+    path: ["confirmPassword"],
+  });
+
+/**
+ * Emails a password reset link. The answer is the same whether or not an
+ * account uses the address, so the form cannot be used to find out who has
+ * one. The link signs the person in on this browser (the same secure exchange
+ * as a magic link) and opens the page that sets a new password.
+ */
+export async function requestPasswordReset(values: {
+  email: string;
+}): Promise<AuthActionResult> {
+  const parsed = passwordResetSchema.safeParse(values);
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message };
+  }
+
+  const supabase = createClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(
+    parsed.data.email,
+    {
+      redirectTo: `${getBaseUrl()}/auth/confirm?next=${encodeURIComponent(
+        "/reset-password",
+      )}`,
+    },
+  );
+
+  if (error) {
+    const message = normalizeAuthErrorMessage(error.message);
+
+    // Only a rate limit is worth telling: anything else would reveal nothing
+    // useful to the person and might reveal whether the account exists.
+    if (message === EMAIL_RATE_LIMIT_MESSAGE) {
+      return { error: message };
+    }
+  }
+
+  return {};
+}
+
+/**
+ * Sets a new password for the person signed in by a reset link, then sends
+ * them to their own home.
+ */
+export async function updatePassword(values: {
+  confirmPassword: string;
+  password: string;
+}): Promise<AuthActionResult> {
+  const parsed = newPasswordSchema.safeParse(values);
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message };
+  }
+
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return {
+      error:
+        "This reset link is invalid or has expired. Please request a new one.",
+    };
+  }
+
+  const { error } = await supabase.auth.updateUser({
+    password: parsed.data.password,
+  });
+
+  if (error) {
+    return { error: normalizeAuthErrorMessage(error.message) };
+  }
+
+  redirect(await getRoleRedirect(user.id));
+}
+
 export async function register(values: {
   email: string;
   password: string;

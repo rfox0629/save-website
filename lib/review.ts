@@ -11,6 +11,7 @@ import { buildStatusUpdate } from "@/lib/cycle-year";
 import { isEvaluationStalled } from "@/lib/evaluation-run";
 import { CATEGORY_MAX_POINTS, parseScoreOverride } from "@/lib/score-override";
 import {
+  assertInquirySubmitted,
   isBlockedInquiryTransition,
   planInquiryAction,
   type InquiryAction,
@@ -977,6 +978,21 @@ export async function recordInquiryDecision(params: {
     ministryMessage: params.ministryMessage,
     staffNote: params.staffNote,
   });
+
+  // Nothing to decide until the ministry has actually submitted its inquiry.
+  const { data: inquiry, error: inquiryError } = await admin
+    .from("inquiry_responses")
+    .select("submitted_at")
+    .eq("application_id", params.applicationId)
+    .maybeSingle();
+
+  if (inquiryError) {
+    throw new Error(inquiryError.message);
+  }
+
+  assertInquirySubmitted(
+    (inquiry as { submitted_at: string | null } | null)?.submitted_at,
+  );
 
   const { error: statusError } = await db
     .from("applications")

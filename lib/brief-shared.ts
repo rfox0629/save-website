@@ -19,17 +19,6 @@ export type BriefFormData = {
   recommendation_level: RecommendationLevel;
 };
 
-export const DILIGENCE_CHECKLIST = [
-  "Inquiry form reviewed",
-  "Deep vetting form reviewed",
-  "Score generated and reviewed",
-  "Risk flags assessed",
-  "Document uploads verified",
-  "External checks completed",
-  "Reviewer notes logged",
-  "Recommendation finalized",
-] as const;
-
 export function getOrganizationLocation(org: Organizations) {
   if (org.countries.length > 0) {
     return org.countries.join(", ");
@@ -52,8 +41,10 @@ export function getBriefRationale(
     case "Recommended":
       return "This ministry demonstrates meaningful alignment and a solid overall diligence profile. We believe it is a reasonable giving opportunity with normal donor discretion.";
     case "Recommended with Conditions":
+      // A caution is written as a full sentence, so it is referred to, never
+      // spliced into this one.
       return cautions.length > 0
-        ? `This ministry may be support-worthy, but donors should weigh a few important considerations before giving, especially around ${cautions[0]}. Additional monitoring or clarification is advisable.`
+        ? "This ministry may be support-worthy, but donors should weigh the considerations noted in this Brief before giving. Additional monitoring or clarification is advisable."
         : "This ministry may be support-worthy, but donors should weigh a few important considerations before giving. Additional monitoring or clarification is advisable.";
     case "Not Recommended":
       return "Based on the diligence completed, we are not comfortable recommending this ministry for donor support at this time. Material concerns remain unresolved or outside our acceptable risk threshold.";

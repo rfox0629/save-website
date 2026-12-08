@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   validateVettingStep,
-  vettingDefaultValues,
   vettingFormSchema,
   vettingStepFields,
   type VettingFormValues,
 } from "@/lib/vetting";
+import { completeVettingAnswers } from "@/lib/vetting-answers.fixture";
 
 /**
  * Each Complete Application step reports every problem it has, one message
@@ -22,7 +22,7 @@ const FINANCES = 3;
 const EXTERNAL = 5;
 
 function values(overrides: Partial<VettingFormValues> = {}) {
-  return { ...vettingDefaultValues, ...overrides };
+  return { ...completeVettingAnswers, ...overrides };
 }
 
 describe("validateVettingStep", () => {

@@ -452,9 +452,12 @@ export default async function PublicHomePage() {
               Our independence guarantee
             </div>
             <p className="text-[14px] leading-[1.7] text-[#3D5576]">
-              No ministry pays to be recommended. No brief is issued without
-              human review. Every recommendation reflects the data, nothing
-              else.
+              No ministry pays to be recommended. Every SAVE Brief is written
+              by one reviewer and approved by a second, different reviewer
+              before any donor sees it. No one affiliated with a ministry, as a
+              founder, staff or board member, family member or through a
+              financial tie, may write, review, approve or decide its
+              assessment.
             </p>
           </div>
         </div>
@@ -703,8 +706,8 @@ export default async function PublicHomePage() {
             </Link>
           </div>
           <p className="relative text-[12px] font-medium tracking-[0.06em] text-[#7088A5]">
-            No ministry pays to be recommended. All briefs include human review.
-            Annual evaluation required.
+            No ministry pays to be recommended. Every Brief is approved by a
+            second, independent reviewer. Annual evaluation required.
           </p>
         </div>
       </section>

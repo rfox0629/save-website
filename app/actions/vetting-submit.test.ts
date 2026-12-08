@@ -82,7 +82,7 @@ vi.mock("@/lib/vetting", async (importOriginal) => ({
 }));
 
 import { submitVetting } from "@/app/actions/vetting";
-import { vettingDefaultValues } from "@/lib/vetting";
+import { completeVettingAnswers } from "@/lib/vetting-answers.fixture";
 
 const RECORDED = [
   "upsert vetting_responses",
@@ -108,7 +108,7 @@ afterEach(() => {
 });
 
 async function submit() {
-  const pending = submitVetting(vettingDefaultValues, "app-fixture");
+  const pending = submitVetting(completeVettingAnswers, "app-fixture");
   // Lets the retries' pauses pass.
   await vi.advanceTimersByTimeAsync(60_000);
   return pending;

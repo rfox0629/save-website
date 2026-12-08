@@ -148,6 +148,20 @@ export function planInquiryAction(
 }
 
 /**
+ * SAVE decides on an inquiry only after the ministry has submitted it. An
+ * application can sit at `inquiry_submitted` with no inquiry at all (a record
+ * created before the portal recorded submissions) or with only a saved draft;
+ * neither is something to approve, decline or answer, so staff cannot.
+ */
+export function assertInquirySubmitted(submittedAt: string | null | undefined) {
+  if (!submittedAt) {
+    throw new Error(
+      "The ministry has not submitted this inquiry yet, so there is nothing to decide. SAVE can review it once they submit it.",
+    );
+  }
+}
+
+/**
  * How long staff have been holding this inquiry: measured from the latest
  * submission or resubmission.
  *

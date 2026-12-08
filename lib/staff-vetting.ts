@@ -1,4 +1,8 @@
 import type { Database } from "@/lib/supabase/types";
+import {
+  RETIRED_VETTING_DEFAULTS,
+  VETTING_EXPLICIT_ANSWERS_MARKER,
+} from "@/lib/vetting";
 
 /**
  * Projects the ministry's submitted Complete Application into the eight
@@ -353,4 +357,169 @@ export function buildVettingSections(
       ),
     ]),
   ];
+}
+
+/**
+ * Which answers of a Complete Application saved before explicit selection was
+ * required equal the option the form used to pre-select. Each may be the
+ * ministry's real answer or a default it never changed; the record cannot say
+ * which, so staff confirm it with the ministry. Nothing is rewritten: the
+ * answers stay exactly as submitted.
+ *
+ * One saved by the current form carries `VETTING_EXPLICIT_ANSWERS_MARKER` and
+ * returns nothing, because every answer in it was chosen. The labels are the
+ * ones staff see in the Complete Application above.
+ */
+export function vettingAnswersMatchingRetiredDefaults(
+  vetting: VettingRow | null | undefined,
+): string[] {
+  if (!vetting) {
+    return [];
+  }
+
+  const raw = rawRecord(vetting.raw_data);
+
+  if (raw.answer_form === VETTING_EXPLICIT_ANSWERS_MARKER) {
+    return [];
+  }
+
+  const retired = RETIRED_VETTING_DEFAULTS;
+  const stored: Array<[string, unknown, unknown]> = [
+    [
+      "Marital status",
+      choice(vetting.leader_marital_status),
+      retired.leader_marital_status,
+    ],
+    [
+      "Accountability structure",
+      choice(vetting.leader_accountability),
+      retired.leader_accountability,
+    ],
+    [
+      "Decision-making model",
+      choice(vetting.decision_making_model),
+      retired.decision_making_model,
+    ],
+    [
+      "Compensation set by the board",
+      vetting.compensation_set_by_board,
+      retired.compensation_set_by_board,
+    ],
+    [
+      "Leadership conflict history",
+      text(vetting.leadership_conflict_notes),
+      retired.leadership_conflict_notes,
+    ],
+    [
+      "Board confrontation willingness",
+      vetting.board_confrontation_willingness,
+      retired.board_confrontation_willingness,
+    ],
+    [
+      "Staff doctrinal affirmation required",
+      raw.doctrinal_affirmation_required,
+      retired.doctrinal_affirmation_required,
+    ],
+    [
+      "Syncretism practice",
+      choice(raw.syncretism_practice),
+      retired.syncretism_practice,
+    ],
+    [
+      "Marriage and sexuality position public",
+      raw.marriage_sexuality_public,
+      retired.marriage_sexuality_public,
+    ],
+    [
+      "Doctrinal clarity self-score",
+      raw.doctrinal_clarity_self_score,
+      retired.doctrinal_clarity_self_score,
+    ],
+    [
+      "Independent board members",
+      vetting.independent_board_count,
+      retired.independent_board_count,
+    ],
+    [
+      "Board meeting frequency",
+      choice(vetting.board_meeting_frequency),
+      retired.board_meeting_frequency,
+    ],
+    [
+      "Conflict-of-interest policy",
+      vetting.conflict_of_interest_policy,
+      retired.conflict_of_interest_policy,
+    ],
+    [
+      "Whistleblower policy",
+      vetting.whistleblower_policy,
+      retired.whistleblower_policy,
+    ],
+    [
+      "Annual executive review",
+      vetting.annual_ed_review,
+      retired.annual_ed_review,
+    ],
+    [
+      "Family members on the board",
+      vetting.family_on_board,
+      retired.family_on_board,
+    ],
+    [
+      "Board turnover",
+      text(raw.board_turnover_notes),
+      retired.board_turnover_notes,
+    ],
+    [
+      "Program expenses",
+      vetting.program_expense_pct,
+      retired.program_expense_pct,
+    ],
+    [
+      "Overhead expenses",
+      vetting.overhead_expense_pct,
+      retired.overhead_expense_pct,
+    ],
+    [
+      "Reserve fund level",
+      choice(vetting.reserve_fund_level),
+      retired.reserve_fund_level,
+    ],
+    [
+      "Executive salary benchmarking",
+      choice(vetting.exec_salary_benchmark),
+      retired.exec_salary_benchmark,
+    ],
+    ["Recent deficit", vetting.recent_deficit, retired.recent_deficit],
+    [
+      "Restricted funds tracked",
+      vetting.restricted_funds_tracked,
+      retired.restricted_funds_tracked,
+    ],
+    [
+      "Restricted funds misused",
+      vetting.restricted_funds_misused,
+      retired.restricted_funds_misused,
+    ],
+    ["Cryptocurrency policy", raw.crypto_policy, retired.crypto_policy],
+    ["Primary output", raw.primary_output_count, retired.primary_output_count],
+    [
+      "Third-party evaluation",
+      raw.third_party_evaluation,
+      retired.third_party_evaluation,
+    ],
+    ["Fruit self-score", raw.fruit_self_score, retired.fruit_self_score],
+    ["Negative press", raw.negative_press, retired.negative_press],
+    ["ECFA member", raw.ecfa_member, retired.ecfa_member],
+    ["ECFA membership lapsed", raw.ecfa_lapsed, retired.ecfa_lapsed],
+    [
+      "Strategic clarity self-score",
+      raw.strategic_clarity_self_score,
+      retired.strategic_clarity_self_score,
+    ],
+  ];
+
+  return stored
+    .filter(([, value, retiredValue]) => value === retiredValue)
+    .map(([label]) => label);
 }
