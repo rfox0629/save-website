@@ -15,6 +15,56 @@ import { answerYesNo, chooseRating, signIn, tickOption } from "./support/ui";
  * Application with a document, and the assessment pipeline scores it.
  */
 test.describe.serial("inquiry approval and Complete Application", () => {
+  test("staff cannot decide an inquiry the ministry never submitted", async ({ page }) => {
+    // The comparison ministry's application reads inquiry_submitted but holds
+    // no inquiry at all, like a record created before submissions were kept.
+    const state = loadRunState();
+    const other = state.otherMinistry;
+    await signIn(page, state.author, "/dashboard");
+
+    for (const action of ["approve", "request_more_info", "decline"]) {
+      const response = await page.request.post(
+        `/api/applications/${other.applicationId}/inquiry-decision`,
+        { data: { action, staffNote: "E2E fixture note" } },
+      );
+      expect(response.status(), action).toBe(400);
+      expect((await response.json()).error, action).toContain(
+        "The ministry has not submitted this inquiry yet",
+      );
+    }
+
+    // A saved draft is not a submission either.
+    const admin = adminClient();
+    const { error } = await admin.from("inquiry_responses").insert({
+      application_id: other.applicationId!,
+      funding_sources: [],
+      lead_name: "E2E fixture draft",
+      raw_data: {},
+      submitted_at: null,
+    });
+    expect(error).toBeNull();
+    const draft = await page.request.post(
+      `/api/applications/${other.applicationId}/inquiry-decision`,
+      { data: { action: "approve" } },
+    );
+    expect(draft.status()).toBe(400);
+
+    const { data: application } = await admin
+      .from("applications")
+      .select("status")
+      .eq("id", other.applicationId!)
+      .single();
+    expect(application?.status).toBe("inquiry_submitted");
+    const { count } = await admin
+      .from("inquiry_events")
+      .select("id", { count: "exact", head: true })
+      .eq("application_id", other.applicationId!);
+    expect(count).toBe(0);
+
+    // Leave the comparison ministry as later stages expect it.
+    await admin.from("inquiry_responses").delete().eq("application_id", other.applicationId!);
+  });
+
   test("staff find the inquiry in the queue and approve it", async ({ page }) => {
     const state = loadRunState();
     await signIn(page, state.author, "/dashboard");

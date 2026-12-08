@@ -7,6 +7,7 @@ import {
   isBlockedInquiryTransition,
   isInquiryAction,
   isInquiryStageStatus,
+  assertInquirySubmitted,
   planInquiryAction,
 } from "@/lib/inquiry-workflow";
 
@@ -186,5 +187,19 @@ describe("staff ageing", () => {
     const resubmitted = "2026-10-02T09:15:00.000Z";
 
     expect(getInquiryAgeAnchor(resubmitted)).toBe(resubmitted);
+  });
+});
+
+describe("a decision needs a submitted inquiry", () => {
+  it("refuses an inquiry that was never submitted, or only saved as a draft", () => {
+    for (const submittedAt of [null, undefined, ""]) {
+      expect(() => assertInquirySubmitted(submittedAt)).toThrow(
+        "The ministry has not submitted this inquiry yet, so there is nothing to decide.",
+      );
+    }
+  });
+
+  it("allows one the ministry submitted", () => {
+    expect(() => assertInquirySubmitted("2026-12-01T10:00:00.000Z")).not.toThrow();
   });
 });
