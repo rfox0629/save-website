@@ -50,6 +50,18 @@ export async function answerYesNo(
   ).toHaveAttribute("aria-pressed", "true");
 }
 
+/**
+ * Choose a 1 to 5 self-rating. The buttons carry aria-pressed inside a group
+ * labelled by the question.
+ */
+export async function chooseRating(page: Page, question: string, rating: number) {
+  const group = page.getByRole("group", { name: question });
+  await group.getByRole("button", { name: String(rating), exact: true }).click();
+  await expect(
+    group.getByRole("button", { name: String(rating), exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+}
+
 export async function expectToast(page: Page, text: string | RegExp) {
   await expect(page.getByText(text).first()).toBeVisible({ timeout: 30_000 });
 }

@@ -67,27 +67,36 @@ export default function Nav() {
         <SaveBrand />
       </Link>
 
-      <div className="hidden items-center gap-9 md:flex">
+      <div className="flex items-center gap-9">
+        <div className="hidden items-center gap-9 md:flex">
+          <Link
+            className="text-[14px] font-medium text-[#3D5576] no-underline transition-colors hover:text-[#1A4480]"
+            href="/#how"
+          >
+            How it works
+          </Link>
+          <Link
+            className="text-[14px] font-medium text-[#3D5576] no-underline transition-colors hover:text-[#1A4480]"
+            href="/#model"
+          >
+            The model
+          </Link>
+          <Link
+            className="text-[14px] font-medium text-[#3D5576] no-underline transition-colors hover:text-[#1A4480]"
+            href="/for-donors"
+          >
+            For donors
+          </Link>
+        </div>
+        {/* For everyone with an account: ministries, donors and SAVE staff. */}
         <Link
-          className="text-[14px] font-medium text-[#3D5576] no-underline transition-colors hover:text-[#1A4480]"
-          href="/#how"
+          className="text-[14px] font-semibold text-[#1A4480] no-underline transition-colors hover:text-[#2A5FA0]"
+          href="/login"
         >
-          How it works
+          Sign in
         </Link>
         <Link
-          className="text-[14px] font-medium text-[#3D5576] no-underline transition-colors hover:text-[#1A4480]"
-          href="/#model"
-        >
-          The model
-        </Link>
-        <Link
-          className="text-[14px] font-medium text-[#3D5576] no-underline transition-colors hover:text-[#1A4480]"
-          href="/for-donors"
-        >
-          For donors
-        </Link>
-        <Link
-          className="rounded-[6px] bg-[#1A4480] px-[22px] py-[9px] text-[14px] font-semibold text-white no-underline transition duration-200 hover:-translate-y-px hover:bg-[#2A5FA0]"
+          className="hidden rounded-[6px] bg-[#1A4480] px-[22px] py-[9px] text-[14px] font-semibold text-white no-underline transition duration-200 hover:-translate-y-px hover:bg-[#2A5FA0] md:inline-block"
           href="/login?intent=ministry&redirectTo=%2Fportal%2Finquiry"
         >
           Apply now →

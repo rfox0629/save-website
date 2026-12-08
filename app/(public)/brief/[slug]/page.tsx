@@ -14,7 +14,9 @@ type PublicBriefPageProps = {
 export default async function PublicBriefPage({
   params,
 }: PublicBriefPageProps) {
-  const data = await getPublishedBriefBySlug(params.slug);
+  const data = await getPublishedBriefBySlug(params.slug, {
+    includeDiligence: true,
+  });
 
   if (!data) {
     notFound();
@@ -31,6 +33,7 @@ export default async function PublicBriefPage({
           generated_at: data.brief.generated_at,
           headline: data.brief.headline ?? data.org.legal_name,
         }}
+        diligence={data.diligence}
         org={data.org}
         publicView
       />

@@ -76,6 +76,7 @@ export default async function ApplicationBriefEditorPage({
           applicationId={params.id}
           approvedAt={data.approvedAt}
           approvedByEmail={data.approvedByEmail}
+          diligence={data.diligence}
           initialData={toBriefFormData(data.brief)}
           initialGeneratedAt={data.brief?.generated_at ?? null}
           initialIsStale={data.isStale}

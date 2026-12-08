@@ -21,9 +21,6 @@ export default function Footer() {
           <div className="mt-2 text-[13px] text-[rgba(255,255,255,0.5)]">
             SAVE: System for Assessing &amp; Verifying Effectiveness
           </div>
-          <div className="mt-2 text-[13px] text-[rgba(255,255,255,0.5)]">
-            Serving ministries and donors for over 30 years.
-          </div>
         </div>
 
         <div className="flex flex-wrap gap-8 md:gap-16">
@@ -107,9 +104,9 @@ export default function Footer() {
               <li>
                 <Link
                   className="text-[14px] text-[rgba(255,255,255,0.6)] no-underline transition-colors hover:text-white"
-                  href="/login?intent=donor"
+                  href="/login"
                 >
-                  Contact
+                  Sign in
                 </Link>
               </li>
             </ul>

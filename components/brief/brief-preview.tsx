@@ -1,5 +1,5 @@
+import type { BriefDiligenceItem } from "@/lib/brief-diligence";
 import {
-  DILIGENCE_CHECKLIST,
   getBriefRationale,
   getOrganizationLocation,
   getRecommendationBadgeClass,
@@ -13,12 +13,18 @@ type BriefPreviewProps = {
     "generated_at" | "headline" | "recommendation_level"
   > &
     BriefFormData;
+  /**
+   * What is on record for this assessment. Without it the panel is left out:
+   * the Brief never claims diligence it cannot show.
+   */
+  diligence?: BriefDiligenceItem[] | null;
   org: Organizations;
   publicView?: boolean;
 };
 
 export function BriefPreview({
   brief,
+  diligence,
   org,
   publicView = false,
 }: BriefPreviewProps) {
@@ -137,21 +143,48 @@ export function BriefPreview({
         </section>
 
         <section className="space-y-8">
-          <div className="rounded-[1.5rem] border border-slate-200 bg-slate-50 p-5">
-            <h2 className="text-sm font-semibold uppercase tracking-[0.24em] text-slate-500">
-              Diligence Completed
-            </h2>
-            <ul className="mt-4 grid gap-3 text-sm text-slate-700">
-              {DILIGENCE_CHECKLIST.map((item) => (
-                <li className="flex items-center gap-3" key={item}>
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-500/15 text-blue-700">
-                    ✓
-                  </span>
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          {diligence && diligence.length > 0 ? (
+            <div className="rounded-[1.5rem] border border-slate-200 bg-slate-50 p-5">
+              <h2 className="text-sm font-semibold uppercase tracking-[0.24em] text-slate-500">
+                Diligence on record
+              </h2>
+              <ul className="mt-4 grid gap-3 text-sm">
+                {diligence.map((item) => (
+                  <li
+                    className="flex items-center gap-3"
+                    data-diligence-done={item.done ? "true" : "false"}
+                    key={item.label}
+                  >
+                    {item.done ? (
+                      <span
+                        aria-hidden
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-500/15 text-blue-700"
+                      >
+                        ✓
+                      </span>
+                    ) : (
+                      <span
+                        aria-hidden
+                        className="h-6 w-6 shrink-0 rounded-full border border-dashed border-slate-300"
+                      />
+                    )}
+                    <span
+                      className={item.done ? "text-slate-700" : "text-slate-400"}
+                    >
+                      {item.label}
+                      <span className="sr-only">
+                        {item.done ? " (on record)" : " (not yet on record)"}
+                      </span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-4 text-xs leading-5 text-slate-500">
+                A tick means the step is on SAVE&apos;s record for this
+                assessment.
+              </p>
+            </div>
+          ) : null}
 
           <div className="rounded-[1.5rem] border border-[#C09A45]/20 bg-[#f9f1dd] p-6">
             <p className="text-xs font-semibold uppercase tracking-[0.3em] text-[#8A6420]">

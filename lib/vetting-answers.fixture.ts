@@ -1,0 +1,85 @@
+import type { VettingFormValues } from "@/lib/vetting";
+
+/**
+ * A complete, valid Complete Application for unit tests. Every answer is
+ * fictional. The form itself starts with no answers chosen, so tests that need
+ * a valid starting point use this rather than the form's defaults.
+ */
+export const completeVettingAnswers: VettingFormValues = {
+  annual_ed_review: true,
+  attestation_complete: true,
+  attestation_research: true,
+  board_confrontation_willingness: 4,
+  board_meeting_frequency: "Quarterly",
+  board_turnover_notes: "Test fixture: one member rotated off in 2025.",
+  case_study_1:
+    "Test fixture: one volunteer now leads three neighbourhood groups.",
+  compensation_set_by_board: true,
+  conflict_of_interest_policy: true,
+  crypto_policy: false,
+  decision_making_model: "Board approval required",
+  deficit_explanation: "",
+  doctrinal_affirmation_required: true,
+  doctrinal_clarity_self_score: 4,
+  ecfa_body: "",
+  ecfa_member: false,
+  exec_salary_benchmark: "At benchmark",
+  family_on_board: false,
+  family_on_board_relationship: "",
+  fruit_self_score: 4,
+  funding_impact: "Test fixture: funding would train ten more group leaders.",
+  funding_reduction_response:
+    "Test fixture: we would pause new cities and keep current groups.",
+  gospel_presentation:
+    "Test fixture: salvation by grace through faith in Christ alone.",
+  independent_board_count: 3,
+  leader_accountability: "Yes, formal structure",
+  leader_conversion_narrative:
+    "Test fixture: came to faith through a campus ministry.",
+  leader_marital_status: "Married and stable",
+  leadership_conflict_notes: "None.",
+  marriage_sexuality_public: false,
+  marriage_sexuality_url: "",
+  negative_press: false,
+  negative_press_notes: "",
+  overhead_expense_pct: 20,
+  partner_1_contact: "",
+  partner_1_name: "",
+  partner_1_pastor: "",
+  partner_2_contact: "",
+  partner_2_name: "",
+  partner_2_pastor: "",
+  primary_output_count: 40,
+  primary_output_unit: "Disciples trained",
+  program_expense_pct: 80,
+  recent_deficit: false,
+  ref_1_email: "reference-1@example.test",
+  ref_1_name: "Test Reference One",
+  ref_1_relationship: "Local partner",
+  ref_1_role: "Pastor",
+  ref_2_email: "reference-2@example.test",
+  ref_2_name: "Test Reference Two",
+  ref_2_relationship: "Board colleague",
+  ref_2_role: "Elder",
+  ref_3_email: "reference-3@example.test",
+  ref_3_name: "Test Reference Three",
+  ref_3_relationship: "Ministry partner",
+  ref_3_role: "Director",
+  reserve_fund_level: "3–6 months",
+  restricted_funds_misused: false,
+  restricted_funds_tracked: true,
+  signed_at: "2026-12-08",
+  signatory_name: "Test Leader",
+  signatory_title: "Executive Director",
+  spiritual_measurement_method:
+    "Test fixture: quarterly check-ins with each group leader.",
+  strategic_clarity_self_score: 4,
+  strategy_description:
+    "Test fixture: train disciples who start groups that train others.",
+  syncretism_practice: "Never",
+  theory_of_change:
+    "Test fixture: trained disciples start groups that train others.",
+  third_party_evaluation: false,
+  three_year_plan: "Test fixture: grow from four to twelve groups by 2029.",
+  whistleblower_policy: true,
+};

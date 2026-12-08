@@ -64,6 +64,7 @@ import {
 import {
   buildVettingSections,
   getVettingSubmittedAt,
+  vettingAnswersMatchingRetiredDefaults,
 } from "@/lib/staff-vetting";
 import {
   DILIGENCE_KIND_LABELS,
@@ -223,6 +224,10 @@ export default async function ApplicationWorkspacePage({
   const retiredDefaultAnswers = answersMatchingRetiredDefaults(
     data.organization,
     data.inquiry,
+  );
+  // The same for a Complete Application saved before explicit selection.
+  const retiredVettingDefaultAnswers = vettingAnswersMatchingRetiredDefaults(
+    data.vetting,
   );
 
   const openFlags = data.flags.filter((flag) => !flag.resolved);
@@ -422,6 +427,19 @@ export default async function ApplicationWorkspacePage({
               />
             ) : (
               <CardBody className="space-y-7">
+                {retiredVettingDefaultAnswers.length > 0 ? (
+                  <Callout
+                    title="Confirm these answers with the ministry"
+                    tone="clay"
+                  >
+                    This Complete Application was saved while the form
+                    pre-selected an answer for these questions, and each answer
+                    below equals that pre-selection, so it may be a default the
+                    ministry never changed:{" "}
+                    {retiredVettingDefaultAnswers.join(", ")}. The answers are
+                    shown exactly as submitted.
+                  </Callout>
+                ) : null}
                 {buildVettingSections(data.vetting).map((vettingSection) => (
                   <section key={vettingSection.title}>
                     <p className="save-eyebrow text-ink-400">
