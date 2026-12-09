@@ -4,10 +4,6 @@ import { redirect } from "next/navigation";
 
 import { inquiryFormSchema, type InquiryFormValues } from "@/lib/inquiry";
 import { mapDraftToPersistence } from "@/lib/inquiry-persistence";
-import {
-  PREVIEW_APPLICATION_ID,
-  PREVIEW_ORGANIZATION_ID,
-} from "@/lib/ministry";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -40,30 +36,19 @@ async function getMinistryContext() {
     redirect("/login");
   }
 
-  const isPreviewMinistry =
-    viewer.canPreview && viewer.currentViewMode === "ministry";
-
-  if (
-    !isPreviewMinistry &&
-    (!viewer.organizationId || viewer.realRole !== "ministry")
-  ) {
+  if (!viewer.organizationId || viewer.realRole !== "ministry") {
     redirect("/dashboard");
   }
 
   return {
     canPreview: viewer.canPreview,
     currentViewMode: viewer.currentViewMode,
-    isPreviewMinistry,
-    organizationId: isPreviewMinistry
-      ? PREVIEW_ORGANIZATION_ID
-      : viewer.organizationId!,
-    supabase: isPreviewMinistry ? createAdminClient() : createClient(),
+    organizationId: viewer.organizationId!,
+    supabase: createClient(),
     userId: viewer.userId,
   };
 }
 
-const PREVIEW_READ_ONLY =
-  "Preview mode is read-only. Staff cannot change a ministry's answers.";
 const INQUIRY_LOCKED =
   "This inquiry has been submitted and can no longer be edited. SAVE will reopen it if more information is needed.";
 
@@ -76,10 +61,6 @@ async function resolveEditableInquiry(
   context: Awaited<ReturnType<typeof getMinistryContext>>,
   applicationId: string | null | undefined,
 ): Promise<{ applicationId: string | null; error?: string }> {
-  if (context.isPreviewMinistry) {
-    return { applicationId: null, error: PREVIEW_READ_ONLY };
-  }
-
   const query = context.supabase
     .from("applications")
     .select("id, status")
@@ -185,20 +166,13 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
   const { canPreview, currentViewMode, organizationId, supabase } =
     await getMinistryContext();
 
-  const { data: application } =
-    currentViewMode === "ministry" && canPreview
-      ? await supabase
-          .from("applications")
-          .select("id, status")
-          .eq("id", PREVIEW_APPLICATION_ID)
-          .maybeSingle()
-      : await supabase
-          .from("applications")
-          .select("id, status")
-          .eq("organization_id", organizationId)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
+  const { data: application } = await supabase
+    .from("applications")
+    .select("id, status")
+    .eq("organization_id", organizationId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
   const resolvedApplication = application as Pick<
     Applications,
     "id" | "status"
@@ -411,13 +385,10 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
       year_founded: resolvedOrganization?.year_founded ?? undefined,
       years_in_role: resolvedInquiry?.years_in_role ?? undefined,
     },
-    readOnly:
-      currentViewMode === "ministry" && canPreview
-        ? true
-        : isReadOnlyStatus(
-            resolvedApplication?.status ?? null,
-            resolvedInquiry?.submitted_at ?? null,
-          ),
+    readOnly: isReadOnlyStatus(
+      resolvedApplication?.status ?? null,
+      resolvedInquiry?.submitted_at ?? null,
+    ),
     submittedAt: resolvedInquiry?.submitted_at ?? null,
   };
 }

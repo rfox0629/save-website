@@ -376,6 +376,31 @@ test.describe("permission boundaries", () => {
     expect(notes ?? 0).toBe(0);
   });
 
+  test("staff cannot switch into a ministry's portal", async ({
+    baseURL,
+    page,
+  }) => {
+    const state = loadRunState();
+
+    for (const staff of [state.author, state.reviewer]) {
+      await page.context().clearCookies();
+      await signIn(page, staff, "/dashboard");
+      const picker = page.getByLabel("Select preview mode");
+      // Staff look at the donor library as a donor sees it; there is no
+      // ministry view (its sample ministry was removed).
+      await expect(picker.locator("option")).toHaveText(["Admin", "Donor"]);
+
+      // A "ministry" view mode left in the cookie, or set by hand, is
+      // ignored: the portal sends staff back to their workspace.
+      await page.context().addCookies([
+        { name: "save_view_mode", url: baseURL!, value: "ministry" },
+      ]);
+      await page.goto("/portal");
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await expect(picker).toHaveValue("admin");
+    }
+  });
+
   test("sign-in never redirects off the site", async ({ page }) => {
     const state = loadRunState();
     await page.goto(

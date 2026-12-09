@@ -41,7 +41,6 @@ export function ViewModeSwitcher({
         >
           <option value="admin">Admin</option>
           <option value="donor">Donor</option>
-          <option value="ministry">Ministry</option>
         </select>
       </label>
     </div>

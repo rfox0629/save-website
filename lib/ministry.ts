@@ -48,9 +48,6 @@ export type MinistryPortalContext = {
   userId: string;
 };
 
-export const PREVIEW_ORGANIZATION_ID = "11111111-1111-4111-8111-111111111111";
-export const PREVIEW_APPLICATION_ID = "22222222-2222-4222-8222-222222222222";
-
 export async function requireMinistryContext(): Promise<MinistryPortalContext> {
   const viewer = await getViewerContext();
 
@@ -58,19 +55,15 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
     redirect("/login");
   }
 
-  const isPreviewMinistry =
-    viewer.canPreview && viewer.currentViewMode === "ministry";
-
   // Authenticated but no profile/role yet — hold them, don't bounce to a role
   // area (which would send them back to /login).
-  if (!isPreviewMinistry && !viewer.realRole) {
+  if (!viewer.realRole) {
     redirect("/access-pending");
   }
 
-  if (
-    !isPreviewMinistry &&
-    (viewer.realRole !== "ministry" || !viewer.organizationId)
-  ) {
+  // Only a ministry's own account opens its portal. Staff have no preview of
+  // it: the sample ministry that preview showed has been removed.
+  if (viewer.realRole !== "ministry" || !viewer.organizationId) {
     redirect("/dashboard");
   }
 
@@ -83,24 +76,15 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
     admin
       .from("organizations")
       .select("*")
-      .eq(
-        "id",
-        isPreviewMinistry ? PREVIEW_ORGANIZATION_ID : viewer.organizationId!,
-      )
+      .eq("id", viewer.organizationId!)
       .maybeSingle(),
-    isPreviewMinistry
-      ? admin
-          .from("applications")
-          .select("*")
-          .eq("id", PREVIEW_APPLICATION_ID)
-          .maybeSingle()
-      : admin
-          .from("applications")
-          .select("*")
-          .eq("organization_id", viewer.organizationId!)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle(),
+    admin
+      .from("applications")
+      .select("*")
+      .eq("organization_id", viewer.organizationId!)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
     admin
       .from("donor_briefs")
       .select("*")

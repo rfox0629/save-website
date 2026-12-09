@@ -4,12 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { RUN_START_ATTEMPTS, startEvaluationRun } from "@/lib/evaluation-run";
-import {
-  PREVIEW_APPLICATION_ID,
-  PREVIEW_ORGANIZATION_ID,
-} from "@/lib/ministry";
 import { vettingRunToken } from "@/lib/internal-token";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type {
   Applications,
@@ -76,30 +71,18 @@ async function getMinistryApplicationContext() {
     redirect("/login");
   }
 
-  const isPreviewMinistry =
-    viewer.canPreview && viewer.currentViewMode === "ministry";
-
-  if (
-    !isPreviewMinistry &&
-    (!viewer.organizationId || viewer.realRole !== "ministry")
-  ) {
+  if (!viewer.organizationId || viewer.realRole !== "ministry") {
     redirect("/portal");
   }
 
-  const supabase = isPreviewMinistry ? createAdminClient() : createClient();
-  const { data: application } = isPreviewMinistry
-    ? await supabase
-        .from("applications")
-        .select("id, status")
-        .eq("id", PREVIEW_APPLICATION_ID)
-        .maybeSingle()
-    : await supabase
-        .from("applications")
-        .select("id, status")
-        .eq("organization_id", viewer.organizationId!)
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+  const supabase = createClient();
+  const { data: application } = await supabase
+    .from("applications")
+    .select("id, status")
+    .eq("organization_id", viewer.organizationId!)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
   const resolvedApplication = application as Pick<
     Applications,
     "id" | "status"
@@ -110,10 +93,7 @@ async function getMinistryApplicationContext() {
     applicationStatus: resolvedApplication?.status ?? null,
     canPreview: viewer.canPreview,
     currentViewMode: viewer.currentViewMode,
-    isPreviewMinistry,
-    organizationId: isPreviewMinistry
-      ? PREVIEW_ORGANIZATION_ID
-      : viewer.organizationId!,
+    organizationId: viewer.organizationId!,
     supabase,
     userId: viewer.userId,
   };
@@ -396,13 +376,10 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
       whistleblower_policy: resolvedVetting?.whistleblower_policy ?? undefined,
     },
     organizationId,
-    readOnly:
-      currentViewMode === "ministry" && canPreview
-        ? true
-        : isReadOnlyStatus(
-            applicationStatus,
-            resolvedVetting?.submitted_at ?? null,
-          ),
+    readOnly: isReadOnlyStatus(
+      applicationStatus,
+      resolvedVetting?.submitted_at ?? null,
+    ),
     submittedAt: resolvedVetting?.submitted_at ?? null,
     uploadedDocuments,
   };
@@ -521,13 +498,6 @@ export async function saveVettingDraft(
   applicationId?: string | null,
 ): Promise<VettingDraftResult> {
   const context = await getMinistryApplicationContext();
-
-  if (context.isPreviewMinistry) {
-    return {
-      error:
-        "Preview mode is read-only. Staff cannot change a ministry's answers.",
-    };
-  }
 
   // Only the ministry's own current application, and only while the Complete
   // Application is open: after the inquiry is approved and before it is

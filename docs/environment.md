@@ -41,8 +41,10 @@ public key, and never a real record.
 
 History: the original production project (`lcxgfnjfnhohlqivldkp`) was deleted
 around late July 2026; every environment variable that referenced it has been
-removed. The full schema lives in `supabase/migrations/` (23 migrations,
-applied in filename order) and includes the New City Fellowship demo seed.
+removed. The full schema lives in `supabase/migrations/`, applied in filename
+order. An early migration seeds a "New City Fellowship" demonstration ministry;
+`20261208220000_remove_new_city_fellowship_demo` removes it again, so it no
+longer exists in production or in a freshly built database.
 
 ## Provisioning a staff account
 

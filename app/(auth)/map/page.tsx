@@ -91,36 +91,26 @@ const sections: RouteSection[] = [
       },
       {
         path: "/applications/[id]",
-        example: "/applications/22222222-2222-4222-8222-222222222222",
         label: "Application Detail",
         description: "Full internal review view for one nonprofit application.",
-        openHref: "/applications/22222222-2222-4222-8222-222222222222",
       },
       {
         path: "/applications/[id]/brief",
-        example: "/applications/22222222-2222-4222-8222-222222222222/brief",
         label: "Donor Brief Editor",
         description:
           "Internal donor brief editor, publishing controls, and share settings.",
-        openHref: "/applications/22222222-2222-4222-8222-222222222222/brief",
       },
       {
         path: "/applications/[id]/brief/export",
-        example:
-          "/applications/22222222-2222-4222-8222-222222222222/brief/export",
         label: "Brief PDF Export View",
         description:
           "Print-optimized internal export view for saving a donor brief as PDF.",
-        openHref:
-          "/applications/22222222-2222-4222-8222-222222222222/brief/export",
       },
       {
         path: "/applications/compare",
         label: "Application Compare",
         description:
           "Internal side-by-side nonprofit comparison view for reviewers.",
-        openHref:
-          "/applications/compare?left=22222222-2222-4222-8222-222222222222&right=22222222-2222-4222-8222-222222222222",
       },
       {
         path: "/admin/donor-requests",
@@ -184,11 +174,9 @@ const sections: RouteSection[] = [
       },
       {
         path: "/donors/[slug]",
-        example: "/donors/new-city-fellowship-brief",
         label: "Public Donor Brief",
         description:
           "Published donor brief experience with SAVE brief, AI summary, and relational discernment.",
-        openHref: "/donors/new-city-fellowship-brief",
       },
       {
         path: "/donors/request-access",
@@ -202,8 +190,6 @@ const sections: RouteSection[] = [
         label: "Donor Compare",
         description:
           "Authenticated donor-side nonprofit comparison view for published briefs.",
-        openHref:
-          "/donors/compare?left=new-city-fellowship-brief&right=new-city-fellowship-brief",
       },
     ],
   },
@@ -213,11 +199,9 @@ const sections: RouteSection[] = [
     routes: [
       {
         path: "/brief/[slug]",
-        example: "/brief/new-city-fellowship-brief",
         label: "Legacy Brief Route",
         description:
           "Alternate brief route useful for internal checks or older share paths.",
-        openHref: "/brief/new-city-fellowship-brief",
       },
       {
         path: "/voice-alignment/[token]",

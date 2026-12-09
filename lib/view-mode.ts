@@ -17,12 +17,13 @@ type ViewerContext = {
   userId: string | null;
 };
 
+/**
+ * Staff can look at the donor library as a donor sees it. There is no sample
+ * ministry to show them, so anything else, including a "ministry" value left
+ * in the cookie from before, means the staff workspace.
+ */
 function normalizeViewMode(value: string | null | undefined): ViewMode {
-  if (value === "donor" || value === "ministry") {
-    return value;
-  }
-
-  return "admin";
+  return value === "donor" ? "donor" : "admin";
 }
 
 export async function getViewerContext(): Promise<ViewerContext> {
