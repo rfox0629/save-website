@@ -149,6 +149,8 @@ admin or reviewer.
 - A workflow or permission change needs an end-to-end test, and a permission
   fix needs a test that fails without it. Check what the browser receives
   (the full server response), not only what is visible.
+- Fictional test ministries and test accounts live only in isolated test
+  environments (local Supabase, CI), never in the production assessment queue.
 - Test data is fictional and labelled ("E2E fixture"). Never real ministry,
   donor or financial data, and never write to production from a test.
 - Report results as they are: no claimed run without its output.
