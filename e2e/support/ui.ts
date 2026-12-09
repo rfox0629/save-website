@@ -65,3 +65,17 @@ export async function chooseRating(page: Page, question: string, rating: number)
 export async function expectToast(page: Page, text: string | RegExp) {
   await expect(page.getByText(text).first()).toBeVisible({ timeout: 30_000 });
 }
+
+/**
+ * How far below the preview bar the staff side rail starts, in whole pixels:
+ * negative when the bar covers the top of the rail (and its SAVE logo).
+ */
+export async function railGapBelowBar(page: Page) {
+  const rail = page.locator("aside").first();
+  await expect(rail).toBeVisible();
+  const [railBox, barBox] = await Promise.all([
+    rail.boundingBox(),
+    page.locator("#preview-bar").boundingBox(),
+  ]);
+  return railBox && barBox ? Math.round(railBox.y - (barBox.y + barBox.height)) : null;
+}

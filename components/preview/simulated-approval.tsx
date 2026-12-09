@@ -47,7 +47,7 @@ const STEPS: Step[] = [
     action: "Simulate publication",
     reviewAction: "Publish to donors",
     done: "Published to donors",
-    note: "Publication needs the approval, the recorded decision, and the founder's authorisation.",
+    note: "Publication needs the approval, the recorded decision, and the founder's authorization.",
     title: "Publication to donors",
   },
 ];

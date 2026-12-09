@@ -5,6 +5,7 @@ import { expect, test, type Browser, type Page, type Response } from "@playwrigh
 
 import { adminClient, anonKey, supabaseUrl } from "./support/env";
 import { loadRunState } from "./support/identities";
+import { railGapBelowBar } from "./support/ui";
 
 /**
  * Stage 7 — the public preview. /preview offers two states, each with Ministry,
@@ -145,6 +146,15 @@ function expectNotIndexedOrCached(response: Response) {
   expect(headers["cache-control"]).toContain("no-store");
 }
 
+/** The page as served, before any script runs, already starts the staff rail below the bar. */
+async function expectRailBelowBarWithoutScript(browser: Browser, path: string) {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  expect((await page.goto(path))?.status(), path).toBe(200);
+  expect(await railGapBelowBar(page), `${path} without script`).toBeGreaterThanOrEqual(0);
+  await context.close();
+}
+
 /** Opens a perspective in one state and checks the bar that names the state. */
 async function openPreview(page: Page, path: string, stage: "current" | "demo" = "demo") {
   const response = await page.goto(path);
@@ -152,6 +162,13 @@ async function openPreview(page: Page, path: string, stage: "current" | "demo" =
   expect(page.url()).not.toContain("/login");
   expectNotIndexedOrCached(response!);
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  // The tab names the state too, so the Current Stage is never titled a demonstration.
+  const perspective = /^\/preview\/(?:current|demo)\/(donor|ministry|staff)\b/.exec(path)?.[1];
+  if (perspective) {
+    const who = { donor: "Donor", ministry: "Ministry", staff: "Staff" }[perspective];
+    const state = stage === "current" ? "Current stage" : "Demonstration";
+    await expect(page).toHaveTitle(`${state} · ${who} · SAVE Standard`);
+  }
   const banner = page.getByTestId("preview-banner");
   if (stage === "demo") {
     await expect(banner).toContainText("Demonstration — Not an Official SAVE Assessment.");
@@ -183,6 +200,7 @@ test("/preview opens signed out and offers both states", async ({ browser }) => 
   const response = await page.goto("/preview");
   expect(response?.status()).toBe(200);
   expectNotIndexedOrCached(response!);
+  await expect(page).toHaveTitle("SAVE Preview · SAVE Standard");
   await expect(page.getByRole("heading", { name: `${NAME} and the SAVE assessment` })).toBeVisible();
   await expectLinksStayInPreview(page);
 
@@ -307,6 +325,32 @@ test("the Staff Portal simulates the Brief and approval, sending nothing", async
   const { context, page } = await freshPage(browser);
   const writes = watchWrites(page);
   await openPreview(page, "/preview/demo/staff");
+
+  // The side rail starts below the preview bar, so its SAVE logo is not hidden
+  // under the bar: once the page runs, and already in the page as served.
+  await expect
+    .poll(() => railGapBelowBar(page), { message: "the staff rail starts below the preview bar" })
+    .toBeGreaterThanOrEqual(0);
+  await expectRailBelowBarWithoutScript(browser, "/preview/demo/staff");
+
+  // Scrolled further than the preview bar is tall, the page's own top bar
+  // sticks below the preview bar, as in real use, instead of sliding under it.
+  const barHeight = (await page.locator("#preview-bar").boundingBox())!.height;
+  await page.mouse.wheel(0, 1500);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(barHeight);
+  await expect
+    .poll(
+      async () => {
+        const [topBar, bar] = await Promise.all([
+          page.getByTestId("top-bar").boundingBox(),
+          page.locator("#preview-bar").boundingBox(),
+        ]);
+        return topBar && bar ? Math.round(topBar.y - (bar.y + bar.height)) : null;
+      },
+      { message: "the top bar sticks below the preview bar" },
+    )
+    .toBeGreaterThanOrEqual(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
 
   for (const [label, text] of [
     ["Application queue", `${MARK} queue row`],
@@ -504,6 +548,8 @@ test("the private review view shows the portals as in real use", async ({ browse
     expect(headers["referrer-policy"]).toBe("no-referrer");
     await expect(page.getByTestId("preview-banner")).toHaveCount(0);
     await expect(page.getByTestId("review-switcher")).toBeVisible();
+    // The tab reads as the real product too.
+    await expect(page).toHaveTitle("SAVE Standard");
     await expect(page.getByTestId("stage-label")).toHaveText(
       "Completed experience: a demonstration, not an official SAVE assessment",
     );
@@ -521,7 +567,12 @@ test("the private review view shows the portals as in real use", async ({ browse
   const states = page.getByRole("navigation", { name: "Preview state" });
   await states.getByRole("link", { name: "Current stage" }).click();
   await expect(page).toHaveURL(new RegExp(`${REVIEW_ROOT}/current/staff$`));
+  await expect(page).toHaveTitle("SAVE Standard");
   await expect(page.getByTestId("stage-label")).toHaveText(`Current stage, verified ${AS_OF_TEXT}`);
+  await expect
+    .poll(() => railGapBelowBar(page), { message: "the staff rail starts below the review bar" })
+    .toBeGreaterThanOrEqual(0);
+  await expectRailBelowBarWithoutScript(browser, `${REVIEW_ROOT}/current/staff`);
   await expect(page.getByTestId("preview-banner")).toHaveCount(0);
   await expect(page.getByText("Not scored.")).toHaveCount(0);
   await page.goto(`${REVIEW_ROOT}/current/staff?view=scoring`);

@@ -34,7 +34,7 @@ export const metadata: Metadata = {
     index: false,
     nocache: true,
   },
-  title: "SAVE Demonstration",
+  title: "SAVE Preview",
 };
 
 export default function PreviewLayout({ children }: { children: ReactNode }) {

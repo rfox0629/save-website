@@ -206,6 +206,7 @@ export function AppShell({
   groups,
   homeHref,
   persona,
+  railTop,
   topBar,
 }: {
   account: { name: string; role: string };
@@ -213,12 +214,17 @@ export function AppShell({
   groups: NavGroup[];
   homeHref?: string;
   persona: ShellPersona;
+  /** Where the fixed side rail starts, when a sticky bar sits above the shell. */
+  railTop?: string;
   topBar?: ReactNode;
 }) {
   return (
     <div className="min-h-screen bg-paper-100">
-      {/* Mobile: the rail collapses to a bottom tab bar (see MobileTabBar). */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-rail border-r border-hairline bg-paper-50 lg:block">
+      {/* Mobile: the rail gives way to MobileBar, a sticky header with a scrolling nav strip. */}
+      <aside
+        className="fixed inset-y-0 left-0 z-30 hidden w-rail border-r border-hairline bg-paper-50 lg:block"
+        style={railTop ? { top: railTop } : undefined}
+      >
         <SideNav
           footer={
             <AccountChip
@@ -296,13 +302,20 @@ export function TopBar({
   actions,
   breadcrumb,
   status,
+  stickyTop,
 }: {
   actions?: ReactNode;
   breadcrumb: { href?: string; label: string }[];
   status?: ReactNode;
+  /** Where the bar sticks, when another sticky bar sits above the shell. */
+  stickyTop?: string;
 }) {
   return (
-    <div className="bg-paper-100/90 sticky top-0 z-10 hidden border-b border-hairline backdrop-blur lg:block">
+    <div
+      className="bg-paper-100/90 sticky top-0 z-10 hidden border-b border-hairline backdrop-blur lg:block"
+      data-testid="top-bar"
+      style={stickyTop ? { top: stickyTop } : undefined}
+    >
       <div className="mx-auto flex max-w-shell items-center justify-between gap-4 px-10 py-3.5">
         <nav className="flex min-w-0 items-center gap-2 text-caption">
           {breadcrumb.map((crumb, index) => (

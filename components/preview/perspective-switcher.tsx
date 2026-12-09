@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { BarHeight, PREVIEW_BAR_ID } from "@/components/preview/bar-height";
 import { formatAsOf, type PreviewStage } from "@/lib/preview-demonstration";
 
 /** Shown at the top of every public preview page of the demonstration. */
@@ -96,78 +97,90 @@ export function PerspectiveSwitcher({
 
   if (review) {
     return (
-      <div
-        className="sticky top-0 z-50 border-b border-[#D8D1C3] bg-[#FFFDF8]/95 px-4 py-2 text-[#1A4480] backdrop-blur print:hidden"
-        data-testid="review-switcher"
-      >
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2">
-          <div className="min-w-0">
-            <p
-              className="text-base font-semibold"
-              style={{ fontFamily: "var(--font-auth-serif)" }}
-            >
-              SAVE Standard
-            </p>
-            <p className="text-[12px] text-[#7088A5]" data-testid="stage-label">
-              {stage === "current"
-                ? currentLine
-                : "Completed experience: a demonstration, not an official SAVE assessment"}
-            </p>
+      <>
+        <BarHeight initial="59px" targetId={PREVIEW_BAR_ID} />
+        <div
+          className="sticky top-0 z-50 border-b border-[#D8D1C3] bg-[#FFFDF8]/95 px-4 py-2 text-[#1A4480] backdrop-blur print:hidden"
+          data-testid="review-switcher"
+          id={PREVIEW_BAR_ID}
+        >
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <div className="min-w-0">
+              <p
+                className="text-base font-semibold"
+                style={{ fontFamily: "var(--font-auth-serif)" }}
+              >
+                SAVE Standard
+              </p>
+              <p className="text-[12px] text-[#7088A5]" data-testid="stage-label">
+                {stage === "current"
+                  ? currentLine
+                  : "Completed experience: a demonstration, not an official SAVE assessment"}
+              </p>
+            </div>
+            {controls}
           </div>
-          {controls}
         </div>
-      </div>
+      </>
     );
   }
 
   if (stage === "current") {
     return (
+      <>
+        <BarHeight initial="100px" targetId={PREVIEW_BAR_ID} />
+        <div
+          aria-label="Current stage"
+          className="sticky top-0 z-50 border-b border-[#0E2E5C] bg-[#1A4480] px-4 py-2.5 text-white shadow-md print:hidden"
+          data-testid="preview-banner"
+          id={PREVIEW_BAR_ID}
+          role="region"
+        >
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <div className="min-w-0">
+              <p className="text-[15px] font-bold leading-snug tracking-wide md:text-base">
+                <Link className="hover:underline" href="/preview">
+                  {currentLine}
+                </Link>
+              </p>
+              <p className="text-[12.5px] leading-snug text-white/90">
+                {organizationName}&apos;s real position in the SAVE process.
+                Nothing here is simulated, and nothing has been submitted,
+                scored or approved.
+              </p>
+            </div>
+            {controls}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <BarHeight initial="100px" targetId={PREVIEW_BAR_ID} />
       <div
-        aria-label="Current stage"
-        className="sticky top-0 z-50 border-b border-[#0E2E5C] bg-[#1A4480] px-4 py-2.5 text-white shadow-md print:hidden"
+        aria-label="Demonstration preview"
+        className="sticky top-0 z-50 border-b border-[#5c1414] bg-[#7f1d1d] px-4 py-2.5 text-white shadow-md print:hidden"
         data-testid="preview-banner"
+        id={PREVIEW_BAR_ID}
         role="region"
       >
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <div className="min-w-0">
             <p className="text-[15px] font-bold leading-snug tracking-wide md:text-base">
               <Link className="hover:underline" href="/preview">
-                {currentLine}
+                {DEMONSTRATION_HEADING}
               </Link>
             </p>
             <p className="text-[12.5px] leading-snug text-white/90">
-              {organizationName}&apos;s real position in the SAVE process.
-              Nothing here is simulated, and nothing has been submitted,
-              scored or approved.
+              {organizationName} has not received formal SAVE approval. Every
+              score, recommendation, approval and decision shown is simulated.
             </p>
           </div>
           {controls}
         </div>
       </div>
-    );
-  }
-
-  return (
-    <div
-      aria-label="Demonstration preview"
-      className="sticky top-0 z-50 border-b border-[#5c1414] bg-[#7f1d1d] px-4 py-2.5 text-white shadow-md print:hidden"
-      data-testid="preview-banner"
-      role="region"
-    >
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <div className="min-w-0">
-          <p className="text-[15px] font-bold leading-snug tracking-wide md:text-base">
-            <Link className="hover:underline" href="/preview">
-              {DEMONSTRATION_HEADING}
-            </Link>
-          </p>
-          <p className="text-[12.5px] leading-snug text-white/90">
-            {organizationName} has not received formal SAVE approval. Every
-            score, recommendation, approval and decision shown is simulated.
-          </p>
-        </div>
-        {controls}
-      </div>
-    </div>
+    </>
   );
 }
