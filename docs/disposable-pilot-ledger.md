@@ -1,5 +1,10 @@
 # Disposable pilot assessment — ledger
 
+> **Retired 2026-12-09.** The founder retired the pilot so that USA
+> Missionaries is the first real ministry in the production queue. SAVE Pilot
+> Test Ministry, its records and its three pilot accounts were removed from
+> production (`docs/data-removals.md`). This ledger is kept as history.
+
 A running record of what the Phase B disposable assessment found while walking
 the real platform end to end as a ministry and as staff.
 
