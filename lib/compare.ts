@@ -2,7 +2,12 @@ import "server-only";
 
 import { parseReviewerSummary } from "@/lib/ai/reviewerSummary";
 import { requireDonorBriefs } from "@/lib/donors";
-import { getPublishedBriefBySlug } from "@/lib/brief";
+import { getPublishedBriefBySlug, type PublicBriefData } from "@/lib/brief";
+import {
+  getApprovedBriefContent,
+  getDonorExternalSignals,
+  getDonorSaveTier,
+} from "@/lib/donor-brief-view";
 import { getRelationalDiligenceStatus } from "@/lib/diligence";
 import { getSaveTier, type SaveTier } from "@/lib/save-tier";
 import {
@@ -175,6 +180,34 @@ function buildCompareRecord({
     saveTier,
     topRisks,
     topStrengths,
+  };
+}
+
+/**
+ * A published Brief as the donor comparison shows it: the approved Brief's
+ * own words, the donor tier and plain-word External Signals (review items N1
+ * and N21). The AI reviewer summary, its category assessments and its
+ * follow-up questions stay in the staff comparison.
+ */
+export function buildDonorCompareRecord(data: PublicBriefData): CompareRecord {
+  const approved = getApprovedBriefContent(data.brief);
+
+  return {
+    categoryAssessments: [],
+    executiveSummary:
+      approved.description ?? "No executive summary is available yet.",
+    externalSignals: getDonorExternalSignals(data.externalChecks),
+    followUpQuestions: [],
+    id: data.application.id,
+    organizationName: data.org.legal_name,
+    recommendation: approved.recommendation ?? data.scoreRecommendation,
+    saveTier: getDonorSaveTier({
+      brief: data.brief,
+      relationalDiligence: data.relationalDiligence,
+      voiceAlignmentStatus: data.voiceAlignment?.status ?? null,
+    }),
+    topRisks: approved.cautions,
+    topStrengths: approved.commendations,
   };
 }
 
@@ -355,25 +388,7 @@ export async function getDonorComparisonPageData(
 
     const data = await getPublishedBriefBySlug(slug);
 
-    if (!data) {
-      return null;
-    }
-
-    const admin = createAdminClient();
-    const { data: engagementRows } = await admin
-      .from("diligence_engagements")
-      .select("*")
-      .eq("application_id", data.application.id);
-
-    return buildCompareRecord({
-      application: data.application,
-      checks: data.externalChecks,
-      engagements: (engagementRows ?? []) as DiligenceEngagement[],
-      fallbackRecommendation:
-        data.brief.recommendation_level ?? data.scoreRecommendation,
-      org: data.org,
-      voiceAlignmentStatus: data.voiceAlignment?.status ?? null,
-    });
+    return data ? buildDonorCompareRecord(data) : null;
   }
 
   return {

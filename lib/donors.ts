@@ -1,18 +1,14 @@
 import { redirect } from "next/navigation";
 
-import {
-  parseReviewerSummary,
-  type ReviewerSummary,
-} from "@/lib/ai/reviewerSummary";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getPathForRole } from "@/lib/auth";
 import { getRelationalDiligenceStatus } from "@/lib/diligence";
-import { getSaveTier, type SaveTier } from "@/lib/save-tier";
-import { getViewerContext } from "@/lib/view-mode";
 import {
-  parseVoiceAlignmentInsight,
-  type VoiceAlignmentInsight,
-} from "@/lib/voice-alignment";
+  buildPublishedBriefCard,
+  type PublishedBriefCard,
+} from "@/lib/donor-brief-view";
+import { getViewerContext } from "@/lib/view-mode";
+import { parseVoiceAlignmentInsight } from "@/lib/voice-alignment";
 import type {
   Applications,
   DiligenceEngagement,
@@ -24,55 +20,11 @@ import type {
 } from "@/lib/supabase/types";
 
 /**
- * What a donor's browser receives for one published brief. Only the fields
- * the donor views render: whole rows would also carry reviewer identities and
- * emails, review notes, and SAVE's internal organisation notes, all of which
- * end up in the page payload even when nothing displays them.
+ * The donor library. Each card is built from the approved Brief only and
+ * carries only the fields the card displays (review items N1 and N24): see
+ * `PublishedBriefCard` in lib/donor-brief-view.ts.
  */
-type DonorBriefFields = Pick<
-  DonorBrief,
-  | "cautions"
-  | "commendations"
-  | "generated_at"
-  | "headline"
-  | "id"
-  | "ministry_description"
-  | "published_at"
-  | "recommendation_level"
-  | "slug"
->;
-
-type DonorOrganizationFields = Pick<
-  Organizations,
-  "id" | "legal_name" | "primary_focus"
->;
-
-type DonorScoreFields = Pick<
-  Score,
-  | "doctrine_score"
-  | "external_trust_score"
-  | "financial_score"
-  | "fruit_score"
-  | "governance_score"
-  | "leadership_score"
-  | "total_score"
->;
-
-export type PublishedBriefCard = DonorBriefFields & {
-  aiSummary: ReviewerSummary | null;
-  application: Pick<Applications, "id" | "status" | "updated_at">;
-  categorySummary: string;
-  highestRiskSeverity: RiskFlag["severity"] | null;
-  organization: DonorOrganizationFields;
-  recommendationLabel: string;
-  riskFlagCount: number;
-  saveTier: SaveTier;
-  score: DonorScoreFields | null;
-  voiceAlignment: {
-    status: VoiceAlignmentInsight["alignment_status"];
-    summary: VoiceAlignmentInsight;
-  } | null;
-};
+export type { PublishedBriefCard };
 
 function getScoreRecommendation(score: Score | null) {
   if (!score) {
@@ -122,58 +74,6 @@ function getHighestSeverity(flags: RiskFlag[]) {
   );
 }
 
-function buildCategorySummary(summary: ReviewerSummary | null) {
-  if (!summary) {
-    return "Structured summary not available yet.";
-  }
-
-  const categories = [
-    [
-      "Leadership",
-      summary.leadership_integrity.confidence,
-      summary.leadership_integrity.confidence === "high" ? "strong" : "solid",
-    ],
-    [
-      "Doctrine",
-      summary.doctrine.confidence,
-      summary.doctrine.confidence === "high" ? "clear" : "steady",
-    ],
-    [
-      "Governance",
-      summary.governance.confidence,
-      summary.governance.confidence === "high" ? "strong" : "solid",
-    ],
-    [
-      "Financials",
-      summary.financial_stewardship.confidence,
-      summary.financial_stewardship.confidence === "high" ? "clean" : "stable",
-    ],
-    [
-      "Fruit",
-      summary.fruit.confidence,
-      summary.fruit.confidence === "high" ? "evident" : "visible",
-    ],
-  ] as const;
-
-  const highSignals = categories
-    .filter(([, confidence]) => confidence === "high")
-    .map(([label, , descriptor]) => `${label} ${descriptor}`);
-
-  if (highSignals.length > 0) {
-    return highSignals.slice(0, 3).join(" • ");
-  }
-
-  const moderateSignals = categories
-    .filter(([, confidence]) => confidence === "medium")
-    .map(([label, , descriptor]) => `${label} ${descriptor}`);
-
-  if (moderateSignals.length > 0) {
-    return moderateSignals.slice(0, 3).join(" • ");
-  }
-
-  return "Mixed signals • Further diligence needed";
-}
-
 export async function requireDonorBriefs() {
   const viewer = await getViewerContext();
 
@@ -219,19 +119,12 @@ export async function requireDonorBriefs() {
 
   const { data: applications } = await admin
     .from("applications")
-    .select(
-      "id, organization_id, status, updated_at, ai_summary, relational_diligence_exception",
-    )
+    .select("id, organization_id, relational_diligence_exception")
     .in("id", organizationIds);
   const resolvedApplications = (applications ?? []) as Array<
     Pick<
       Applications,
-      | "ai_summary"
-      | "id"
-      | "organization_id"
-      | "relational_diligence_exception"
-      | "status"
-      | "updated_at"
+      "id" | "organization_id" | "relational_diligence_exception"
     >
   >;
 
@@ -325,10 +218,8 @@ export async function requireDonorBriefs() {
           return null;
         }
 
-        const aiSummary = parseReviewerSummary(application.ai_summary);
         const score = latestScoreMap.get(application.id) ?? null;
         const flags = flagsByApplication.get(application.id) ?? [];
-        const highestRiskSeverity = getHighestSeverity(flags);
         // The brief decides whether Voice Alignment reaches donors, exactly as
         // the public brief page does, so the library card and the brief show
         // the same thing and compute the same tier.
@@ -338,81 +229,33 @@ export async function requireDonorBriefs() {
         const voiceAlignmentSummary = parseVoiceAlignmentInsight(
           voiceAlignmentRecord?.summary ?? null,
         );
-        const voiceAlignment =
-          voiceAlignmentSummary &&
-          voiceAlignmentRecord &&
-          voiceAlignmentRecord.status !== "insufficient_data"
-            ? {
-                status: voiceAlignmentSummary.alignment_status,
-                summary: voiceAlignmentSummary,
-              }
-            : null;
-        const recommendationLabel =
-          brief.recommendation_level ?? getScoreRecommendation(score);
         // Decision B4: the top tier is not reachable on paperwork alone.
         const relational = getRelationalDiligenceStatus(
           engagementsByApplication.get(application.id) ?? [],
           application,
         );
-        const saveTier = getSaveTier({
-          categoryConfidences: aiSummary
-            ? [
-                aiSummary.leadership_integrity.confidence,
-                aiSummary.doctrine.confidence,
-                aiSummary.governance.confidence,
-                aiSummary.financial_stewardship.confidence,
-                aiSummary.fruit.confidence,
-              ]
-            : [],
-          recommendation: recommendationLabel,
+
+        const card = buildPublishedBriefCard({
+          brief,
+          highestRiskSeverity: getHighestSeverity(flags),
+          organization,
           relationalDiligence: {
             exception: relational.exception,
             met: relational.met,
           },
-          risks: aiSummary?.top_risks ?? brief.cautions ?? [],
-          strengths: aiSummary?.top_strengths ?? brief.commendations ?? [],
-          voiceAlignmentStatus: voiceAlignment?.status ?? null,
-        });
-
-        const card: PublishedBriefCard = {
-          aiSummary,
-          application: {
-            id: application.id,
-            status: application.status,
-            updated_at: application.updated_at,
-          },
-          categorySummary: buildCategorySummary(aiSummary),
-          cautions: brief.cautions,
-          commendations: brief.commendations,
-          generated_at: brief.generated_at,
-          headline: brief.headline,
-          highestRiskSeverity,
-          id: brief.id,
-          ministry_description: brief.ministry_description,
-          organization: {
-            id: organization.id,
-            legal_name: organization.legal_name,
-            primary_focus: organization.primary_focus,
-          },
-          published_at: brief.published_at,
-          recommendation_level: brief.recommendation_level,
-          recommendationLabel,
           riskFlagCount: flags.length,
-          saveTier,
-          score: score
-            ? {
-                doctrine_score: score.doctrine_score,
-                external_trust_score: score.external_trust_score,
-                financial_score: score.financial_score,
-                fruit_score: score.fruit_score,
-                governance_score: score.governance_score,
-                leadership_score: score.leadership_score,
-                total_score: score.total_score,
-              }
-            : null,
-          slug: brief.slug,
-          voiceAlignment,
-        };
+          score,
+          scoreRecommendation: getScoreRecommendation(score),
+          voiceAlignment:
+            voiceAlignmentSummary &&
+            voiceAlignmentRecord &&
+            voiceAlignmentRecord.status !== "insufficient_data"
+              ? {
+                  status: voiceAlignmentRecord.status,
+                  summary: voiceAlignmentSummary,
+                }
+              : null,
+        });
 
         return card;
       })

@@ -12,7 +12,6 @@ import type {
 } from "@/lib/preview-demonstration";
 import {
   DEMONSTRATION_SLUG,
-  demonstrationApplication,
   demonstrationBrief,
   demonstrationBriefCard,
   type PreviewSubject,
@@ -48,21 +47,23 @@ export function DonorPreview({
   base,
   demo,
   preview,
-  review = false,
   stage = "demo",
   view,
 }: {
   base: string;
   demo: Demonstration | null;
   preview: PreviewSubject;
-  /** The private review view: shown as in real use, without demonstration wording. */
+  /**
+   * The private review view. The library card no longer carries any wording
+   * of its own, so both views render it the same way.
+   */
   review?: boolean;
   /** "current": the ministry's real position: no Brief, so nothing in the library. */
   stage?: PreviewStage;
   view: DonorPreviewView;
 }) {
   const current = stage === "current";
-  const card = demo ? demonstrationBriefCard(preview, demo, review) : null;
+  const card = demo ? demonstrationBriefCard(preview, demo) : null;
   const brief = demo ? demonstrationBrief(preview, demo) : null;
   const org = preview.organization;
   const href = (key: DonorPreviewView) =>
@@ -96,7 +97,6 @@ export function DonorPreview({
           <DemonstrationNotice />
         </div>
         <SaveBriefV1
-          application={demonstrationApplication(preview)}
           brief={brief}
           externalChecks={[]}
           org={org}
@@ -157,7 +157,7 @@ export function DonorPreview({
                   Recommendation
                 </p>
                 <p className="mt-1 text-lg font-semibold text-[#1A4480]">
-                  {card.recommendation_level}
+                  {card.recommendationLabel}
                 </p>
                 <p className="text-sm text-[#4F6357]">{card.saveTier}</p>
                 <DemoTag />

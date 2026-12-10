@@ -82,7 +82,13 @@ const stalled = new Set();
 
 function chatCompletion(body) {
   const prompt = JSON.stringify(body.messages ?? "");
-  const payload = prompt.includes("alignment_status") ? voiceAlignment : reviewerSummary;
+  // The reviewer summary's prompt asks for an executive_summary, and also
+  // carries the Voice Alignment synthesis (with its alignment_status) as
+  // evidence, so it is recognised first.
+  const payload =
+    !prompt.includes("executive_summary") && prompt.includes("alignment_status")
+      ? voiceAlignment
+      : reviewerSummary;
 
   return {
     id: `chatcmpl-e2e-${calls.length}`,

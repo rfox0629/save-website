@@ -1,12 +1,16 @@
-import { parseReviewerSummary } from "@/lib/ai/reviewerSummary";
 import {
   getBriefRationale,
   type RecommendationLevel,
 } from "@/lib/brief-shared";
 import type { PublicVoiceAlignmentData } from "@/lib/brief";
-import { getSaveTier, getSaveTierClass } from "@/lib/save-tier";
+import {
+  getApprovedBriefContent,
+  getDonorExternalSignals,
+  getDonorSaveTier,
+  type DonorRelationalDiligence,
+} from "@/lib/donor-brief-view";
+import { getSaveTierClass } from "@/lib/save-tier";
 import type {
-  Applications,
   DonorBrief,
   ExternalCheck,
   Organizations,
@@ -26,57 +30,6 @@ function SaveMark() {
       </div>
     </div>
   );
-}
-
-function getExternalSignal(
-  checks: ExternalCheck[],
-  source: string,
-  label: string,
-) {
-  const check = checks.find((item) => item.source === source);
-
-  if (!check) {
-    return null;
-  }
-
-  return {
-    label,
-    status: check.status,
-    summary: check.summary ?? "No summary available.",
-  };
-}
-
-function getCharityNavigatorSignal(checks: ExternalCheck[]) {
-  const check = checks.find((item) => item.source === "charity_navigator");
-
-  if (!check) {
-    return null;
-  }
-
-  const raw =
-    check.raw_result &&
-    typeof check.raw_result === "object" &&
-    !Array.isArray(check.raw_result)
-      ? (check.raw_result as Record<string, unknown>)
-      : null;
-
-  return {
-    label: "Charity Navigator",
-    status:
-      typeof raw?.status === "string"
-        ? raw.status
-        : check.status === "pass"
-          ? "found"
-          : check.status,
-    summary:
-      typeof raw?.note === "string"
-        ? raw.note
-        : (check.summary ?? "No summary available."),
-  };
-}
-
-function formatConfidence(confidence: string) {
-  return confidence.charAt(0).toUpperCase() + confidence.slice(1);
 }
 
 function formatVoiceAlignmentStatus(
@@ -156,22 +109,29 @@ function SignalCard({
   );
 }
 
+/**
+ * The SAVE Brief as donors read it, and as its PDF export prints it. Every
+ * sentence comes from the Brief the author wrote and the second reviewer
+ * approved (decision M-3): the AI reviewer summary is staff-only and is not
+ * an input here.
+ */
 export function SaveBriefV1({
-  application,
   brief,
   externalChecks,
   org,
+  relationalDiligence = null,
   titleClassName,
   voiceAlignment,
 }: {
-  application: Applications;
   brief: DonorBrief;
   externalChecks: ExternalCheck[];
   org: Organizations;
+  /** Decision B4: without it the top tier is out of reach. */
+  relationalDiligence?: DonorRelationalDiligence | null;
   titleClassName?: string;
   voiceAlignment: PublicVoiceAlignmentData | null;
 }) {
-  const summary = parseReviewerSummary(application.ai_summary);
+  const approved = getApprovedBriefContent(brief);
   const metadata = [
     org.ein ? `EIN ${org.ein}` : null,
     org.year_founded ? `Founded ${org.year_founded}` : null,
@@ -182,41 +142,18 @@ export function SaveBriefV1({
     brief.rationale ??
     getBriefRationale(
       brief.recommendation_level as RecommendationLevel | string | null,
-      brief.cautions.filter((item) => item.trim()),
+      approved.cautions,
     );
   const executiveSummary =
-    summary?.executive_summary ??
-    brief.ministry_description ??
-    "No executive summary is available yet.";
-  const strengths =
-    summary?.top_strengths.filter((item) => item.trim()) ??
-    brief.commendations.filter((item) => item.trim());
-  const risks =
-    summary?.top_risks.filter((item) => item.trim()) ??
-    brief.cautions.filter((item) => item.trim());
-  const followUpQuestions =
-    summary?.follow_up_questions.filter((item) => item.trim()) ?? [];
-  const saveTier = getSaveTier({
-    categoryConfidences: summary
-      ? [
-          summary.leadership_integrity.confidence,
-          summary.doctrine.confidence,
-          summary.governance.confidence,
-          summary.financial_stewardship.confidence,
-          summary.fruit.confidence,
-        ]
-      : [],
-    recommendation: summary?.recommendation ?? brief.recommendation_level,
-    risks,
-    strengths,
+    approved.description ?? "No executive summary is available yet.";
+  const strengths = approved.commendations;
+  const risks = approved.cautions;
+  const saveTier = getDonorSaveTier({
+    brief,
+    relationalDiligence,
     voiceAlignmentStatus: voiceAlignment?.status ?? null,
   });
-  const signals = [
-    getExternalSignal(externalChecks, "irs_teos", "IRS"),
-    getCharityNavigatorSignal(externalChecks),
-    getExternalSignal(externalChecks, "website", "Website"),
-    getExternalSignal(externalChecks, "news_search", "Reputation"),
-  ].filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const signals = getDonorExternalSignals(externalChecks);
 
   return (
     <article className="mx-auto w-full max-w-5xl rounded-[32px] border border-[#E3DCCF] bg-white px-6 py-8 text-[#0E2E5C] shadow-[0_20px_60px_rgba(26,68,128,0.06)] md:px-10 md:py-10 print:max-w-none print:rounded-none print:border-0 print:px-0 print:py-0 print:shadow-none">
@@ -282,48 +219,6 @@ export function SaveBriefV1({
             </div>
           </div>
         </section>
-
-        {summary ? (
-          <section className="print:break-inside-avoid-page">
-            <SectionTitle>Key Areas of Assessment</SectionTitle>
-            <div className="mt-5 grid gap-4 md:grid-cols-2">
-              {(
-                [
-                  ["Leadership Integrity", summary.leadership_integrity],
-                  ["Doctrine", summary.doctrine],
-                  ["Governance", summary.governance],
-                  ["Financial Stewardship", summary.financial_stewardship],
-                  ["Fruit", summary.fruit],
-                ] as Array<
-                  [
-                    string,
-                    {
-                      assessment: string;
-                      confidence: "high" | "low" | "medium";
-                    },
-                  ]
-                >
-              ).map(([label, value]) => (
-                <div
-                  className="rounded-[24px] border border-[#E3DCCF] bg-[#FCFAF5] p-5 print:break-inside-avoid-page"
-                  key={label}
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h3 className="text-base font-semibold text-[#1A4480]">
-                      {label}
-                    </h3>
-                    <span className="rounded-full bg-[#F1ECE1] px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-[#4F6357]">
-                      {formatConfidence(value.confidence)}
-                    </span>
-                  </div>
-                  <p className="mt-3 text-[15px] leading-7 text-[#475A4F]">
-                    {value.assessment}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
 
         {voiceAlignment ? (
           <section className="print:break-inside-avoid-page">
@@ -466,15 +361,6 @@ export function SaveBriefV1({
                   summary={signal.summary}
                 />
               ))}
-            </div>
-          </section>
-        ) : null}
-
-        {followUpQuestions.length > 0 ? (
-          <section className="print:break-inside-avoid-page">
-            <SectionTitle>Follow-Up Considerations</SectionTitle>
-            <div className="mt-4">
-              <BulletList items={followUpQuestions} />
             </div>
           </section>
         ) : null}

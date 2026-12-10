@@ -34,6 +34,43 @@ function publicBriefPaths(slug: string) {
 /** The ministry's description, as the author writes it (and later revises it). */
 const DESCRIPTION_TEXT = "trains volunteers to lead discipleship groups";
 
+/** The approved commendation, a sentence the library card must show in full (N22). */
+const COMMENDATION_TEXT = "E2E: consistent leadership character";
+
+/**
+ * Text only the AI reviewer summary and the AI reputation search contain (see
+ * e2e/support/mock-openai.mjs). None of it is approved Brief content, so none
+ * of it may reach a donor (decision M-3, items N1 and N21).
+ */
+const AI_ONLY_TEXT = [
+  "The ministry answered every question.",
+  "Clear statement of faith (fixture)",
+  "Small board (fixture)",
+  "How is the board recruited? (fixture)",
+  "No concerns found.",
+];
+
+/** Raw check codes and staff notes, which a donor never reads (N21). */
+const INTERNAL_CHECK_TEXT = [
+  "not_configured",
+  "NOT_CONFIGURED",
+  "not_applicable",
+  "Manual reviewer check required",
+];
+
+/** The whole server response for a path: the HTML and every serialised prop. */
+async function serverResponse(page: Page, path: string) {
+  const response = await page.request.get(path);
+  expect(response.status(), path).toBe(200);
+  return response.text();
+}
+
+function expectNoneOf(html: string, path: string, texts: string[]) {
+  for (const text of texts) {
+    expect(html, `${path} leaked: ${text}`).not.toContain(text);
+  }
+}
+
 /**
  * A Brief that is not public answers a real 404 at every public address, and
  * the whole server response (the HTML and the props serialised into it) says
@@ -82,6 +119,19 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     await page.getByRole("button", { name: "Save draft" }).click();
     await expect(page.getByText("Draft saved.")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole("button", { name: "Publish to donors" })).toBeDisabled();
+
+    // Staff generate the AI reviewer summary, as two production applications
+    // already have. It is a staff aid: nothing in it may reach a donor (N1).
+    const summary = await page.request.post(
+      `/api/applications/${state.applicationId}/ai-summary`,
+    );
+    expect(summary.status()).toBe(200);
+    const { data: withSummary } = await adminClient()
+      .from("applications")
+      .select("ai_summary")
+      .eq("id", state.applicationId!)
+      .single();
+    expect(withSummary?.ai_summary).toContain(AI_ONLY_TEXT[1]);
 
     const saved = await brief(state.applicationId!);
     expect(saved?.generated_by).toBe(state.author.userId);
@@ -209,6 +259,8 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
       const html = await published.text();
       expect(html, path).toContain(state.ministry.organizationName);
       expect(html, path).toContain(DESCRIPTION_TEXT);
+      // The approved Brief, not the AI summary; plain words, not check codes.
+      expectNoneOf(html, path, [...AI_ONLY_TEXT, ...INTERNAL_CHECK_TEXT]);
     }
   });
 
@@ -234,6 +286,34 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
       expect(html, `donor page leaked: ${secret}`).not.toContain(secret);
     }
 
+    // The library card: the approved Brief only (N1), each approved sentence
+    // in full (N22), and only the fields it shows (N24). The card shows the
+    // Voice Alignment themes, never the rest of the synthesis, such as the
+    // strengths listed under each perspective.
+    expect(html).toContain(COMMENDATION_TEXT);
+    expectNoneOf(html, "/donors", [
+      ...AI_ONLY_TEXT,
+      ...INTERNAL_CHECK_TEXT,
+      "Consistent character (fixture)",
+      "Trusted locally (fixture)",
+      "follow_up_questions",
+      "aiSummary",
+      "ai_summary",
+      state.applicationId!,
+    ]);
+
+    // The comparison and the Brief a donor opens from the library.
+    for (const path of [`/donors/compare`, `/donors/${state.briefSlug}`]) {
+      const pageHtml = await serverResponse(page, path);
+      expect(pageHtml, path).toContain(state.ministry.organizationName);
+      expectNoneOf(pageHtml, path, [
+        ...AI_ONLY_TEXT,
+        ...INTERNAL_CHECK_TEXT,
+        state.author.email,
+        state.reviewer.email,
+      ]);
+    }
+
     // The other ministry is not published and must not appear.
     await expect(page.getByText(`E2E Other Ministry ${state.runId}`)).toHaveCount(0);
   });
@@ -255,5 +335,55 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
 
     await signOut(page);
     await expectNotPublic(page, state.briefSlug!, state.ministry.organizationName);
+  });
+
+  test("re-running the checks or regenerating Voice Alignment after approval takes the brief off the public site", async ({
+    page,
+  }) => {
+    const state = loadRunState();
+    const applicationId = state.applicationId!;
+
+    // Approved by the independent reviewer and published by the author, so
+    // the Brief is live before each change below.
+    async function approveAndPublish() {
+      await signIn(page, state.reviewer, `/applications/${applicationId}`);
+      await page.getByRole("button", { name: "Approve as second reviewer" }).click();
+      await expect(page.getByText("Second reviewer approved")).toBeVisible({
+        timeout: 20_000,
+      });
+      await signOut(page);
+
+      await signIn(page, state.author, `/applications/${applicationId}/brief`);
+      await page.getByRole("button", { name: "Publish to donors" }).click();
+      await expect(page.getByText("Donor brief published.")).toBeVisible({
+        timeout: 20_000,
+      });
+      const live = await brief(applicationId);
+      expect(live?.approved_by).toBe(state.reviewer.userId);
+      expect(live?.published).toBe(true);
+    }
+
+    async function expectWithdrawn() {
+      const withdrawn = await brief(applicationId);
+      expect(withdrawn?.approved_by).toBeNull();
+      expect(withdrawn?.published).toBe(false);
+      await signOut(page);
+      await expectNotPublic(page, state.briefSlug!, state.ministry.organizationName);
+    }
+
+    // N23: the checks and the score donors read are rewritten by a run.
+    await approveAndPublish();
+    const run = await page.request.post(`/api/vetting/${applicationId}/run`);
+    expect(run.status()).toBe(200);
+    await expectWithdrawn();
+
+    // N23: the Relational Discernment donors read is rewritten.
+    await approveAndPublish();
+    const regenerated = await page.request.post(
+      `/api/applications/${applicationId}/voice-alignment/summary`,
+    );
+    expect(regenerated.status()).toBe(200);
+    expect((await regenerated.json()).revoked).toBe(true);
+    await expectWithdrawn();
   });
 });

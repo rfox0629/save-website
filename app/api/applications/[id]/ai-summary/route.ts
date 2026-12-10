@@ -17,9 +17,10 @@ export async function POST(
   return runStaffRoute("Unable to generate AI summary.", async () => {
     const summary = await generateReviewerSummary(params.id);
 
-    // The reviewer summary feeds the donor-facing tier (its risks, strengths
-    // and category confidences) and the category line donors read in the
-    // library, so regenerating it is a material donor-facing change.
+    // Donors no longer read the reviewer summary or a tier built from it
+    // (decision M-3: lib/donor-brief-view.ts). Regenerating it still revokes
+    // approval, as before: whether it should stop doing so is the founder's
+    // decision, and revoking is the conservative side.
     const revocation = await revokeBriefApprovalForMaterialChange(
       params.id,
       "the AI reviewer summary was regenerated",

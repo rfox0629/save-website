@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { revokeBriefApprovalForMaterialChange } from "@/lib/brief-approval";
 import { runStaffRoute } from "@/lib/staff-route";
 import { generateVoiceAlignmentSummary } from "@/lib/voice-alignment";
 
@@ -29,8 +30,18 @@ export async function POST(
       });
     }
 
+    // The synthesis is what a Brief that includes Voice Alignment shows
+    // donors under Relational Discernment, and its status moves the tier. A
+    // new one after approval is a material change (review item N23): the
+    // approval no longer describes what donors would read.
+    const revocation = await revokeBriefApprovalForMaterialChange(
+      params.id,
+      "the Voice Alignment summary was regenerated",
+    );
+
     return NextResponse.json({
       ok: true,
+      revoked: revocation.revoked,
       state: "generated",
       summary: result.summary,
     });
