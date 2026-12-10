@@ -83,9 +83,10 @@ production entry with no repository file. It is read-only.
 | `20261209142006` | `20261208220000_remove_new_city_fellowship_demo` | `20261208220000_remove_new_city_fellowship_demo.sql` |
 | `20261209210206` | `20261209210000_remove_save_pilot_test_ministry` | `20261209210000_remove_save_pilot_test_ministry.sql` |
 | `20261210171249` | `20261211120000_brief_versions_and_declarations` | `20261211120000_brief_versions_and_declarations.sql` |
+| `20261210232336` | `20261211130000_atomic_brief_review_actions` | `20261211130000_atomic_brief_review_actions.sql` |
 
-Not yet applied: `20261211130000_atomic_brief_review_actions.sql` (awaiting
-the founder's approval).
+Every repository migration is applied in production (checked December 10,
+2026).
 
 `allow_reviewer_notes_to_outlive_reviewer` was applied on its own two minutes
 after `add_attribution_snapshots`; in the repository it is section 7 of
