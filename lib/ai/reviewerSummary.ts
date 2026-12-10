@@ -89,14 +89,23 @@ function buildInquiryPayload(inquiry: InquiryResponse | null) {
     scripture_position: inquiry.scripture_position,
     baptism_position: inquiry.baptism_position,
     annual_revenue_range: inquiry.annual_revenue_range,
-    annual_reach: inquiry.annual_reach,
+    annual_reach_unique_people_12_months: inquiry.annual_reach,
     key_metric: inquiry.key_metric,
     funding_sources: inquiry.funding_sources,
     funding_rationale: inquiry.funding_rationale,
     board_size: inquiry.board_size,
     board_approved_budget: inquiry.board_approved_budget,
     board_compensated: inquiry.board_compensated,
-    files_990: inquiry.files_990,
+    // The ministry's own answer when it has one: "990-N (e-Postcard)" and
+    // "Exempt" have no Yes/No form.
+    files_990:
+      inquiry.raw_data &&
+      typeof inquiry.raw_data === "object" &&
+      !Array.isArray(inquiry.raw_data) &&
+      typeof (inquiry.raw_data as Record<string, unknown>).files_990 ===
+        "string"
+        ? (inquiry.raw_data as Record<string, unknown>).files_990
+        : inquiry.files_990,
     has_references: inquiry.has_references,
     legal_action: inquiry.legal_action,
     moral_failure: inquiry.moral_failure,
@@ -293,47 +302,48 @@ export async function generateReviewerSummary(applicationId: string) {
     diligenceEngagements,
     voiceAlignmentSummary,
   ] = await Promise.all([
-      admin
-        .from("inquiry_responses")
-        .select("*")
-        .eq("application_id", applicationId)
-        .maybeSingle(),
-      admin
-        .from("vetting_responses")
-        .select("*")
-        .eq("application_id", applicationId)
-        .maybeSingle(),
-      admin
-        .from("external_checks")
-        .select("*")
-        .eq("application_id", applicationId)
-        .order("checked_at", { ascending: false }),
-      admin
-        .from("reviewer_notes")
-        .select("*")
-        .eq("application_id", applicationId)
-        .order("created_at", { ascending: false }),
-      admin
-        .from("diligence_engagements")
-        .select("*")
-        .eq("application_id", applicationId)
-        .order("occurred_on", { ascending: false, nullsFirst: false }),
-      // The synthesis, not the responses behind it: respondents are promised
-      // their feedback is never attributed back to them.
-      admin
-        .from("voice_alignment_summaries")
-        .select("*")
-        .eq("application_id", applicationId)
-        .order("generated_at", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-    ]);
+    admin
+      .from("inquiry_responses")
+      .select("*")
+      .eq("application_id", applicationId)
+      .maybeSingle(),
+    admin
+      .from("vetting_responses")
+      .select("*")
+      .eq("application_id", applicationId)
+      .maybeSingle(),
+    admin
+      .from("external_checks")
+      .select("*")
+      .eq("application_id", applicationId)
+      .order("checked_at", { ascending: false }),
+    admin
+      .from("reviewer_notes")
+      .select("*")
+      .eq("application_id", applicationId)
+      .order("created_at", { ascending: false }),
+    admin
+      .from("diligence_engagements")
+      .select("*")
+      .eq("application_id", applicationId)
+      .order("occurred_on", { ascending: false, nullsFirst: false }),
+    // The synthesis, not the responses behind it: respondents are promised
+    // their feedback is never attributed back to them.
+    admin
+      .from("voice_alignment_summaries")
+      .select("*")
+      .eq("application_id", applicationId)
+      .order("generated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
 
   const inquiry = inquiryResponse.data as InquiryResponse | null;
   const vetting = vettingResponse.data as VettingResponse | null;
   const checks = (externalChecks.data ?? []) as ExternalCheck[];
   const notes = (reviewerNotes.data ?? []) as ReviewerNote[];
-  const engagements = (diligenceEngagements.data ?? []) as DiligenceEngagement[];
+  const engagements = (diligenceEngagements.data ??
+    []) as DiligenceEngagement[];
   const alignment = voiceAlignmentSummary.data as {
     generated_at: string | null;
     status: string | null;

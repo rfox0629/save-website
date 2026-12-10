@@ -1,11 +1,16 @@
 import { redirect } from "next/navigation";
 
 import {
-  buildBriefDiligence,
-  type BriefDiligenceItem,
-} from "@/lib/brief-diligence";
-import { getRelationalDiligenceStatus } from "@/lib/diligence";
-import type { DonorRelationalDiligence } from "@/lib/donor-brief-view";
+  buildLiveBriefDocument,
+  getApprovedBriefDocument,
+  getBriefHistory,
+  loadBriefDocumentContext,
+  type BriefHistory,
+} from "@/lib/brief-versions";
+import type {
+  BriefDocumentContext,
+  DonorBriefDocument,
+} from "@/lib/donor-brief-view";
 import { requireReviewerPageAccess } from "@/lib/review";
 import { getRequestBaseUrl } from "@/lib/site-url";
 import {
@@ -15,28 +20,11 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   Applications,
-  DiligenceEngagement,
+  BriefVersion,
   DonorBrief,
-  ExternalCheck,
   Organizations,
-  Score,
   VoiceAlignmentSummaryRecord,
 } from "@/lib/supabase/types";
-
-export type BriefEditorData = {
-  application: Applications;
-  /** When the second reviewer approved this brief, if one has. */
-  approvedAt: string | null;
-  approvedByEmail: string | null;
-  brief: DonorBrief | null;
-  /** The record behind the Brief's "Diligence completed" panel; null if it could not be read. */
-  diligence: BriefDiligenceItem[] | null;
-  /** True when the signed-in reviewer wrote this brief, so cannot approve it. */
-  isAuthor: boolean;
-  isStale: boolean;
-  org: Organizations;
-  publicUrl: string | null;
-};
 
 export type PublicVoiceAlignmentData = {
   generatedAt: string;
@@ -44,205 +32,31 @@ export type PublicVoiceAlignmentData = {
   summary: VoiceAlignmentInsight;
 };
 
-export type PublicBriefData = {
+export type BriefEditorData = {
   application: Applications;
-  brief: DonorBrief;
-  /**
-   * The record behind the Brief's diligence panel, when the caller asked for
-   * it; null if it could not be read.
-   */
-  diligence?: BriefDiligenceItem[] | null;
-  externalChecks: ExternalCheck[];
-  isStale: boolean;
-  latestScore: Score | null;
+  /** When the second reviewer approved this brief, if one has. */
+  approvedAt: string | null;
+  approvedByEmail: string | null;
+  /** The hash of the approved version, if there is one. */
+  approvedHash: string | null;
+  brief: DonorBrief | null;
+  /** Everything around the author's words, for the editor's live preview. */
+  context: BriefDocumentContext | null;
+  /** The signed-in person has a clear Brief-author declaration on record. */
+  hasAuthorDeclaration: boolean;
+  history: BriefHistory | null;
+  /** True when the signed-in reviewer wrote this brief, so cannot approve it. */
+  isAuthor: boolean;
+  /** The Brief as it stands, built exactly as donors would read it. */
+  live: { document: DonorBriefDocument; hash: string } | null;
   org: Organizations;
-  /** Decision B4: whether SAVE has spent in-person time with the leadership. */
-  relationalDiligence: DonorRelationalDiligence;
-  scoreRecommendation: string;
-  scoreSummary: {
-    doctrine: number;
-    external: number;
-    financial: number;
-    fruit: number;
-    governance: number;
-    leadership: number;
-    max: number;
-    total: number;
-  };
-  voiceAlignment: PublicVoiceAlignmentData | null;
+  publicUrl: string | null;
+  /**
+   * The AI Voice Alignment synthesis's insight, offered to the author as a
+   * starting point. Staff only; never part of the donor document.
+   */
+  voiceAlignmentDraft: string | null;
 };
-
-function isBriefStale(
-  applicationUpdatedAt: string | null | undefined,
-  briefGeneratedAt: string | null | undefined,
-) {
-  if (!applicationUpdatedAt || !briefGeneratedAt) {
-    return false;
-  }
-
-  const applicationUpdatedAtMs = Date.parse(applicationUpdatedAt);
-  const briefGeneratedAtMs = Date.parse(briefGeneratedAt);
-
-  if (
-    Number.isNaN(applicationUpdatedAtMs) ||
-    Number.isNaN(briefGeneratedAtMs)
-  ) {
-    return false;
-  }
-
-  return applicationUpdatedAtMs > briefGeneratedAtMs;
-}
-
-export type BriefExportData = PublicBriefData;
-
-function resolvePublicVoiceAlignment(
-  brief: DonorBrief | null,
-  summaryRecord: VoiceAlignmentSummaryRecord | null,
-): PublicVoiceAlignmentData | null {
-  if (!brief?.include_voice_alignment || !summaryRecord) {
-    return null;
-  }
-
-  if (summaryRecord.status === "insufficient_data") {
-    return null;
-  }
-
-  const summary = parseVoiceAlignmentInsight(summaryRecord.summary);
-
-  if (!summary) {
-    return null;
-  }
-
-  return {
-    generatedAt: summaryRecord.generated_at,
-    status: summaryRecord.status,
-    summary,
-  };
-}
-
-function getScoreRecommendation(score: Score | null) {
-  if (!score) {
-    return "Not scored";
-  }
-
-  if (score.is_hard_stop) {
-    return "Hard stop";
-  }
-
-  if ((score.total_score ?? 0) >= 80) {
-    return "Recommend";
-  }
-
-  if ((score.total_score ?? 0) >= 65) {
-    return "Proceed with caution";
-  }
-
-  return "Decline";
-}
-
-function buildScoreSummary(score: Score | null) {
-  return {
-    doctrine: score?.doctrine_score ?? 0,
-    external: score?.external_trust_score ?? 0,
-    financial: score?.financial_score ?? 0,
-    fruit: score?.fruit_score ?? 0,
-    governance: score?.governance_score ?? 0,
-    leadership: score?.leadership_score ?? 0,
-    max: 100,
-    total: score?.total_score ?? 0,
-  };
-}
-
-type AdminClient = ReturnType<typeof createAdminClient>;
-
-function toRelationalDiligence(
-  engagements: DiligenceEngagement[] | null,
-  application: Applications,
-): DonorRelationalDiligence {
-  const status = getRelationalDiligenceStatus(engagements ?? [], application);
-
-  return { exception: status.exception, met: status.met };
-}
-
-/**
- * Reads what the "Diligence completed" panel may claim for an application:
- * counts only, so no record content leaves this function. Returns null when any
- * read fails, so the panel is left out rather than showing a wrong answer.
- */
-async function loadBriefDiligence(
-  admin: AdminClient,
-  application: Applications,
-  brief: DonorBrief | null,
-): Promise<BriefDiligenceItem[] | null> {
-  const applicationId = application.id;
-  const count = { count: "exact", head: true } as const;
-  const results = await Promise.all([
-    admin
-      .from("inquiry_events")
-      .select("id", count)
-      .eq("application_id", applicationId)
-      .eq("kind", "approved"),
-    admin
-      .from("scores")
-      .select("id", count)
-      .eq("application_id", applicationId),
-    admin
-      .from("risk_flags")
-      .select("id", count)
-      .eq("application_id", applicationId)
-      .eq("resolved", false),
-    admin
-      .from("documents")
-      .select("id", count)
-      .eq("application_id", applicationId),
-    admin
-      .from("documents")
-      .select("id", count)
-      .eq("application_id", applicationId)
-      .eq("reviewed", false),
-    admin
-      .from("external_checks")
-      .select("id", count)
-      .eq("application_id", applicationId),
-    admin
-      .from("reviewer_notes")
-      .select("id", count)
-      .eq("application_id", applicationId),
-  ]);
-  const vetting = await admin
-    .from("vetting_responses")
-    .select("submitted_at")
-    .eq("application_id", applicationId)
-    .maybeSingle();
-
-  if (vetting.error || results.some((result) => result.error)) {
-    return null;
-  }
-
-  const [
-    inquiryApprovals,
-    scores,
-    unresolvedFlags,
-    documents,
-    unreviewedDocuments,
-    externalChecks,
-    reviewerNotes,
-  ] = results.map((result) => result.count ?? 0);
-
-  return buildBriefDiligence({
-    applicationStatus: application.status ?? null,
-    briefApproved: Boolean(brief?.approved_by),
-    completeApplicationSubmittedAt: vetting.data?.submitted_at ?? null,
-    decisionRecorded: Boolean(application.decision),
-    documentCount: documents,
-    externalCheckCount: externalChecks,
-    inquiryApprovalRecorded: inquiryApprovals > 0,
-    reviewerNoteCount: reviewerNotes,
-    scoreCount: scores,
-    unresolvedRiskFlagCount: unresolvedFlags,
-    unreviewedDocumentCount: unreviewedDocuments,
-  });
-}
 
 export async function getBriefEditorData(
   applicationId: string,
@@ -260,7 +74,12 @@ export async function getBriefEditorData(
     redirect("/dashboard");
   }
 
-  const [{ data: organization }, { data: brief }] = await Promise.all([
+  const [
+    { data: organization },
+    { data: brief },
+    { data: voiceAlignment },
+    { count: authorDeclarations },
+  ] = await Promise.all([
     admin
       .from("organizations")
       .select("*")
@@ -273,6 +92,18 @@ export async function getBriefEditorData(
       .order("generated_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    admin
+      .from("voice_alignment_summaries")
+      .select("*")
+      .eq("application_id", applicationId)
+      .maybeSingle(),
+    admin
+      .from("assessment_declarations")
+      .select("id", { count: "exact", head: true })
+      .eq("application_id", applicationId)
+      .eq("declarant_id", context.user.id)
+      .eq("role", "brief_author")
+      .eq("has_disqualifying_conflict", false),
   ]);
 
   const resolvedOrganization = organization as Organizations | null;
@@ -283,12 +114,24 @@ export async function getBriefEditorData(
 
   const resolvedBrief = brief as DonorBrief | null;
   const baseUrl = getRequestBaseUrl();
-
-  const diligence = await loadBriefDiligence(
+  const documentContext = await loadBriefDocumentContext(
     admin,
     resolvedApplication,
     resolvedBrief,
   );
+  const live =
+    resolvedBrief && documentContext
+      ? await buildLiveBriefDocument(admin, resolvedApplication, resolvedBrief)
+      : null;
+  const history = resolvedBrief
+    ? await getBriefHistory(admin, resolvedBrief.id)
+    : null;
+  const approvedHash =
+    resolvedBrief?.approved_version_id && history
+      ? (history.versions.find(
+          (version) => version.id === resolvedBrief.approved_version_id,
+        )?.hash ?? null)
+      : null;
 
   let approvedByEmail: string | null = null;
   if (resolvedBrief?.approved_by) {
@@ -298,128 +141,94 @@ export async function getBriefEditorData(
     approvedByEmail = approver.user?.email ?? null;
   }
 
+  const summaryRecord =
+    (voiceAlignment as VoiceAlignmentSummaryRecord | null) ?? null;
+  const insight =
+    summaryRecord && summaryRecord.status !== "insufficient_data"
+      ? parseVoiceAlignmentInsight(summaryRecord.summary)
+      : null;
+
   return {
     application: resolvedApplication,
     approvedAt: resolvedBrief?.approved_at ?? null,
     approvedByEmail,
+    approvedHash,
     brief: resolvedBrief,
-    diligence,
+    context: documentContext,
+    hasAuthorDeclaration: (authorDeclarations ?? 0) > 0,
+    history,
     isAuthor: Boolean(
       resolvedBrief && resolvedBrief.generated_by === context.user.id,
     ),
-    isStale: isBriefStale(
-      resolvedApplication.updated_at,
-      resolvedBrief?.generated_at,
-    ),
+    live,
     org: resolvedOrganization,
     publicUrl:
       resolvedBrief?.published && resolvedBrief.slug
         ? `${baseUrl}/donors/${resolvedBrief.slug}`
         : null,
+    voiceAlignmentDraft: insight?.alignment_insight?.trim() || null,
   };
 }
 
+export type PublishedBrief = {
+  document: DonorBriefDocument;
+  id: string;
+  slug: string;
+  version: BriefVersion;
+};
+
+/**
+ * A published Brief as donors read it: the approved version's snapshot and
+ * nothing else (decisions F-4 and F-7). Null unless the Brief is published,
+ * approved by a second reviewer and names an intact approved version.
+ */
 export async function getPublishedBriefBySlug(
   slug: string,
-  options: { includeDiligence?: boolean } = {},
-): Promise<PublicBriefData | null> {
+): Promise<PublishedBrief | null> {
   const admin = createAdminClient();
   const { data: brief } = await admin
     .from("donor_briefs")
-    .select("*")
+    .select("id, slug, published, approved_by, approved_version_id")
     .eq("slug", slug)
     .eq("published", true)
     // B3: the public brief page is donor-facing, so it carries the same
     // second-reviewer gate as the donor library.
     .not("approved_by", "is", null)
+    .not("approved_version_id", "is", null)
     .maybeSingle();
-  const resolvedBrief = brief as DonorBrief | null;
+  const resolvedBrief = brief as Pick<
+    DonorBrief,
+    "approved_by" | "approved_version_id" | "id" | "published" | "slug"
+  > | null;
 
-  if (!resolvedBrief) {
+  if (!resolvedBrief?.slug) {
     return null;
   }
 
-  const { data: application } = await admin
-    .from("applications")
-    .select("*")
-    .eq("id", resolvedBrief.application_id)
-    .maybeSingle();
-  const resolvedApplication = application as Applications | null;
+  const approved = await getApprovedBriefDocument(admin, resolvedBrief);
 
-  if (!resolvedApplication) {
+  if (!approved) {
     return null;
   }
-
-  const [
-    { data: organization },
-    { data: externalChecks },
-    { data: scores },
-    { data: voiceAlignmentSummary },
-    { data: engagements },
-  ] = await Promise.all([
-    admin
-      .from("organizations")
-      .select("*")
-      .eq("id", resolvedApplication.organization_id)
-      .maybeSingle(),
-    admin
-      .from("external_checks")
-      .select("*")
-      .eq("application_id", resolvedApplication.id)
-      .order("checked_at", { ascending: false }),
-    admin
-      .from("scores")
-      .select("*")
-      .eq("application_id", resolvedApplication.id)
-      .order("calculated_at", { ascending: false }),
-    admin
-      .from("voice_alignment_summaries")
-      .select("*")
-      .eq("application_id", resolvedApplication.id)
-      .maybeSingle(),
-    admin
-      .from("diligence_engagements")
-      .select("*")
-      .eq("application_id", resolvedApplication.id),
-  ]);
-  const resolvedOrganization = organization as Organizations | null;
-  const resolvedExternalChecks = (externalChecks ?? []) as ExternalCheck[];
-  const latestScore = ((scores ?? []) as Score[])[0] ?? null;
-  const resolvedVoiceAlignmentSummary =
-    (voiceAlignmentSummary as VoiceAlignmentSummaryRecord | null) ?? null;
-
-  if (!resolvedOrganization) {
-    return null;
-  }
-
-  const diligence = options.includeDiligence
-    ? await loadBriefDiligence(admin, resolvedApplication, resolvedBrief)
-    : undefined;
 
   return {
-    application: resolvedApplication,
-    brief: resolvedBrief,
-    diligence,
-    externalChecks: resolvedExternalChecks,
-    isStale: isBriefStale(
-      resolvedApplication.updated_at,
-      resolvedBrief.generated_at,
-    ),
-    latestScore,
-    org: resolvedOrganization,
-    relationalDiligence: toRelationalDiligence(
-      (engagements ?? []) as DiligenceEngagement[],
-      resolvedApplication,
-    ),
-    scoreRecommendation: getScoreRecommendation(latestScore),
-    scoreSummary: buildScoreSummary(latestScore),
-    voiceAlignment: resolvePublicVoiceAlignment(
-      resolvedBrief,
-      resolvedVoiceAlignmentSummary,
-    ),
+    document: approved.document,
+    id: resolvedBrief.id,
+    slug: resolvedBrief.slug,
+    version: approved.version,
   };
 }
 
+export type BriefExportData = {
+  document: DonorBriefDocument;
+  /** True only when this exact document is the approved version. */
+  isApproved: boolean;
+};
+
+/**
+ * The staff export: the Brief as it stands now. It is marked as a draft on
+ * every page unless it is exactly the version a second reviewer approved.
+ */
 export async function getBriefExportData(
   applicationId: string,
 ): Promise<BriefExportData> {
@@ -437,77 +246,40 @@ export async function getBriefExportData(
     redirect("/dashboard");
   }
 
-  const [
-    { data: organization },
-    { data: brief },
-    { data: externalChecks },
-    { data: scores },
-    { data: voiceAlignmentSummary },
-    { data: engagements },
-  ] = await Promise.all([
-    admin
-      .from("organizations")
-      .select("*")
-      .eq("id", resolvedApplication.organization_id)
-      .maybeSingle(),
-    admin
-      .from("donor_briefs")
-      .select("*")
-      .eq("application_id", applicationId)
-      .order("generated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-    admin
-      .from("external_checks")
-      .select("*")
-      .eq("application_id", applicationId)
-      .order("checked_at", { ascending: false }),
-    admin
-      .from("scores")
-      .select("*")
-      .eq("application_id", applicationId)
-      .order("calculated_at", { ascending: false }),
-    admin
-      .from("voice_alignment_summaries")
-      .select("*")
-      .eq("application_id", applicationId)
-      .maybeSingle(),
-    admin
-      .from("diligence_engagements")
-      .select("*")
-      .eq("application_id", applicationId),
-  ]);
-
-  const resolvedOrganization = organization as Organizations | null;
+  const { data: brief } = await admin
+    .from("donor_briefs")
+    .select("*")
+    .eq("application_id", applicationId)
+    .order("generated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
   const resolvedBrief = brief as DonorBrief | null;
-  const resolvedExternalChecks = (externalChecks ?? []) as ExternalCheck[];
-  const latestScore = ((scores ?? []) as Score[])[0] ?? null;
-  const resolvedVoiceAlignmentSummary =
-    (voiceAlignmentSummary as VoiceAlignmentSummaryRecord | null) ?? null;
 
-  if (!resolvedOrganization || !resolvedBrief) {
+  if (!resolvedBrief) {
     redirect(`/applications/${applicationId}/brief`);
   }
 
-  return {
-    application: resolvedApplication,
-    brief: resolvedBrief,
-    externalChecks: resolvedExternalChecks,
-    isStale: isBriefStale(
-      resolvedApplication.updated_at,
-      resolvedBrief.generated_at,
-    ),
-    latestScore,
-    org: resolvedOrganization,
-    relationalDiligence: toRelationalDiligence(
-      (engagements ?? []) as DiligenceEngagement[],
-      resolvedApplication,
-    ),
-    scoreRecommendation: getScoreRecommendation(latestScore),
-    scoreSummary: buildScoreSummary(latestScore),
-    voiceAlignment: resolvePublicVoiceAlignment(
-      resolvedBrief,
-      resolvedVoiceAlignmentSummary,
-    ),
-  };
+  const live = await buildLiveBriefDocument(
+    admin,
+    resolvedApplication,
+    resolvedBrief,
+  );
+
+  if (!live) {
+    redirect(`/applications/${applicationId}/brief`);
+  }
+
+  let isApproved = false;
+  if (resolvedBrief.approved_by && resolvedBrief.approved_version_id) {
+    const { data: version } = await admin
+      .from("brief_versions")
+      .select("content_hash")
+      .eq("id", resolvedBrief.approved_version_id)
+      .maybeSingle();
+    isApproved =
+      (version as Pick<BriefVersion, "content_hash"> | null)?.content_hash ===
+      live.hash;
+  }
+
+  return { document: live.document, isApproved };
 }

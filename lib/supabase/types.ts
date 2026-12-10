@@ -19,6 +19,202 @@ export type Database = {
   };
   public: {
     Tables: {
+      assessment_declarations: {
+        Row: {
+          application_id: string;
+          application_status: string | null;
+          brief_version_id: string | null;
+          declarant_email: string | null;
+          declarant_id: string;
+          declarant_name: string | null;
+          declared_at: string;
+          has_disqualifying_conflict: boolean;
+          id: string;
+          relationships: string;
+          role: "assessment_lead" | "brief_author" | "second_reviewer";
+          stage:
+            | "inquiry_approval"
+            | "formal_decision"
+            | "publication"
+            | "brief_authoring"
+            | "brief_approval"
+            | "brief_send_back";
+        };
+        Insert: {
+          application_id: string;
+          application_status?: string | null;
+          brief_version_id?: string | null;
+          declarant_email?: string | null;
+          declarant_id: string;
+          declarant_name?: string | null;
+          declared_at?: string;
+          has_disqualifying_conflict: boolean;
+          id?: string;
+          relationships: string;
+          role: "assessment_lead" | "brief_author" | "second_reviewer";
+          stage:
+            | "inquiry_approval"
+            | "formal_decision"
+            | "publication"
+            | "brief_authoring"
+            | "brief_approval"
+            | "brief_send_back";
+        };
+        Update: {
+          application_id?: string;
+          application_status?: string | null;
+          brief_version_id?: string | null;
+          declarant_email?: string | null;
+          declarant_id?: string;
+          declarant_name?: string | null;
+          declared_at?: string;
+          has_disqualifying_conflict?: boolean;
+          id?: string;
+          relationships?: string;
+          role?: "assessment_lead" | "brief_author" | "second_reviewer";
+          stage?:
+            | "inquiry_approval"
+            | "formal_decision"
+            | "publication"
+            | "brief_authoring"
+            | "brief_approval"
+            | "brief_send_back";
+        };
+        Relationships: [
+          {
+            foreignKeyName: "assessment_declarations_application_id_fkey";
+            columns: ["application_id"];
+            isOneToOne: false;
+            referencedRelation: "applications";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "assessment_declarations_brief_version_id_fkey";
+            columns: ["brief_version_id"];
+            isOneToOne: false;
+            referencedRelation: "brief_versions";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      brief_approval_events: {
+        Row: {
+          actor_email: string | null;
+          actor_id: string | null;
+          actor_name: string | null;
+          application_id: string;
+          brief_id: string;
+          created_at: string;
+          event: "approved" | "withdrawn" | "changes_requested";
+          id: string;
+          reason: string | null;
+          version_id: string | null;
+        };
+        Insert: {
+          actor_email?: string | null;
+          actor_id?: string | null;
+          actor_name?: string | null;
+          application_id: string;
+          brief_id: string;
+          created_at?: string;
+          event: "approved" | "withdrawn" | "changes_requested";
+          id?: string;
+          reason?: string | null;
+          version_id?: string | null;
+        };
+        Update: {
+          actor_email?: string | null;
+          actor_id?: string | null;
+          actor_name?: string | null;
+          application_id?: string;
+          brief_id?: string;
+          created_at?: string;
+          event?: "approved" | "withdrawn" | "changes_requested";
+          id?: string;
+          reason?: string | null;
+          version_id?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "brief_approval_events_application_id_fkey";
+            columns: ["application_id"];
+            isOneToOne: false;
+            referencedRelation: "applications";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "brief_approval_events_brief_id_fkey";
+            columns: ["brief_id"];
+            isOneToOne: false;
+            referencedRelation: "donor_briefs";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "brief_approval_events_version_id_fkey";
+            columns: ["version_id"];
+            isOneToOne: false;
+            referencedRelation: "brief_versions";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      brief_versions: {
+        Row: {
+          application_id: string;
+          brief_id: string;
+          content: Json;
+          content_hash: string;
+          created_actor_email: string | null;
+          created_actor_name: string | null;
+          created_at: string;
+          created_by: string | null;
+          id: string;
+          reason: string | null;
+          version: number;
+        };
+        Insert: {
+          application_id: string;
+          brief_id: string;
+          content: Json;
+          content_hash: string;
+          created_actor_email?: string | null;
+          created_actor_name?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          reason?: string | null;
+          version: number;
+        };
+        Update: {
+          application_id?: string;
+          brief_id?: string;
+          content?: Json;
+          content_hash?: string;
+          created_actor_email?: string | null;
+          created_actor_name?: string | null;
+          created_at?: string;
+          created_by?: string | null;
+          id?: string;
+          reason?: string | null;
+          version?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "brief_versions_application_id_fkey";
+            columns: ["application_id"];
+            isOneToOne: false;
+            referencedRelation: "applications";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "brief_versions_brief_id_fkey";
+            columns: ["brief_id"];
+            isOneToOne: false;
+            referencedRelation: "donor_briefs";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       applications: {
         Row: {
           ai_summary: string | null;
@@ -295,6 +491,7 @@ export type Database = {
           approved_actor_id: string | null;
           approved_actor_name: string | null;
           approved_at: string | null;
+          approved_version_id: string | null;
           approved_by: string | null;
           cautions: string[];
           commendations: string[];
@@ -320,6 +517,7 @@ export type Database = {
           reviewed_actor_name: string | null;
           reviewed_actor_email: string | null;
           slug: string | null;
+          voice_alignment_statement: string | null;
         };
         Insert: {
           application_id: string;
@@ -327,6 +525,7 @@ export type Database = {
           approved_actor_id?: string | null;
           approved_actor_name?: string | null;
           approved_at?: string | null;
+          approved_version_id?: string | null;
           approved_by?: string | null;
           cautions?: string[];
           commendations?: string[];
@@ -352,6 +551,7 @@ export type Database = {
           reviewed_actor_name?: string | null;
           reviewed_actor_email?: string | null;
           slug?: string | null;
+          voice_alignment_statement?: string | null;
         };
         Update: {
           application_id?: string;
@@ -359,6 +559,7 @@ export type Database = {
           approved_actor_id?: string | null;
           approved_actor_name?: string | null;
           approved_at?: string | null;
+          approved_version_id?: string | null;
           approved_by?: string | null;
           cautions?: string[];
           commendations?: string[];
@@ -384,6 +585,7 @@ export type Database = {
           reviewed_actor_name?: string | null;
           reviewed_actor_email?: string | null;
           slug?: string | null;
+          voice_alignment_statement?: string | null;
         };
         Relationships: [
           {
@@ -1641,6 +1843,12 @@ export type Document = Database["public"]["Tables"]["documents"]["Row"];
 export type ExternalCheck =
   Database["public"]["Tables"]["external_checks"]["Row"];
 export type DonorBrief = Database["public"]["Tables"]["donor_briefs"]["Row"];
+export type BriefVersion =
+  Database["public"]["Tables"]["brief_versions"]["Row"];
+export type BriefApprovalEvent =
+  Database["public"]["Tables"]["brief_approval_events"]["Row"];
+export type AssessmentDeclaration =
+  Database["public"]["Tables"]["assessment_declarations"]["Row"];
 export type DonorRequest =
   Database["public"]["Tables"]["donor_requests"]["Row"];
 export type Profile = Database["public"]["Tables"]["profiles"]["Row"];

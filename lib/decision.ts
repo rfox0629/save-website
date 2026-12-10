@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { ForbiddenError } from "@/lib/access-error";
 import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
 import { canRecordDecision } from "@/lib/brief-review";
+import { requireClearDeclaration } from "@/lib/declarations";
 import { assertSaveDecision } from "@/lib/decision-shared";
 import { requireReviewerMutationAccess } from "@/lib/review";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -27,6 +28,7 @@ import type { DonorBrief } from "@/lib/supabase/types";
 
 export async function recordSaveDecision(params: {
   applicationId: string;
+  declaration?: unknown;
   decision: unknown;
   notes: unknown;
 }) {
@@ -53,7 +55,7 @@ export async function recordSaveDecision(params: {
 
   const { data } = await admin
     .from("donor_briefs")
-    .select("approved_at, review_outcome")
+    .select("approved_at, approved_version_id, review_outcome")
     .eq("application_id", params.applicationId)
     .order("generated_at", { ascending: false })
     .limit(1)
@@ -64,8 +66,34 @@ export async function recordSaveDecision(params: {
   );
 
   if (!gate.allowed) {
-    throw new Error(gate.reason ?? "This application is not ready for a decision.");
+    throw new Error(
+      gate.reason ?? "This application is not ready for a decision.",
+    );
   }
+
+  const { data: applicationRow } = await admin
+    .from("applications")
+    .select("status")
+    .eq("id", params.applicationId)
+    .maybeSingle();
+
+  // The assessment lead declares any conflict of interest before recording
+  // SAVE's decision, every time; the record names the approved version.
+  await requireClearDeclaration({
+    admin,
+    applicationId: params.applicationId,
+    applicationStatus:
+      (applicationRow as { status: string | null } | null)?.status ?? null,
+    briefVersionId:
+      (data as { approved_version_id: string | null } | null)
+        ?.approved_version_id ?? null,
+    declaration: params.declaration,
+    everyTime: true,
+    profile,
+    role: "assessment_lead",
+    stage: "formal_decision",
+    user,
+  });
 
   const { error } = await db
     .from("applications")

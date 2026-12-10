@@ -1,39 +1,51 @@
+import type { BriefDiligenceItem } from "@/lib/brief-diligence";
+import { getBriefRationale } from "@/lib/brief-shared";
 import { getSaveTier, type SaveTier } from "@/lib/save-tier";
 import type { DonorBrief, ExternalCheck } from "@/lib/supabase/types";
 
 /**
- * What a donor reads about one assessment, built only from the SAVE Brief the
- * author wrote and an independent second reviewer approved (decision M-3,
- * review item N1).
+ * The SAVE Brief as one document (founder decision F-4).
  *
- * The AI reviewer summary (its executive summary, strengths, risks, category
- * confidences, follow-up questions and its own recommendation label) is a
- * staff triage aid. It never reaches a donor, directly or through the tier:
- * otherwise donors would read words no one approved. This module takes no
- * AI summary as input, so no donor view built from it can show one.
+ * The second reviewer approves a `DonorBriefDocument`, a snapshot of it is
+ * kept as a read-only version (F-7), and donors read that snapshot: the same
+ * document, rendered by the same component, everywhere. Staff therefore
+ * approve exactly what donors see.
  *
- * Kept free of server-only imports so it can be unit tested.
+ * Everything in the document comes from the Brief the author wrote, the
+ * record of what SAVE did, and fixed sentences. The AI reviewer summary and
+ * the AI Voice Alignment synthesis are staff aids and are never inputs here
+ * (decision M-3, review item N1).
+ *
+ * Kept free of server-only imports so it can be unit tested and used by the
+ * Brief editor's live preview.
  */
-
-type ApprovedBriefFields = Pick<
-  DonorBrief,
-  "cautions" | "commendations" | "ministry_description" | "recommendation_level"
->;
 
 export type DonorRelationalDiligence = {
   exception: string | null;
   met: boolean;
 };
 
+type VoiceAlignmentStatus =
+  | "aligned"
+  | "insufficient_data"
+  | "misaligned"
+  | "partially_aligned";
+
+type ApprovedBriefFields = Pick<
+  DonorBrief,
+  "cautions" | "commendations" | "ministry_description" | "recommendation_level"
+>;
+
 function nonEmpty(items: string[] | null | undefined) {
-  return (items ?? []).filter((item) => item.trim());
+  return (items ?? []).map((item) => item.trim()).filter(Boolean);
 }
 
 /**
  * The tier a donor sees. Its inputs are the approved recommendation level,
  * the approved commendations and cautions, the Voice Alignment status the
- * Brief includes, and the in-person rule (decision B4), applied on every
- * donor view so the library, the Brief and the comparison agree.
+ * Brief includes, and the in-person rule (decision B4). Whether the tier stays
+ * at all is the open decision M-1; until then it is part of the approved
+ * document, so the approver sees it too.
  */
 export function getDonorSaveTier({
   brief,
@@ -42,12 +54,7 @@ export function getDonorSaveTier({
 }: {
   brief: ApprovedBriefFields;
   relationalDiligence: DonorRelationalDiligence | null;
-  voiceAlignmentStatus:
-    | "aligned"
-    | "insufficient_data"
-    | "misaligned"
-    | "partially_aligned"
-    | null;
+  voiceAlignmentStatus: VoiceAlignmentStatus | null;
 }): SaveTier {
   return getSaveTier({
     recommendation: brief.recommendation_level,
@@ -60,68 +67,103 @@ export function getDonorSaveTier({
   });
 }
 
-export type ApprovedBriefContent = {
-  cautions: string[];
-  commendations: string[];
-  description: string | null;
-  recommendation: string | null;
-};
+/* ------------------------------------------------------------------------ */
+/* External checks (founder decision F-5)                                    */
+/* ------------------------------------------------------------------------ */
 
-/** The approved Brief's own words, and nothing else. */
-export function getApprovedBriefContent(
-  brief: ApprovedBriefFields,
-): ApprovedBriefContent {
-  const description = brief.ministry_description?.trim() || null;
+export type DonorCheckResult =
+  | "Verified"
+  | "No findings"
+  | "Potential concern"
+  | "Not performed";
 
-  return {
-    cautions: nonEmpty(brief.cautions),
-    commendations: nonEmpty(brief.commendations),
-    description,
-    recommendation: brief.recommendation_level ?? null,
-  };
-}
-
-export type DonorExternalSignal = {
+export type DonorCheckRow = {
   label: string;
-  status: string;
-  summary: string;
+  result: DonorCheckResult;
+  sentence: string;
 };
 
-/**
- * The checks a donor may see, in a fixed order, with what each one looks at.
- * The check's own summary is not shown: it is either a note for staff (for
- * example that a lookup needs a manual check) or AI-written text (the
- * reputation search), and neither is wording a second reviewer approved.
- */
-const DONOR_SIGNAL_SOURCES = [
+export const NOT_PERFORMED_SENTENCE =
+  "This check was not performed for this Brief.";
+
+export const NO_FINDINGS_NOTE =
+  "“No findings” means SAVE's search found nothing to report. It does not guarantee the absence of risk.";
+
+type CheckSentences = {
+  fail?: [DonorCheckResult, string];
+  flag: [DonorCheckResult, string];
+  /** `not_applicable` that is a real result (only Charity Navigator). */
+  notApplicable?: [DonorCheckResult, string];
+  pass: [DonorCheckResult, string];
+};
+
+/** The four checks, in a fixed order, each with fixed sentences. */
+const DONOR_CHECKS: Array<{
+  label: string;
+  sentences: CheckSentences;
+  source: string;
+}> = [
   {
     label: "IRS",
+    sentences: {
+      fail: [
+        "Potential concern",
+        "SAVE could not confirm current tax-exempt status in the IRS record; see Areas for donor awareness.",
+      ],
+      flag: [
+        "Potential concern",
+        "The IRS record needs follow-up; see Areas for donor awareness.",
+      ],
+      pass: ["Verified", "The IRS lists the ministry as tax-exempt."],
+    },
     source: "irs_teos",
-    summary: "The ministry's tax-exempt status in the IRS record.",
   },
   {
     label: "Charity Navigator",
+    sentences: {
+      flag: [
+        "Potential concern",
+        "Charity Navigator's information needs follow-up; see Areas for donor awareness.",
+      ],
+      // Charity Navigator records "not_applicable" when the ministry is not
+      // listed or not rated: the lookup ran and found nothing to report.
+      notApplicable: [
+        "No findings",
+        "Not rated by Charity Navigator. Most smaller ministries are not rated.",
+      ],
+      pass: ["Verified", "Rated by Charity Navigator."],
+    },
     source: "charity_navigator",
-    summary: "The ministry's Charity Navigator rating.",
   },
   {
     label: "Website",
+    sentences: {
+      flag: [
+        "Potential concern",
+        "Some website information did not match what the ministry told SAVE; see Areas for donor awareness.",
+      ],
+      pass: [
+        "Verified",
+        "The ministry's website is live and matches what it told SAVE.",
+      ],
+    },
     source: "website",
-    summary: "The ministry's public website.",
   },
   {
-    label: "Reputation",
+    label: "Public reports",
+    sentences: {
+      flag: [
+        "Potential concern",
+        "A public search found reports SAVE reviewed; see Areas for donor awareness.",
+      ],
+      pass: [
+        "No findings",
+        "A search of public news sources found no adverse reports.",
+      ],
+    },
     source: "news_search",
-    summary: "A search of public news and reputation sources.",
   },
-] as const;
-
-/** Plain words for the three results a check can reach. */
-const DONOR_SIGNAL_STATUS: Record<string, string> = {
-  fail: "Did not pass",
-  flag: "Flagged for review",
-  pass: "Passed",
-};
+];
 
 /**
  * A lookup that did not complete records why in its raw result. It was not
@@ -129,7 +171,7 @@ const DONOR_SIGNAL_STATUS: Record<string, string> = {
  */
 const NOT_RUN_MARKERS = new Set(["manual_review", "not_configured"]);
 
-function checkWasNotRun(check: ExternalCheck) {
+function checkWasNotRun(check: Pick<ExternalCheck, "raw_result">) {
   const raw =
     check.raw_result &&
     typeof check.raw_result === "object" &&
@@ -141,27 +183,270 @@ function checkWasNotRun(check: ExternalCheck) {
 }
 
 /**
- * External Signals for a donor (review item N21): only checks that were run
- * and reached pass, flag or fail, in plain words. Never a raw status code
- * such as "NOT_CONFIGURED" and never a check's internal note.
+ * The External checks rows of a Brief: always the same four, each with a
+ * result and a fixed sentence. A check that did not run, or whose result is
+ * not one SAVE can state, is "Not performed": the Brief never implies a check
+ * ran when it did not. No check's own summary is shown (it is a staff note or
+ * AI-written text).
  *
  * `checks` must be newest first: the latest check for each source is used.
  */
-export function getDonorExternalSignals(
-  checks: ExternalCheck[],
-): DonorExternalSignal[] {
-  return DONOR_SIGNAL_SOURCES.flatMap(({ label, source, summary }) => {
+export function getDonorCheckRows(
+  checks: Array<Pick<ExternalCheck, "raw_result" | "source" | "status">>,
+): DonorCheckRow[] {
+  return DONOR_CHECKS.map(({ label, sentences, source }) => {
     const check = checks.find((item) => item.source === source);
+    let outcome: [DonorCheckResult, string] | undefined;
 
-    if (!check || checkWasNotRun(check)) {
-      return [];
+    if (check && !checkWasNotRun(check)) {
+      switch (check.status) {
+        case "pass":
+          outcome = sentences.pass;
+          break;
+        case "flag":
+          outcome = sentences.flag;
+          break;
+        case "fail":
+          outcome = sentences.fail ?? sentences.flag;
+          break;
+        case "not_applicable":
+          outcome = sentences.notApplicable;
+          break;
+        default:
+          outcome = undefined;
+      }
     }
 
-    const status = DONOR_SIGNAL_STATUS[check.status];
+    const [result, sentence] = outcome ?? [
+      "Not performed" as const,
+      NOT_PERFORMED_SENTENCE,
+    ];
 
-    return status ? [{ label, status, summary }] : [];
+    return { label, result, sentence };
   });
 }
+
+export function hasPotentialConcern(rows: DonorCheckRow[]) {
+  return rows.some((row) => row.result === "Potential concern");
+}
+
+/* ------------------------------------------------------------------------ */
+/* The Brief document (F-4)                                                  */
+/* ------------------------------------------------------------------------ */
+
+export const ABOUT_THIS_BRIEF =
+  "Written by one SAVE reviewer and independently approved by a second. A Brief reflects what SAVE found as of the date above; it is guidance for donors, not a guarantee.";
+
+/**
+ * Diligence lines that describe the approval itself or what follows it. They
+ * cannot be part of what the reviewer approves (approving would change the
+ * document being approved), and every Brief a donor can read is approved and
+ * decided, so they are left out of the document.
+ */
+const POST_APPROVAL_DILIGENCE = new Set([
+  "Approved by a second reviewer",
+  "Formal decision recorded",
+]);
+
+export type DonorBriefDocument = {
+  /** Bumped if the document's shape changes, so old snapshots still render. */
+  schemaVersion: 1;
+  organization: {
+    focus: string[];
+    founded: number | null;
+    location: string;
+    name: string;
+  };
+  headline: string | null;
+  /** "March 2027": the month the Brief's current wording was written. */
+  assessedOn: string | null;
+  recommendation: {
+    level: string | null;
+    rationale: string;
+  };
+  saveTier: SaveTier;
+  summary: string | null;
+  commendations: string[];
+  cautions: string[];
+  /** The author's approved Voice Alignment statement, or null when not included. */
+  voiceAlignment: string | null;
+  externalChecks: {
+    /** "March 2027": when the latest check ran; null when none did. */
+    asOf: string | null;
+    rows: DonorCheckRow[];
+  };
+  /** Null when the record could not be read: the Brief never claims what it cannot show. */
+  diligence: BriefDiligenceItem[] | null;
+  about: string;
+};
+
+/** What the Brief's author controls. */
+export type BriefDocumentContent = {
+  cautions: string[] | null;
+  commendations: string[] | null;
+  /** When the current wording was written (`donor_briefs.generated_at`). */
+  generated_at: string | null;
+  headline: string | null;
+  include_voice_alignment: boolean;
+  ministry_description: string | null;
+  rationale?: string | null;
+  recommendation_level: string | null;
+  voice_alignment_statement: string | null;
+};
+
+/** What SAVE's record supplies around the author's words. */
+export type BriefDocumentContext = {
+  checks: Array<
+    Pick<ExternalCheck, "checked_at" | "raw_result" | "source" | "status">
+  >;
+  diligence: BriefDiligenceItem[] | null;
+  organization: {
+    focus: string[];
+    founded: number | null;
+    location: string;
+    name: string;
+  };
+  relationalDiligence: DonorRelationalDiligence | null;
+  /** The Voice Alignment status on record; it moves the tier when the Brief includes Voice Alignment. */
+  voiceAlignmentStatus: VoiceAlignmentStatus | null;
+};
+
+export function formatMonthYear(value: string | null | undefined) {
+  if (!value) {
+    return null;
+  }
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+
+  return new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    timeZone: "UTC",
+    year: "numeric",
+  }).format(date);
+}
+
+function latestCheckDate(checks: BriefDocumentContext["checks"]) {
+  const times = checks
+    .map((check) => Date.parse(check.checked_at ?? ""))
+    .filter((time) => !Number.isNaN(time));
+
+  return times.length > 0 ? new Date(Math.max(...times)).toISOString() : null;
+}
+
+export function buildDonorBriefDocument(
+  context: BriefDocumentContext,
+  content: BriefDocumentContent,
+): DonorBriefDocument {
+  const cautions = nonEmpty(content.cautions);
+  const commendations = nonEmpty(content.commendations);
+  const statement = content.voice_alignment_statement?.trim() || null;
+  const includesVoiceAlignment = content.include_voice_alignment && statement;
+  const rows = getDonorCheckRows(context.checks);
+
+  return {
+    schemaVersion: 1,
+    organization: {
+      focus: [...context.organization.focus],
+      founded: context.organization.founded,
+      location: context.organization.location,
+      name: context.organization.name,
+    },
+    headline: content.headline?.trim() || null,
+    assessedOn: formatMonthYear(content.generated_at),
+    recommendation: {
+      level: content.recommendation_level ?? null,
+      rationale:
+        content.rationale?.trim() ||
+        getBriefRationale(content.recommendation_level, cautions),
+    },
+    saveTier: getDonorSaveTier({
+      brief: {
+        cautions,
+        commendations,
+        ministry_description: content.ministry_description,
+        recommendation_level: content.recommendation_level,
+      },
+      relationalDiligence: context.relationalDiligence,
+      voiceAlignmentStatus: includesVoiceAlignment
+        ? context.voiceAlignmentStatus
+        : null,
+    }),
+    summary: content.ministry_description?.trim() || null,
+    commendations,
+    cautions,
+    voiceAlignment: includesVoiceAlignment ? statement : null,
+    externalChecks: {
+      asOf: formatMonthYear(latestCheckDate(context.checks)),
+      rows,
+    },
+    diligence: context.diligence
+      ? context.diligence
+          .filter((item) => !POST_APPROVAL_DILIGENCE.has(item.label))
+          .map((item) => ({ done: item.done, label: item.label }))
+      : null,
+    about: ABOUT_THIS_BRIEF,
+  };
+}
+
+/**
+ * JSON with object keys in sorted order, so the same document always gives
+ * the same text, whatever order its keys were built in.
+ */
+export function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableStringify(item)).join(",")}]`;
+  }
+
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
+
+    return `{${entries
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableStringify(item)}`)
+      .join(",")}}`;
+  }
+
+  return JSON.stringify(value ?? null);
+}
+
+/**
+ * Reads a stored snapshot back as a document. Returns null for anything that
+ * is not one, so a donor view fails closed rather than rendering a fragment.
+ */
+export function parseDonorBriefDocument(
+  value: unknown,
+): DonorBriefDocument | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+
+  const doc = value as Partial<DonorBriefDocument>;
+
+  if (
+    doc.schemaVersion !== 1 ||
+    !doc.organization ||
+    typeof doc.organization.name !== "string" ||
+    !doc.recommendation ||
+    !Array.isArray(doc.commendations) ||
+    !Array.isArray(doc.cautions) ||
+    !doc.externalChecks ||
+    !Array.isArray(doc.externalChecks.rows) ||
+    typeof doc.about !== "string"
+  ) {
+    return null;
+  }
+
+  return doc as DonorBriefDocument;
+}
+
+/* ------------------------------------------------------------------------ */
+/* Library cards (founder decision F-6)                                      */
+/* ------------------------------------------------------------------------ */
 
 /**
  * The first `maxSentences` whole sentences of an approved text. A sentence is
@@ -185,127 +470,41 @@ export function getLeadingSentences(
     .join(" ");
 }
 
-type CardScore = {
-  doctrine_score: number | null;
-  external_trust_score: number | null;
-  financial_score: number | null;
-  fruit_score: number | null;
-  governance_score: number | null;
-  leadership_score: number | null;
-  total_score: number | null;
-};
-
-type CardVoiceAlignment = {
-  alignment_insight: string;
-  external_summary: { themes: string[] };
-  internal_summary: { themes: string[] };
-};
-
 /**
- * One row of the donor library, as the browser receives it (review item
- * N24). Every field here is displayed; nothing else is sent. In particular no
- * AI reviewer summary, no application record, no full Voice Alignment
- * synthesis and no reviewer identity.
+ * One card in the donor library, as the browser receives it (F-6, N24).
+ * Every field is displayed; nothing else is sent. There is no flag count,
+ * score, Voice Alignment theme or reviewer identity: detailed findings live
+ * in the Brief, in the approved words.
  */
 export type PublishedBriefCard = {
-  /** Approved cautions and commendations, each sentence in full (N22). */
-  cautions: string[];
-  commendations: string[];
-  /** The opening sentences of the approved description, never cut mid-sentence. */
-  executiveSummary: string | null;
-  headline: string | null;
-  highestRiskSeverity: "hard_stop" | "high" | "low" | "medium" | null;
+  assessedOn: string | null;
+  focus: string[];
   id: string;
-  organization: { legal_name: string; primary_focus: string[] | null };
-  recommendationLabel: string;
-  reviewedAt: string | null;
-  riskFlagCount: number;
-  saveTier: SaveTier;
-  score: CardScore | null;
-  slug: string | null;
-  voiceAlignment: {
-    externalThemes: string[];
-    /** The first sentence of the alignment insight, the only part shown. */
-    insight: string | null;
-    internalThemes: string[];
-    status: "aligned" | "misaligned" | "partially_aligned";
-  } | null;
+  location: string;
+  name: string;
+  recommendation: string | null;
+  slug: string;
+  /** The first full sentence of the approved summary. */
+  summary: string | null;
 };
 
 export function buildPublishedBriefCard({
-  brief,
-  highestRiskSeverity,
-  organization,
-  relationalDiligence,
-  riskFlagCount,
-  score,
-  scoreRecommendation,
-  voiceAlignment,
+  document,
+  id,
+  slug,
 }: {
-  brief: ApprovedBriefFields &
-    Pick<
-      DonorBrief,
-      "generated_at" | "headline" | "id" | "published_at" | "slug"
-    >;
-  highestRiskSeverity: PublishedBriefCard["highestRiskSeverity"];
-  organization: PublishedBriefCard["organization"];
-  relationalDiligence: DonorRelationalDiligence | null;
-  riskFlagCount: number;
-  score: CardScore | null;
-  /** The score's own label, shown only when the Brief has no level. */
-  scoreRecommendation: string;
-  voiceAlignment: {
-    status: "aligned" | "misaligned" | "partially_aligned";
-    summary: CardVoiceAlignment;
-  } | null;
+  document: DonorBriefDocument;
+  id: string;
+  slug: string;
 }): PublishedBriefCard {
-  const approved = getApprovedBriefContent(brief);
-
   return {
-    cautions: approved.cautions,
-    commendations: approved.commendations,
-    executiveSummary: getLeadingSentences(approved.description, 2),
-    headline: brief.headline,
-    highestRiskSeverity,
-    id: brief.id,
-    organization: {
-      legal_name: organization.legal_name,
-      primary_focus: organization.primary_focus,
-    },
-    recommendationLabel: brief.recommendation_level ?? scoreRecommendation,
-    reviewedAt: brief.published_at ?? brief.generated_at,
-    riskFlagCount,
-    saveTier: getDonorSaveTier({
-      brief,
-      relationalDiligence,
-      voiceAlignmentStatus: voiceAlignment?.status ?? null,
-    }),
-    score: score
-      ? {
-          doctrine_score: score.doctrine_score,
-          external_trust_score: score.external_trust_score,
-          financial_score: score.financial_score,
-          fruit_score: score.fruit_score,
-          governance_score: score.governance_score,
-          leadership_score: score.leadership_score,
-          total_score: score.total_score,
-        }
-      : null,
-    slug: brief.slug,
-    voiceAlignment: voiceAlignment
-      ? {
-          externalThemes: nonEmpty(
-            voiceAlignment.summary.external_summary.themes,
-          ),
-          insight: getLeadingSentences(
-            voiceAlignment.summary.alignment_insight,
-            1,
-          ),
-          internalThemes: nonEmpty(
-            voiceAlignment.summary.internal_summary.themes,
-          ),
-          status: voiceAlignment.status,
-        }
-      : null,
+    assessedOn: document.assessedOn,
+    focus: [...document.organization.focus],
+    id,
+    location: document.organization.location,
+    name: document.organization.name,
+    recommendation: document.recommendation.level,
+    slug,
+    summary: getLeadingSentences(document.summary, 1),
   };
 }

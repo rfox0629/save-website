@@ -1,4 +1,4 @@
-import { SaveBriefV1 } from "@/components/brief/save-brief-v1";
+import { SaveBrief } from "@/components/brief/save-brief";
 import { InquiryForm } from "@/components/forms/inquiry-form";
 import {
   MinistryNav,
@@ -18,7 +18,7 @@ import {
   type PreviewStage,
 } from "@/lib/preview-demonstration";
 import {
-  demonstrationBrief,
+  demonstrationBriefDocument,
   type PreviewSubject,
 } from "@/lib/preview-view-model";
 import { vettingStepTitles } from "@/lib/vetting";
@@ -126,9 +126,19 @@ export function MinistryPreview({
     key === "overview" ? base : `${base}?view=${key}`;
   const nav = {
     extra: [
-      { active: view === "progress", href: href("progress"), label: "Assessment progress" },
+      {
+        active: view === "progress",
+        href: href("progress"),
+        label: "Assessment progress",
+      },
       ...(demo?.brief
-        ? [{ active: view === "brief", href: href("brief"), label: "SAVE Brief" }]
+        ? [
+            {
+              active: view === "brief",
+              href: href("brief"),
+              label: "SAVE Brief",
+            },
+          ]
         : []),
     ],
     hrefs: {
@@ -165,7 +175,7 @@ export function MinistryPreview({
     );
   }
 
-  const brief = demo ? demonstrationBrief(preview, demo) : null;
+  const brief = demo ? demonstrationBriefDocument(preview, demo) : null;
   if (view === "brief" && demo && brief) {
     return (
       <main className="min-h-screen px-4 py-8">
@@ -173,18 +183,16 @@ export function MinistryPreview({
           <MinistryNav active={null} preview={nav} />
           <DemonstrationNotice />
         </div>
-        <SaveBriefV1
-          brief={brief}
-          externalChecks={[]}
-          org={org}
+        <SaveBrief
+          document={brief}
           titleClassName="font-[family-name:var(--font-auth-serif)]"
-          voiceAlignment={null}
         />
       </main>
     );
   }
 
-  const findings = demo?.findings.filter((item) => item.kind !== "recommendation") ?? [];
+  const findings =
+    demo?.findings.filter((item) => item.kind !== "recommendation") ?? [];
   const recommendations =
     demo?.findings.filter((item) => item.kind === "recommendation") ?? [];
 
@@ -235,10 +243,19 @@ export function MinistryPreview({
                       ))}
                     </ul>
                   </Section>
-                  <Section eyebrow={current ? "Still to come, and from whom" : "Waiting on the ministry"}>
+                  <Section
+                    eyebrow={
+                      current
+                        ? "Still to come, and from whom"
+                        : "Waiting on the ministry"
+                    }
+                  >
                     <ul className="space-y-2 text-sm leading-6 text-[#344054]">
                       {demo.pending.map((item) => (
-                        <li className="flex justify-between gap-4" key={item.item}>
+                        <li
+                          className="flex justify-between gap-4"
+                          key={item.item}
+                        >
                           <span>{item.item}</span>
                           <span className="shrink-0 text-xs font-semibold text-[#7088A5]">
                             {item.owner}
@@ -266,8 +283,15 @@ export function MinistryPreview({
         ) : null}
 
         {view === "progress" ? (
-          <Section eyebrow="Assessment progress" title="Where the assessment stands">
-            {demo ? <ProgressList progress={demo.progress} /> : <NoDemonstration />}
+          <Section
+            eyebrow="Assessment progress"
+            title="Where the assessment stands"
+          >
+            {demo ? (
+              <ProgressList progress={demo.progress} />
+            ) : (
+              <NoDemonstration />
+            )}
           </Section>
         ) : null}
 
@@ -305,7 +329,10 @@ export function MinistryPreview({
           ) : (
             // A ministry that has not reached the Complete Application sees its
             // sections and that they open after the inquiry is approved.
-            <Section eyebrow="Complete Application" title="Opens after SAVE approves the inquiry">
+            <Section
+              eyebrow="Complete Application"
+              title="Opens after SAVE approves the inquiry"
+            >
               <p className="text-sm leading-6 text-[#4F6357]">
                 The ministry answers these sections, with documents, once its
                 inquiry is approved. None has been answered yet.
@@ -385,7 +412,11 @@ export function MinistryPreview({
               {findings.length > 0 ? (
                 <ul className="space-y-4">
                   {findings.map((finding) => (
-                    <Finding body={finding.body} key={finding.title} title={finding.title} />
+                    <Finding
+                      body={finding.body}
+                      key={finding.title}
+                      title={finding.title}
+                    />
                   ))}
                 </ul>
               ) : current ? (
@@ -409,7 +440,11 @@ export function MinistryPreview({
               >
                 <ul className="space-y-4">
                   {recommendations.map((item) => (
-                    <Finding body={item.body} key={item.title} title={item.title} />
+                    <Finding
+                      body={item.body}
+                      key={item.title}
+                      title={item.title}
+                    />
                   ))}
                 </ul>
               </Section>

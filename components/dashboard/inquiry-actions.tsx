@@ -2,6 +2,13 @@
 
 import { useState } from "react";
 
+import {
+  DeclarationFields,
+  EMPTY_DECLARATION,
+  declarationPayload,
+  isDeclarationComplete,
+  type DeclarationState,
+} from "@/components/assessment/declaration-fields";
 import { Btn, Field, Textarea } from "@/components/save/primitives";
 
 import { ErrorText, postJson, useAction } from "./workspace-actions";
@@ -72,6 +79,8 @@ export function InquiryDecisionActions({
   const [action, setAction] = useState<InquiryAction | null>(null);
   const [staffNote, setStaffNote] = useState("");
   const [ministryMessage, setMinistryMessage] = useState("");
+  const [declaration, setDeclaration] =
+    useState<DeclarationState>(EMPTY_DECLARATION);
 
   const selected = action ? COPY[action] : null;
 
@@ -79,6 +88,7 @@ export function InquiryDecisionActions({
     setAction(null);
     setStaffNote("");
     setMinistryMessage("");
+    setDeclaration(EMPTY_DECLARATION);
   }
 
   return (
@@ -144,9 +154,22 @@ export function InquiryDecisionActions({
             </div>
           ) : null}
 
+          {action === "approve" ? (
+            <div className="mt-4">
+              <DeclarationFields
+                onChange={setDeclaration}
+                role="assessment_lead"
+                value={declaration}
+              />
+            </div>
+          ) : null}
+
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <Btn
-              disabled={pending}
+              disabled={
+                pending ||
+                (action === "approve" && !isDeclarationComplete(declaration))
+              }
               onClick={async () => {
                 const ok = await run(
                   () =>
@@ -154,6 +177,10 @@ export function InquiryDecisionActions({
                       `/api/applications/${applicationId}/inquiry-decision`,
                       {
                         action,
+                        declaration:
+                          action === "approve"
+                            ? declarationPayload(declaration)
+                            : undefined,
                         ministryMessage: ministryMessage || null,
                         staffNote: staffNote || null,
                       },

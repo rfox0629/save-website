@@ -100,9 +100,9 @@ describe("submitted inquiry sections", () => {
       "Discipleship, Evangelism",
     );
     expect(valueOf(sections, "Leadership", "Lead name")).toBe("Jordan Pilot");
-    expect(valueOf(sections, "Fruit & Reach", "People reached annually")).toBe(
-      "84",
-    );
+    expect(
+      valueOf(sections, "Fruit & Reach", "Unique people reached (12 months)"),
+    ).toBe("84");
     expect(
       valueOf(
         sections,
@@ -364,9 +364,9 @@ describe("numbers read the way a reviewer expects", () => {
       annual_reach: 12500,
     } as InquiryRow);
 
-    expect(valueOf(sections, "Fruit & Reach", "People reached annually")).toBe(
-      "12,500",
-    );
+    expect(
+      valueOf(sections, "Fruit & Reach", "Unique people reached (12 months)"),
+    ).toBe("12,500");
   });
 });
 

@@ -8,6 +8,7 @@ import {
   type VoiceAlignmentSummary,
 } from "@/lib/voice-alignment";
 import { buildStatusUpdate } from "@/lib/cycle-year";
+import { requireClearDeclaration } from "@/lib/declarations";
 import { isEvaluationStalled } from "@/lib/evaluation-run";
 import { CATEGORY_MAX_POINTS, parseScoreOverride } from "@/lib/score-override";
 import {
@@ -65,6 +66,7 @@ export type DashboardApplicationRow = {
   latestSubmittedAt: string | null;
   application: Applications;
   assignedReviewer: string | null;
+  /** Unresolved risk flags only. */
   flagCount: number;
   highestSeverity: FlagSeverity | null;
   latestScore: Score | null;
@@ -575,7 +577,11 @@ export async function getDashboardData(
         return null;
       }
 
-      const appFlags = flagsByApplication.get(application.id) ?? [];
+      // Decision F-6: staff see open flags only. A resolved flag stays in the
+      // application's history but is no longer something to act on.
+      const appFlags = (flagsByApplication.get(application.id) ?? []).filter(
+        (flag) => !flag.resolved,
+      );
       const latestScore = latestScoreMap.get(application.id) ?? null;
       const highestSeverity = getHighestSeverity(appFlags);
 
@@ -952,6 +958,7 @@ export async function updateApplicationStatus(params: {
 export async function recordInquiryDecision(params: {
   action: InquiryAction;
   applicationId: string;
+  declaration?: unknown;
   ministryMessage?: string | null;
   staffNote?: string | null;
 }) {
@@ -993,6 +1000,22 @@ export async function recordInquiryDecision(params: {
   assertInquirySubmitted(
     (inquiry as { submitted_at: string | null } | null)?.submitted_at,
   );
+
+  // Approving the inquiry opens the assessment: the assessment lead declares
+  // any conflict of interest first, every time.
+  if (params.action === "approve") {
+    await requireClearDeclaration({
+      admin,
+      applicationId: params.applicationId,
+      applicationStatus: resolvedApplication.status,
+      declaration: params.declaration,
+      everyTime: true,
+      profile,
+      role: "assessment_lead",
+      stage: "inquiry_approval",
+      user,
+    });
+  }
 
   const { error: statusError } = await db
     .from("applications")

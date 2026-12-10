@@ -15,7 +15,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
   type Session = { profile: { role: string } | null; user: { id: string } };
-  const state: { session: Session | null } = { session: null };
+  const state: {
+    previousAlignmentStatus: string | null;
+    session: Session | null;
+  } = { previousAlignmentStatus: null, session: null };
 
   const requireReviewerMutationAccess = vi.fn(async () => {
     if (!state.session) {
@@ -119,6 +122,16 @@ vi.mock("@/lib/staff-profile", () => ({
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: mocks.state.previousAlignmentStatus
+              ? { status: mocks.state.previousAlignmentStatus }
+              : null,
+            error: null,
+          }),
+        }),
+      }),
       update: (payload: unknown) => {
         mocks.adminUpdate(payload);
         return { eq: async () => ({ error: null }) };
@@ -254,6 +267,7 @@ function actionCalls() {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.state.session = null;
+  mocks.state.previousAlignmentStatus = null;
 });
 
 describe.each(ROUTES)("POST /api/$name", ({ load, params }) => {
@@ -320,8 +334,18 @@ describe("refusals inside a staff route", () => {
     expect(mocks.actions.recordInquiryDecision).not.toHaveBeenCalled();
   });
 
-  it("revokes the Brief's approval when the Voice Alignment synthesis is regenerated (N23)", async () => {
+  it("withdraws the Brief's approval when a new synthesis changes the Voice Alignment status (F-7)", async () => {
     mocks.state.session = { profile: { role: "admin" }, user: { id: "a-1" } };
+    mocks.state.previousAlignmentStatus = "aligned";
+    mocks.actions.generateVoiceAlignmentSummary.mockImplementationOnce(
+      async () => {
+        await mocks.requireReviewerMutationAccess();
+        return {
+          state: "generated",
+          summary: { alignment_status: "misaligned" },
+        };
+      },
+    );
     const { POST } =
       await import("@/app/api/applications/[id]/voice-alignment/summary/route");
     const response = await POST(post(), { params: { id: APP } });
@@ -330,7 +354,32 @@ describe("refusals inside a staff route", () => {
     expect(mocks.actions.generateVoiceAlignmentSummary).toHaveBeenCalledOnce();
     expect(
       mocks.actions.revokeBriefApprovalForMaterialChange,
-    ).toHaveBeenCalledWith(APP, "the Voice Alignment summary was regenerated");
+    ).toHaveBeenCalledWith(
+      APP,
+      "the Voice Alignment status changed (aligned to misaligned)",
+    );
+  });
+
+  it("leaves the Brief approved when a new synthesis keeps the same status (F-7)", async () => {
+    mocks.state.session = { profile: { role: "admin" }, user: { id: "a-1" } };
+    mocks.state.previousAlignmentStatus = "aligned";
+    mocks.actions.generateVoiceAlignmentSummary.mockImplementationOnce(
+      async () => {
+        await mocks.requireReviewerMutationAccess();
+        return {
+          state: "generated",
+          summary: { alignment_status: "aligned" },
+        };
+      },
+    );
+    const { POST } =
+      await import("@/app/api/applications/[id]/voice-alignment/summary/route");
+    const response = await POST(post(), { params: { id: APP } });
+
+    expect(response.status).toBe(200);
+    expect(
+      mocks.actions.revokeBriefApprovalForMaterialChange,
+    ).not.toHaveBeenCalled();
   });
 
   it("revokes nothing when too few responses leave no new synthesis", async () => {
@@ -353,6 +402,19 @@ describe("refusals inside a staff route", () => {
     const response = await POST(post(), { params: { id: APP } });
 
     expect(response.status).toBe(200);
+    expect(
+      mocks.actions.revokeBriefApprovalForMaterialChange,
+    ).not.toHaveBeenCalled();
+  });
+
+  it("leaves the Brief approved when the AI reviewer summary is regenerated (F-7)", async () => {
+    mocks.state.session = { profile: { role: "admin" }, user: { id: "a-1" } };
+    const { POST } =
+      await import("@/app/api/applications/[id]/ai-summary/route");
+    const response = await POST(post(), { params: { id: APP } });
+
+    expect(response.status).toBe(200);
+    expect(mocks.actions.generateReviewerSummary).toHaveBeenCalledOnce();
     expect(
       mocks.actions.revokeBriefApprovalForMaterialChange,
     ).not.toHaveBeenCalled();

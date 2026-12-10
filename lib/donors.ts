@@ -1,78 +1,26 @@
 import { redirect } from "next/navigation";
 
-import { createAdminClient } from "@/lib/supabase/admin";
 import { getPathForRole } from "@/lib/auth";
-import { getRelationalDiligenceStatus } from "@/lib/diligence";
+import { getApprovedBriefDocument } from "@/lib/brief-versions";
 import {
   buildPublishedBriefCard,
   type PublishedBriefCard,
 } from "@/lib/donor-brief-view";
-import { getViewerContext } from "@/lib/view-mode";
-import { parseVoiceAlignmentInsight } from "@/lib/voice-alignment";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   Applications,
-  DiligenceEngagement,
   DonorBrief,
   Organizations,
-  RiskFlag,
-  Score,
-  VoiceAlignmentSummaryRecord,
 } from "@/lib/supabase/types";
+import { getViewerContext } from "@/lib/view-mode";
 
 /**
- * The donor library. Each card is built from the approved Brief only and
- * carries only the fields the card displays (review items N1 and N24): see
- * `PublishedBriefCard` in lib/donor-brief-view.ts.
+ * The donor library. Each card is built from the approved version of the
+ * Brief only (decisions F-4, F-6, F-7) and carries only the fields the card
+ * displays (review item N24): see `PublishedBriefCard` in
+ * lib/donor-brief-view.ts.
  */
 export type { PublishedBriefCard };
-
-function getScoreRecommendation(score: Score | null) {
-  if (!score) {
-    return "Not scored";
-  }
-
-  if (score.is_hard_stop) {
-    return "Hard stop";
-  }
-
-  if ((score.total_score ?? 0) >= 80) {
-    return "Recommend";
-  }
-
-  if ((score.total_score ?? 0) >= 65) {
-    return "Proceed with caution";
-  }
-
-  return "Decline";
-}
-
-function severityRank(severity: RiskFlag["severity"]) {
-  switch (severity) {
-    case "hard_stop":
-      return 4;
-    case "high":
-      return 3;
-    case "medium":
-      return 2;
-    case "low":
-      return 1;
-    default:
-      return 0;
-  }
-}
-
-function getHighestSeverity(flags: RiskFlag[]) {
-  if (flags.length === 0) {
-    return null;
-  }
-
-  return (
-    [...flags].sort(
-      (left, right) =>
-        severityRank(right.severity) - severityRank(left.severity),
-    )[0]?.severity ?? null
-  );
-}
 
 export async function requireDonorBriefs() {
   const viewer = await getViewerContext();
@@ -95,170 +43,105 @@ export async function requireDonorBriefs() {
   const admin = createAdminClient();
   const { data: briefs } = await admin
     .from("donor_briefs")
-    .select("*")
+    .select(
+      "id, application_id, slug, published, published_at, approved_by, approved_version_id",
+    )
     .eq("published", true)
-    // B3: a brief reaches donors only after a second reviewer has approved it.
+    // B3: a brief reaches donors only after a second reviewer has approved it,
+    // and F-7: donors read the version that was approved.
     .not("approved_by", "is", null)
+    .not("approved_version_id", "is", null)
     .order("published_at", { ascending: false });
+  const resolvedBriefs = (
+    (briefs ?? []) as Array<
+      Pick<
+        DonorBrief,
+        | "application_id"
+        | "approved_by"
+        | "approved_version_id"
+        | "id"
+        | "published"
+        | "published_at"
+        | "slug"
+      >
+    >
+  ).filter((brief) => Boolean(brief.slug));
 
-  const resolvedBriefs = ((briefs ?? []) as DonorBrief[]).filter((brief) =>
-    Boolean(brief.slug),
-  );
-  const organizationIds = Array.from(
+  const applicationIds = Array.from(
     new Set(resolvedBriefs.map((brief) => brief.application_id)),
   );
 
-  if (organizationIds.length === 0) {
-    return {
-      briefs: [] as PublishedBriefCard[],
-      canPreview: viewer.canPreview,
-      currentViewMode: viewer.currentViewMode,
-      userEmail: viewer.userEmail,
-    };
+  const empty = {
+    briefs: [] as PublishedBriefCard[],
+    canPreview: viewer.canPreview,
+    currentViewMode: viewer.currentViewMode,
+    userEmail: viewer.userEmail,
+  };
+
+  if (applicationIds.length === 0) {
+    return empty;
   }
 
   const { data: applications } = await admin
     .from("applications")
-    .select("id, organization_id, relational_diligence_exception")
-    .in("id", organizationIds);
-  const resolvedApplications = (applications ?? []) as Array<
-    Pick<
-      Applications,
-      "id" | "organization_id" | "relational_diligence_exception"
-    >
-  >;
-
+    .select("id, organization_id")
+    .in("id", applicationIds);
   const applicationMap = new Map(
-    resolvedApplications.map((application) => [application.id, application]),
-  );
-  const orgIds = Array.from(
-    new Set(
-      resolvedBriefs
-        .map(
-          (brief) => applicationMap.get(brief.application_id)?.organization_id,
-        )
-        .filter((value): value is string => Boolean(value)),
-    ),
+    (
+      (applications ?? []) as Array<
+        Pick<Applications, "id" | "organization_id">
+      >
+    ).map((application) => [application.id, application]),
   );
 
   // Founder decision: library_visible gates the DONOR LIBRARY only. It is not a
   // global public-visibility flag — the public brief page stays gated solely by
   // published + second-reviewer approval, so listing a ministry in the library
   // and publishing its brief remain distinct actions.
+  const organizationIds = Array.from(
+    new Set(
+      Array.from(applicationMap.values()).map(
+        (application) => application.organization_id,
+      ),
+    ),
+  );
   const { data: organizations } = await admin
     .from("organizations")
-    .select("*")
-    .in("id", orgIds)
+    .select("id")
+    .in("id", organizationIds)
     .eq("library_visible", true);
-
-  const organizationMap = new Map(
-    ((organizations ?? []) as Organizations[]).map((organization) => [
-      organization.id,
-      organization,
-    ]),
-  );
-
-  const [scoresResult, flagsResult, voiceAlignmentResult] = await Promise.all([
-    admin
-      .from("scores")
-      .select("*")
-      .in("application_id", organizationIds)
-      .order("calculated_at", { ascending: false }),
-    admin.from("risk_flags").select("*").in("application_id", organizationIds),
-    admin
-      .from("voice_alignment_summaries")
-      .select("*")
-      .in("application_id", organizationIds),
-  ]);
-
-  const latestScoreMap = new Map<string, Score>();
-  for (const score of (scoresResult.data ?? []) as Score[]) {
-    if (!latestScoreMap.has(score.application_id)) {
-      latestScoreMap.set(score.application_id, score);
-    }
-  }
-
-  const flagsByApplication = new Map<string, RiskFlag[]>();
-  for (const flag of (flagsResult.data ?? []) as RiskFlag[]) {
-    const current = flagsByApplication.get(flag.application_id) ?? [];
-    current.push(flag);
-    flagsByApplication.set(flag.application_id, current);
-  }
-
-  const voiceAlignmentMap = new Map(
-    ((voiceAlignmentResult.data ?? []) as VoiceAlignmentSummaryRecord[]).map(
-      (record) => [record.application_id, record],
+  const visibleOrganizations = new Set(
+    ((organizations ?? []) as Array<Pick<Organizations, "id">>).map(
+      (organization) => organization.id,
     ),
   );
 
-  const { data: engagementRows } = await admin
-    .from("diligence_engagements")
-    .select("*")
-    .in("application_id", organizationIds);
-  const engagementsByApplication = new Map<string, DiligenceEngagement[]>();
-  for (const engagement of (engagementRows ?? []) as DiligenceEngagement[]) {
-    const current =
-      engagementsByApplication.get(engagement.application_id) ?? [];
-    current.push(engagement);
-    engagementsByApplication.set(engagement.application_id, current);
-  }
+  const cards = await Promise.all(
+    resolvedBriefs.map(async (brief) => {
+      const application = applicationMap.get(brief.application_id);
+
+      if (
+        !application ||
+        !visibleOrganizations.has(application.organization_id) ||
+        !brief.slug
+      ) {
+        return null;
+      }
+
+      const approved = await getApprovedBriefDocument(admin, brief);
+
+      return approved
+        ? buildPublishedBriefCard({
+            document: approved.document,
+            id: brief.id,
+            slug: brief.slug,
+          })
+        : null;
+    }),
+  );
 
   return {
-    canPreview: viewer.canPreview,
-    currentViewMode: viewer.currentViewMode,
-    userEmail: viewer.userEmail,
-    briefs: resolvedBriefs
-      .map((brief) => {
-        const application = applicationMap.get(brief.application_id);
-        const organization = application
-          ? organizationMap.get(application.organization_id)
-          : undefined;
-
-        if (!organization || !application) {
-          return null;
-        }
-
-        const score = latestScoreMap.get(application.id) ?? null;
-        const flags = flagsByApplication.get(application.id) ?? [];
-        // The brief decides whether Voice Alignment reaches donors, exactly as
-        // the public brief page does, so the library card and the brief show
-        // the same thing and compute the same tier.
-        const voiceAlignmentRecord = brief.include_voice_alignment
-          ? (voiceAlignmentMap.get(application.id) ?? null)
-          : null;
-        const voiceAlignmentSummary = parseVoiceAlignmentInsight(
-          voiceAlignmentRecord?.summary ?? null,
-        );
-        // Decision B4: the top tier is not reachable on paperwork alone.
-        const relational = getRelationalDiligenceStatus(
-          engagementsByApplication.get(application.id) ?? [],
-          application,
-        );
-
-        const card = buildPublishedBriefCard({
-          brief,
-          highestRiskSeverity: getHighestSeverity(flags),
-          organization,
-          relationalDiligence: {
-            exception: relational.exception,
-            met: relational.met,
-          },
-          riskFlagCount: flags.length,
-          score,
-          scoreRecommendation: getScoreRecommendation(score),
-          voiceAlignment:
-            voiceAlignmentSummary &&
-            voiceAlignmentRecord &&
-            voiceAlignmentRecord.status !== "insufficient_data"
-              ? {
-                  status: voiceAlignmentRecord.status,
-                  summary: voiceAlignmentSummary,
-                }
-              : null,
-        });
-
-        return card;
-      })
-      .filter((brief): brief is PublishedBriefCard => brief !== null),
+    ...empty,
+    briefs: cards.filter((card): card is PublishedBriefCard => card !== null),
   };
 }

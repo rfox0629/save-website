@@ -76,13 +76,16 @@ export default async function ApplicationBriefEditorPage({
           applicationId={params.id}
           approvedAt={data.approvedAt}
           approvedByEmail={data.approvedByEmail}
-          diligence={data.diligence}
+          context={data.context}
+          hasAuthorDeclaration={data.hasAuthorDeclaration}
           initialData={toBriefFormData(data.brief)}
           initialGeneratedAt={data.brief?.generated_at ?? null}
-          initialIsStale={data.isStale}
           initialPublicUrl={data.publicUrl}
           isAuthor={data.isAuthor}
-          org={data.org}
+          reviewHref={
+            data.brief ? `/applications/${params.id}/brief/review` : undefined
+          }
+          voiceAlignmentDraft={data.voiceAlignmentDraft}
         />
       </div>
     </StaffShell>

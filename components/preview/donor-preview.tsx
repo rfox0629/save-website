@@ -1,19 +1,16 @@
 import Link from "next/link";
 
-import { SaveBriefV1 } from "@/components/brief/save-brief-v1";
+import { SaveBrief } from "@/components/brief/save-brief";
 import { DonorHome } from "@/components/dashboard/donor-home";
 import { DonorNav } from "@/components/donors/donor-nav";
 import { NoDemonstration } from "@/components/preview/ministry-preview";
 import { DemoTag } from "@/components/preview/preview-banner";
 import { DemonstrationNotice } from "@/components/preview/preview-parts";
-import type {
-  Demonstration,
-  PreviewStage,
-} from "@/lib/preview-demonstration";
+import type { Demonstration, PreviewStage } from "@/lib/preview-demonstration";
 import {
   DEMONSTRATION_SLUG,
-  demonstrationBrief,
   demonstrationBriefCard,
+  demonstrationBriefDocument,
   type PreviewSubject,
 } from "@/lib/preview-view-model";
 
@@ -64,7 +61,7 @@ export function DonorPreview({
 }) {
   const current = stage === "current";
   const card = demo ? demonstrationBriefCard(preview, demo) : null;
-  const brief = demo ? demonstrationBrief(preview, demo) : null;
+  const brief = demo ? demonstrationBriefDocument(preview, demo) : null;
   const org = preview.organization;
   const href = (key: DonorPreviewView) =>
     key === "library"
@@ -81,8 +78,16 @@ export function DonorPreview({
       previewLinks={
         card
           ? [
-              { active: view === "ministry", href: href("ministry"), label: `${org.legal_name} profile` },
-              { active: view === "brief", href: href("brief"), label: "SAVE Brief" },
+              {
+                active: view === "ministry",
+                href: href("ministry"),
+                label: `${org.legal_name} profile`,
+              },
+              {
+                active: view === "brief",
+                href: href("brief"),
+                label: "SAVE Brief",
+              },
             ]
           : undefined
       }
@@ -96,23 +101,26 @@ export function DonorPreview({
           {nav}
           <DemonstrationNotice />
         </div>
-        <SaveBriefV1
-          brief={brief}
-          externalChecks={[]}
-          org={org}
+        <SaveBrief
+          document={brief}
           titleClassName="font-[family-name:var(--font-auth-serif)]"
-          voiceAlignment={null}
         />
       </main>
     );
   }
 
   if (view === "ministry" && demo && card) {
-    const findings = demo.findings.filter((item) => item.kind !== "recommendation");
+    const findings = demo.findings.filter(
+      (item) => item.kind !== "recommendation",
+    );
     const registry = [
-      org.dba_name && org.dba_name !== org.legal_name ? `Doing business as ${org.dba_name}` : null,
+      org.dba_name && org.dba_name !== org.legal_name
+        ? `Doing business as ${org.dba_name}`
+        : null,
       org.entity_type,
-      org.state_of_incorporation ? `Incorporated in ${org.state_of_incorporation}` : null,
+      org.state_of_incorporation
+        ? `Incorporated in ${org.state_of_incorporation}`
+        : null,
       org.year_founded ? `Founded ${org.year_founded}` : null,
       org.ein ? `EIN ${org.ein}` : null,
     ].filter(Boolean);
@@ -133,44 +141,39 @@ export function DonorPreview({
             >
               {org.legal_name}
             </h1>
-            <p className="mt-3 text-sm text-[#4F6357]">{registry.join(" · ")}</p>
+            <p className="mt-3 text-sm text-[#4F6357]">
+              {registry.join(" · ")}
+            </p>
             {org.primary_focus.length ? (
               <p className="mt-1 text-sm text-[#4F6357]">
                 Focus: {org.primary_focus.join(", ")}
-                {org.geographic_scope.length ? ` · ${org.geographic_scope.join(", ")}` : ""}
+                {org.geographic_scope.length
+                  ? ` · ${org.geographic_scope.join(", ")}`
+                  : ""}
               </p>
             ) : null}
 
-            <div className="mt-6 grid gap-4 sm:grid-cols-3">
-              <div className="rounded-2xl border border-[#E4DCCB] bg-white/80 p-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7088A5]">
-                  SAVE score
-                </p>
-                <p className="mt-1 text-4xl font-semibold text-[#1A4480]">
-                  {card.score?.total_score ?? "—"}
-                  <span className="text-base text-[#7088A5]"> / 100</span>
-                </p>
-                <DemoTag />
-              </div>
+            <div className="mt-6 grid gap-4 sm:grid-cols-2">
               <div className="rounded-2xl border border-[#E4DCCB] bg-white/80 p-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7088A5]">
                   Recommendation
                 </p>
                 <p className="mt-1 text-lg font-semibold text-[#1A4480]">
-                  {card.recommendationLabel}
-                </p>
-                <p className="text-sm text-[#4F6357]">{card.saveTier}</p>
-                <DemoTag />
-              </div>
-              <div className="rounded-2xl border border-[#E4DCCB] bg-white/80 p-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7088A5]">
-                  Risk flags
-                </p>
-                <p className="mt-1 text-4xl font-semibold text-[#1A4480]">
-                  {demo.risk_flags.length}
+                  {card.recommendation ?? "Recommendation pending"}
                 </p>
                 <DemoTag />
               </div>
+              {card.assessedOn ? (
+                <div className="rounded-2xl border border-[#E4DCCB] bg-white/80 p-4">
+                  <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7088A5]">
+                    Assessed
+                  </p>
+                  <p className="mt-1 text-lg font-semibold text-[#1A4480]">
+                    {card.assessedOn}
+                  </p>
+                  <DemoTag />
+                </div>
+              ) : null}
             </div>
 
             <Link
@@ -182,16 +185,30 @@ export function DonorPreview({
           </section>
 
           <div className="grid gap-6 md:grid-cols-2">
-            <Panel title={<>Strengths<DemoTag /></>}>
+            <Panel
+              title={
+                <>
+                  Strengths
+                  <DemoTag />
+                </>
+              }
+            >
               <ul className="list-disc space-y-2 pl-5">
-                {card.commendations.map((item) => (
+                {(brief?.commendations ?? []).map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
             </Panel>
-            <Panel title={<>Cautions<DemoTag /></>}>
+            <Panel
+              title={
+                <>
+                  Cautions
+                  <DemoTag />
+                </>
+              }
+            >
               <ul className="list-disc space-y-2 pl-5">
-                {card.cautions.map((item) => (
+                {(brief?.cautions ?? []).map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
@@ -199,11 +216,20 @@ export function DonorPreview({
           </div>
 
           {findings.length ? (
-            <Panel title={<>Assessment findings<DemoTag /></>}>
+            <Panel
+              title={
+                <>
+                  Assessment findings
+                  <DemoTag />
+                </>
+              }
+            >
               <ul className="space-y-4">
                 {findings.map((finding) => (
                   <li key={finding.title}>
-                    <p className="font-semibold text-[#1A4480]">{finding.title}</p>
+                    <p className="font-semibold text-[#1A4480]">
+                      {finding.title}
+                    </p>
                     <p>{finding.body}</p>
                   </li>
                 ))}
@@ -212,7 +238,14 @@ export function DonorPreview({
           ) : null}
 
           {demo.risk_flags.length ? (
-            <Panel title={<>What a donor should weigh<DemoTag /></>}>
+            <Panel
+              title={
+                <>
+                  What a donor should weigh
+                  <DemoTag />
+                </>
+              }
+            >
               <ul className="space-y-4">
                 {demo.risk_flags.map((flag) => (
                   <li key={flag.title}>
@@ -230,7 +263,14 @@ export function DonorPreview({
           ) : null}
 
           {demo.donor_recommendations.length ? (
-            <Panel title={<>Recommendations for donors<DemoTag /></>}>
+            <Panel
+              title={
+                <>
+                  Recommendations for donors
+                  <DemoTag />
+                </>
+              }
+            >
               <ul className="list-disc space-y-2 pl-5">
                 {demo.donor_recommendations.map((item) => (
                   <li key={item}>{item}</li>
@@ -259,8 +299,7 @@ export function DonorPreview({
             <p className="mt-2">
               A ministry appears here only after an author with no tie to it
               writes its SAVE Brief, a different reviewer with no tie approves
-              it, SAVE records a formal decision, and publication is
-              authorized.
+              it, SAVE records a formal decision, and publication is authorized.
             </p>
           </Panel>
         </div>
@@ -274,7 +313,10 @@ export function DonorPreview({
         {nav}
         <DemonstrationNotice />
         {card ? (
-          <DonorHome briefHrefPrefix={`${base}?view=brief&slug=`} briefs={[card]} />
+          <DonorHome
+            briefHrefPrefix={`${base}?view=brief&slug=`}
+            briefs={[card]}
+          />
         ) : (
           <NoDemonstration />
         )}

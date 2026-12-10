@@ -17,6 +17,8 @@ export type BriefFormData = {
   ministry_description: string;
   published: boolean;
   recommendation_level: RecommendationLevel;
+  /** The author's Voice Alignment statement for donors (decision F-4). */
+  voice_alignment_statement: string;
 };
 
 export function getOrganizationLocation(org: Organizations) {
@@ -79,7 +81,9 @@ export function toBriefFormData(brief: DonorBrief | null): BriefFormData {
     // material findings on open and persisted the loss on the next save, so a
     // reviewer could turn three real concerns into two without being told.
     cautions:
-      brief?.cautions && brief.cautions.length > 0 ? [...brief.cautions] : ["", ""],
+      brief?.cautions && brief.cautions.length > 0
+        ? [...brief.cautions]
+        : ["", ""],
     commendations:
       brief?.commendations && brief.commendations.length > 0
         ? [...brief.commendations]
@@ -91,5 +95,6 @@ export function toBriefFormData(brief: DonorBrief | null): BriefFormData {
     recommendation_level:
       (brief?.recommendation_level as RecommendationLevel | null) ??
       "Recommended",
+    voice_alignment_statement: brief?.voice_alignment_statement ?? "",
   };
 }

@@ -189,7 +189,7 @@ export default async function DashboardPage({
                     <Th>Status</Th>
                     <Th>Reviewer</Th>
                     <Th align="right">Days</Th>
-                    <Th align="right">Flags</Th>
+                    <Th align="right">Open flags</Th>
                     <Th align="right">Score</Th>
                     <Th align="right" />
                   </tr>

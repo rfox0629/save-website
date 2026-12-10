@@ -2,12 +2,8 @@ import "server-only";
 
 import { parseReviewerSummary } from "@/lib/ai/reviewerSummary";
 import { requireDonorBriefs } from "@/lib/donors";
-import { getPublishedBriefBySlug, type PublicBriefData } from "@/lib/brief";
-import {
-  getApprovedBriefContent,
-  getDonorExternalSignals,
-  getDonorSaveTier,
-} from "@/lib/donor-brief-view";
+import { getPublishedBriefBySlug } from "@/lib/brief";
+import type { DonorBriefDocument } from "@/lib/donor-brief-view";
 import { getRelationalDiligenceStatus } from "@/lib/diligence";
 import { getSaveTier, type SaveTier } from "@/lib/save-tier";
 import {
@@ -184,30 +180,31 @@ function buildCompareRecord({
 }
 
 /**
- * A published Brief as the donor comparison shows it: the approved Brief's
- * own words, the donor tier and plain-word External Signals (review items N1
- * and N21). The AI reviewer summary, its category assessments and its
- * follow-up questions stay in the staff comparison.
+ * A published Brief as the donor comparison shows it: the approved version's
+ * own document (decisions F-4, F-5, F-7). The AI reviewer summary, its
+ * category assessments and its follow-up questions stay in the staff
+ * comparison.
  */
-export function buildDonorCompareRecord(data: PublicBriefData): CompareRecord {
-  const approved = getApprovedBriefContent(data.brief);
-
+export function buildDonorCompareRecord(
+  id: string,
+  document: DonorBriefDocument,
+): CompareRecord {
   return {
     categoryAssessments: [],
     executiveSummary:
-      approved.description ?? "No executive summary is available yet.",
-    externalSignals: getDonorExternalSignals(data.externalChecks),
+      document.summary ?? "No ministry summary is available yet.",
+    externalSignals: document.externalChecks.rows.map((row) => ({
+      label: row.label,
+      status: row.result,
+      summary: row.sentence,
+    })),
     followUpQuestions: [],
-    id: data.application.id,
-    organizationName: data.org.legal_name,
-    recommendation: approved.recommendation ?? data.scoreRecommendation,
-    saveTier: getDonorSaveTier({
-      brief: data.brief,
-      relationalDiligence: data.relationalDiligence,
-      voiceAlignmentStatus: data.voiceAlignment?.status ?? null,
-    }),
-    topRisks: approved.cautions,
-    topStrengths: approved.commendations,
+    id,
+    organizationName: document.organization.name,
+    recommendation: document.recommendation.level ?? "Recommendation pending",
+    saveTier: document.saveTier,
+    topRisks: document.cautions,
+    topStrengths: document.commendations,
   };
 }
 
@@ -372,8 +369,8 @@ export async function getDonorComparisonPageData(
   const { briefs, canPreview, currentViewMode, userEmail } =
     await requireDonorBriefs();
   const options = briefs.map((brief) => ({
-    label: brief.organization.legal_name,
-    value: brief.slug ?? brief.id,
+    label: brief.name,
+    value: brief.slug,
   }));
   const resolvedLeftValue = leftValue ?? options[0]?.value ?? null;
   const resolvedRightValue =
@@ -388,7 +385,7 @@ export async function getDonorComparisonPageData(
 
     const data = await getPublishedBriefBySlug(slug);
 
-    return data ? buildDonorCompareRecord(data) : null;
+    return data ? buildDonorCompareRecord(data.id, data.document) : null;
   }
 
   return {

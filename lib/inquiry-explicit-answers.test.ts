@@ -197,6 +197,35 @@ describe("an unanswered question is never a favourable answer", () => {
   });
 });
 
+describe("a Licensed leader (December 2026 form fix)", () => {
+  function issues(values: Record<string, unknown>) {
+    const result = inquiryFormSchema.safeParse(values);
+    return result.success
+      ? []
+      : result.error.issues.map((issue) => issue.path.join("."));
+  }
+
+  it("needs the licensing body when Licensed, and only then", () => {
+    expect(
+      issues({ ...chosen, licensing_body: "", ordination_status: "Licensed" }),
+    ).toEqual(["licensing_body"]);
+    expect(
+      issues({
+        ...chosen,
+        licensing_body: "E2E Licensing Council",
+        ordination_status: "Licensed",
+      }),
+    ).toEqual([]);
+    expect(
+      issues({
+        ...chosen,
+        licensing_body: "",
+        ordination_status: "Not ordained",
+      }),
+    ).toEqual([]);
+  });
+});
+
 describe("saving a draft", () => {
   it("stores unanswered questions as null, never as Yes or No", () => {
     const { inquiryResponse, organization } = mapDraftToPersistence({

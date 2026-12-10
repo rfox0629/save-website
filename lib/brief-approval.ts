@@ -2,18 +2,26 @@ import "server-only";
 
 import { revalidatePath } from "next/cache";
 
+import { recordBriefEvent } from "@/lib/brief-versions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { DonorBrief } from "@/lib/supabase/types";
 
 /**
- * Founder decision (Phase B): a material donor-facing edit after second-reviewer
- * approval revokes that approval and requires reapproval.
+ * Founder decision (F-7): any substantive change to approved donor-facing
+ * content or to material underlying findings withdraws the approval and
+ * requires a new one.
  *
- * "Material" is deliberately narrow — donor-facing assessment substance only:
- * scores/tier/recommendation, the brief's own content (headline, description,
- * commendations, cautions, recommendation level, whether voice alignment is
- * included), and the relational-diligence donor excerpt. Internal reviewer
- * notes, assignment, status and other internal metadata do NOT revoke approval.
+ * Donor-facing content is the Brief's own wording (headline, description,
+ * commendations, cautions, recommendation level, the Voice Alignment statement
+ * and whether it is included). Material underlying findings are the external
+ * checks and score (a vetting run), resolved risk flags, external check
+ * entries, the relational-diligence record, and a change in the Voice
+ * Alignment status (it moves the tier). Staff-only material, such as the AI
+ * reviewer summary, internal notes, assignment and status, does NOT withdraw
+ * approval.
+ *
+ * Every withdrawal is recorded in brief_approval_events, naming the version
+ * that had been approved; that version stays in the history.
  *
  * Revoking also unpublishes. Publishing requires an approval, so leaving a brief
  * `published = true` with `approved_by = NULL` would be an incoherent state: the
@@ -37,14 +45,18 @@ export async function revokeBriefApprovalForMaterialChange(
 
   const { data } = await admin
     .from("donor_briefs")
-    .select("id, approved_by, published")
+    .select("id, application_id, approved_by, approved_version_id, published")
     .eq("application_id", applicationId)
     .order("generated_at", { ascending: false })
     .limit(1)
     .maybeSingle();
   const brief = data as Pick<
     DonorBrief,
-    "approved_by" | "id" | "published"
+    | "application_id"
+    | "approved_by"
+    | "approved_version_id"
+    | "id"
+    | "published"
   > | null;
 
   // Nothing to revoke: no brief, or it was never approved.
@@ -61,6 +73,7 @@ export async function revokeBriefApprovalForMaterialChange(
     .update({
       approved_at: null,
       approved_by: null,
+      approved_version_id: null,
       published: false,
       review_note: null,
       review_outcome: null,
@@ -70,6 +83,15 @@ export async function revokeBriefApprovalForMaterialChange(
   if (error) {
     throw new Error(error.message);
   }
+
+  await recordBriefEvent({
+    actor: null,
+    admin,
+    brief,
+    event: "withdrawn",
+    reason,
+    versionId: brief.approved_version_id ?? null,
+  });
 
   revalidatePath(`/applications/${applicationId}`);
   revalidatePath(`/applications/${applicationId}/brief`);
@@ -95,6 +117,7 @@ export function getMaterialBriefChanges(
     | "include_voice_alignment"
     | "ministry_description"
     | "recommendation_level"
+    | "voice_alignment_statement"
   >,
   after: {
     cautions: string[];
@@ -103,6 +126,7 @@ export function getMaterialBriefChanges(
     include_voice_alignment: boolean;
     ministry_description: string | null;
     recommendation_level: string | null;
+    voice_alignment_statement: string | null;
   },
 ) {
   const changed: string[] = [];
@@ -133,6 +157,12 @@ export function getMaterialBriefChanges(
     Boolean(after.include_voice_alignment)
   ) {
     changed.push("voice alignment inclusion");
+  }
+  if (
+    (before.voice_alignment_statement ?? "").trim() !==
+    (after.voice_alignment_statement ?? "").trim()
+  ) {
+    changed.push("voice alignment statement");
   }
 
   return changed;

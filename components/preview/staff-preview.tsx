@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { BriefEditor } from "@/components/brief/brief-editor";
-import { BriefPreview } from "@/components/brief/brief-preview";
+import { SaveBrief } from "@/components/brief/save-brief";
 import { DemoTag } from "@/components/preview/preview-banner";
 import {
   GatheredFacts,
@@ -34,6 +34,8 @@ import {
 } from "@/lib/preview-demonstration";
 import {
   demonstrationBrief,
+  demonstrationBriefContext,
+  demonstrationBriefDocument,
   type PreviewSubject,
 } from "@/lib/preview-view-model";
 
@@ -106,7 +108,9 @@ export function StaffPreview({
   view: StaffPreviewView;
 }) {
   const current = stage === "current";
-  const asOf = demo?.current_stage ? formatAsOf(demo.current_stage.as_of) : null;
+  const asOf = demo?.current_stage
+    ? formatAsOf(demo.current_stage.as_of)
+    : null;
   const href = (key: StaffPreviewView) =>
     key === "dashboard" ? base : `${base}?view=${key}`;
   const org = preview.organization;
@@ -122,10 +126,13 @@ export function StaffPreview({
     },
   ];
   const brief = demo ? demonstrationBrief(preview, demo) : null;
+  const briefDocument = demo ? demonstrationBriefDocument(preview, demo) : null;
   const title = STAFF_VIEWS.find((item) => item.key === view)?.label ?? "";
   const realStatus = realStatusLabel(preview, demo);
-  const verified = demo?.facts.filter((fact) => fact.state === "verified").length ?? 0;
-  const pending = demo?.facts.filter((fact) => fact.state === "pending").length ?? 0;
+  const verified =
+    demo?.facts.filter((fact) => fact.state === "verified").length ?? 0;
+  const pending =
+    demo?.facts.filter((fact) => fact.state === "pending").length ?? 0;
 
   return (
     <div className="save-root">
@@ -134,11 +141,13 @@ export function StaffPreview({
           review
             ? { name: "SAVE Reviewer", role: "Staff" }
             : current
-            ? { name: "Current stage", role: "Read-only preview" }
-            : {
-                name: simulate ? "Demonstration" : "Platform Preview",
-                role: simulate ? "Demonstration staff view" : "Read-only, no staff rights",
-              }
+              ? { name: "Current stage", role: "Read-only preview" }
+              : {
+                  name: simulate ? "Demonstration" : "Platform Preview",
+                  role: simulate
+                    ? "Demonstration staff view"
+                    : "Read-only, no staff rights",
+                }
         }
         groups={groups}
         homeHref={base}
@@ -151,7 +160,9 @@ export function StaffPreview({
             status={
               review ? undefined : (
                 <Badge tone="risk">
-                  {simulate ? "Demonstration: nothing is saved" : "Preview: read-only"}
+                  {simulate
+                    ? "Demonstration: nothing is saved"
+                    : "Preview: read-only"}
                 </Badge>
               )
             }
@@ -163,8 +174,8 @@ export function StaffPreview({
             review
               ? "Applications, evidence, scoring, Briefs and decisions."
               : simulate
-              ? "The SAVE staff workspace, as staff use it. Every action here is simulated in your browser and changes nothing."
-              : "One ministry, as SAVE staff see it. Nothing here can be approved, edited, published or deleted."
+                ? "The SAVE staff workspace, as staff use it. Every action here is simulated in your browser and changes nothing."
+                : "One ministry, as SAVE staff see it. Nothing here can be approved, edited, published or deleted."
           }
           eyebrow="Staff Portal"
         >
@@ -186,18 +197,30 @@ export function StaffPreview({
                 <StatRow>
                   <Stat label="Status" value={realStatus} />
                   <Stat label="Facts verified" value={verified} />
-                  <Stat label="Items still to come" value={demo.pending.length} />
+                  <Stat
+                    label="Items still to come"
+                    value={demo.pending.length}
+                  />
                   <Stat
                     label="Documents uploaded to SAVE"
-                    value={demo.documents.filter((doc) => doc.status === "uploaded").length}
+                    value={
+                      demo.documents.filter((doc) => doc.status === "uploaded")
+                        .length
+                    }
                   />
                 </StatRow>
               ) : (
                 <StatRow>
-                  <Stat label="Applications in the queue" value={demo.queue.length + 1} />
+                  <Stat
+                    label="Applications in the queue"
+                    value={demo.queue.length + 1}
+                  />
                   <Stat label="Facts verified" value={verified} />
                   <Stat label="Pending the ministry" value={pending} />
-                  <Stat label={review ? "Risk flags" : "Risk flags (demonstration)"} value={demo.risk_flags.length} />
+                  <Stat
+                    label={review ? "Risk flags" : "Risk flags (demonstration)"}
+                    value={demo.risk_flags.length}
+                  />
                 </StatRow>
               )}
               <Card>
@@ -207,8 +230,11 @@ export function StaffPreview({
                 />
                 <CardBody className="space-y-4">
                   <p className="text-sm text-ink-700">
-                    {review || current ? "Status" : "Real status"}: <Badge tone="ink">{realStatus}</Badge>
-                    {asOf && current ? <span className="ml-2 text-ink-400">Verified {asOf}</span> : null}
+                    {review || current ? "Status" : "Real status"}:{" "}
+                    <Badge tone="ink">{realStatus}</Badge>
+                    {asOf && current ? (
+                      <span className="ml-2 text-ink-400">Verified {asOf}</span>
+                    ) : null}
                   </p>
                   <ProgressList progress={demo.progress} />
                   <Link
@@ -260,7 +286,9 @@ export function StaffPreview({
                     <tr key={row.name}>
                       <Td>
                         {row.name}{" "}
-                        {row.fictional ? <Badge tone="neutral">Fictional example</Badge> : null}
+                        {row.fictional ? (
+                          <Badge tone="neutral">Fictional example</Badge>
+                        ) : null}
                       </Td>
                       <Td>{row.stage}</Td>
                       <Td>{row.updated || "—"}</Td>
@@ -274,14 +302,23 @@ export function StaffPreview({
           {demo && view === "review" ? (
             <>
               <StatRow>
-                <Stat label={review || current ? "Status" : "Real status"} value={realStatus} />
+                <Stat
+                  label={review || current ? "Status" : "Real status"}
+                  value={realStatus}
+                />
                 <Stat label="Facts verified" value={verified} />
                 <Stat
-                  label={current ? "Items still to come" : "Pending the ministry"}
+                  label={
+                    current ? "Items still to come" : "Pending the ministry"
+                  }
                   value={current ? demo.pending.length : pending}
                 />
                 <Stat
-                  label={review || current ? "Risk flags" : "Risk flags (demonstration)"}
+                  label={
+                    review || current
+                      ? "Risk flags"
+                      : "Risk flags (demonstration)"
+                  }
                   value={demo.risk_flags.length}
                 />
               </StatRow>
@@ -295,7 +332,9 @@ export function StaffPreview({
                 </CardBody>
               </Card>
               <Card>
-                <CardHeader title={<>Risk flags{current ? null : <DemoTag />}</>} />
+                <CardHeader
+                  title={<>Risk flags{current ? null : <DemoTag />}</>}
+                />
                 <CardBody>
                   {current && demo.risk_flags.length === 0 ? (
                     <p className="text-sm text-ink-600">
@@ -306,11 +345,23 @@ export function StaffPreview({
                   <ul className="space-y-3">
                     {demo.risk_flags.map((flag) => (
                       <li key={flag.title}>
-                        <Badge tone={flag.severity === "low" ? "neutral" : flag.severity === "medium" ? "clay" : "risk"}>
+                        <Badge
+                          tone={
+                            flag.severity === "low"
+                              ? "neutral"
+                              : flag.severity === "medium"
+                                ? "clay"
+                                : "risk"
+                          }
+                        >
                           {flag.severity}
                         </Badge>{" "}
-                        <span className="font-semibold text-ink-900">{flag.title}</span>
-                        <p className="mt-1 text-sm text-ink-600">{flag.detail}</p>
+                        <span className="font-semibold text-ink-900">
+                          {flag.title}
+                        </span>
+                        <p className="mt-1 text-sm text-ink-600">
+                          {flag.detail}
+                        </p>
                       </li>
                     ))}
                   </ul>
@@ -328,7 +379,12 @@ export function StaffPreview({
                       ? "The SAVE score across its six categories."
                       : "Illustrative figures to show the evaluation screen. They are not computed from this ministry's answers and are not a SAVE score."
                   }
-                  title={<>SAVE score<DemoTag /></>}
+                  title={
+                    <>
+                      SAVE score
+                      <DemoTag />
+                    </>
+                  }
                 />
                 <CardBody>
                   <div className="grid items-center gap-8 md:grid-cols-[160px_1fr]">
@@ -361,7 +417,11 @@ export function StaffPreview({
                 </CardBody>
               </Card>
             ) : (
-              <Card><CardBody><NoDemonstration /></CardBody></Card>
+              <Card>
+                <CardBody>
+                  <NoDemonstration />
+                </CardBody>
+              </Card>
             )
           ) : null}
 
@@ -382,16 +442,25 @@ export function StaffPreview({
               <Card>
                 <CardHeader
                   description="Notes drawn from the gathered evidence, each with its source."
-                  title={<>Reviewer notes<DemoTag /></>}
+                  title={
+                    <>
+                      Reviewer notes
+                      <DemoTag />
+                    </>
+                  }
                 />
                 <CardBody>
                   <ul className="space-y-4">
                     {demo.reviewer_notes.map((note) => (
                       <li key={`${note.section}-${note.body}`}>
                         <Badge tone="ink">{note.section}</Badge>
-                        <p className="mt-1.5 text-sm leading-6 text-ink-800">{note.body}</p>
+                        <p className="mt-1.5 text-sm leading-6 text-ink-800">
+                          {note.body}
+                        </p>
                         {note.source ? (
-                          <p className="mt-0.5 text-xs text-ink-400">Source: {note.source}</p>
+                          <p className="mt-0.5 text-xs text-ink-400">
+                            Source: {note.source}
+                          </p>
                         ) : null}
                       </li>
                     ))}
@@ -399,12 +468,21 @@ export function StaffPreview({
                 </CardBody>
               </Card>
               <Card>
-                <CardHeader title={<>Findings for the ministry<DemoTag /></>} />
+                <CardHeader
+                  title={
+                    <>
+                      Findings for the ministry
+                      <DemoTag />
+                    </>
+                  }
+                />
                 <CardBody>
                   <ul className="space-y-3">
                     {demo.findings.map((finding) => (
                       <li key={finding.title}>
-                        <p className="font-semibold text-ink-900">{finding.title}</p>
+                        <p className="font-semibold text-ink-900">
+                          {finding.title}
+                        </p>
                         <p className="text-sm text-ink-600">{finding.body}</p>
                       </li>
                     ))}
@@ -419,7 +497,10 @@ export function StaffPreview({
               simulate && donorBriefHref ? (
                 <>
                   {review ? null : (
-                    <Callout title="The real Brief editor, in demonstration mode" tone="risk">
+                    <Callout
+                      title="The real Brief editor, in demonstration mode"
+                      tone="risk"
+                    >
                       Edit anything to see the donor preview change. Saving and
                       publishing are simulated: nothing is sent to SAVE. The
                       approval shown is simulated too.
@@ -428,31 +509,36 @@ export function StaffPreview({
                   <BriefEditor
                     applicationId={brief.application_id}
                     approvedAt={new Date().toISOString()}
-                    approvedByEmail={review ? "the second reviewer" : "a second reviewer (simulated)"}
-                    demonstration={{ publishedHref: donorBriefHref, quiet: review }}
+                    approvedByEmail={
+                      review
+                        ? "the second reviewer"
+                        : "a second reviewer (simulated)"
+                    }
+                    demonstration={{
+                      publishedHref: donorBriefHref,
+                      quiet: review,
+                    }}
                     initialData={toBriefFormData(brief)}
+                    context={demonstrationBriefContext(preview)}
                     initialGeneratedAt={brief.generated_at}
-                    initialIsStale={false}
                     initialPublicUrl={null}
                     isAuthor={false}
-                    org={org}
                   />
                 </>
               ) : (
                 <>
-                  <Callout title="Demonstration draft, never approved or published" tone="risk">
-                    This draft shows the Brief editor&apos;s preview. A real Brief
-                    needs an author and a different second reviewer, a recorded
-                    decision, and publication authorized by the founder.
+                  <Callout
+                    title="Demonstration draft, never approved or published"
+                    tone="risk"
+                  >
+                    This draft shows the Brief editor&apos;s preview. A real
+                    Brief needs an author and a different second reviewer, a
+                    recorded decision, and publication authorized by the
+                    founder.
                   </Callout>
-                  <BriefPreview
-                    brief={{
-                      ...toBriefFormData(brief),
-                      generated_at: brief.generated_at,
-                      headline: brief.headline ?? org.legal_name,
-                    }}
-                    org={org}
-                  />
+                  {briefDocument ? (
+                    <SaveBrief document={briefDocument} draft />
+                  ) : null}
                 </>
               )
             ) : current ? (
@@ -461,14 +547,18 @@ export function StaffPreview({
                 <CardBody>
                   <p className="text-sm leading-6 text-ink-600">
                     No Brief yet. A SAVE Brief is written after scoring, Voice
-                    Alignment and time with the ministry&apos;s leadership, by an
-                    author with no tie to {org.legal_name}, and approved by a
+                    Alignment and time with the ministry&apos;s leadership, by
+                    an author with no tie to {org.legal_name}, and approved by a
                     different reviewer who also has none.
                   </p>
                 </CardBody>
               </Card>
             ) : (
-              <Card><CardBody><NoDemonstration /></CardBody></Card>
+              <Card>
+                <CardBody>
+                  <NoDemonstration />
+                </CardBody>
+              </Card>
             )
           ) : null}
 
@@ -497,4 +587,3 @@ export function StaffPreview({
     </div>
   );
 }
-

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { revokeBriefApprovalForMaterialChange } from "@/lib/brief-approval";
 import { runStaffRoute } from "@/lib/staff-route";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { generateVoiceAlignmentSummary } from "@/lib/voice-alignment";
 
 // The AI call inside gives up after AI_CALL_DEADLINE_MS (50 seconds), so staff
@@ -13,6 +14,14 @@ export async function POST(
   { params }: { params: { id: string } },
 ) {
   return runStaffRoute("Unable to generate alignment summary.", async () => {
+    const { data: previous } = await createAdminClient()
+      .from("voice_alignment_summaries")
+      .select("status")
+      .eq("application_id", params.id)
+      .maybeSingle();
+    const previousStatus =
+      (previous as { status: string } | null)?.status ?? null;
+
     const result = await generateVoiceAlignmentSummary(params.id);
 
     if (result.state === "insufficient_data") {
@@ -30,14 +39,17 @@ export async function POST(
       });
     }
 
-    // The synthesis is what a Brief that includes Voice Alignment shows
-    // donors under Relational Discernment, and its status moves the tier. A
-    // new one after approval is a material change (review item N23): the
-    // approval no longer describes what donors would read.
-    const revocation = await revokeBriefApprovalForMaterialChange(
-      params.id,
-      "the Voice Alignment summary was regenerated",
-    );
+    // Founder decision F-7. Donors never read the AI synthesis: a Brief shows
+    // Voice Alignment only in the author's approved statement. Its status,
+    // though, is a material finding (it moves the tier), so a new synthesis
+    // withdraws approval only when the status changed.
+    const statusChanged = previousStatus !== result.summary.alignment_status;
+    const revocation = statusChanged
+      ? await revokeBriefApprovalForMaterialChange(
+          params.id,
+          `the Voice Alignment status changed (${previousStatus ?? "none"} to ${result.summary.alignment_status})`,
+        )
+      : { revoked: false };
 
     return NextResponse.json({
       ok: true,
