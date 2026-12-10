@@ -320,6 +320,44 @@ describe("refusals inside a staff route", () => {
     expect(mocks.actions.recordInquiryDecision).not.toHaveBeenCalled();
   });
 
+  it("revokes the Brief's approval when the Voice Alignment synthesis is regenerated (N23)", async () => {
+    mocks.state.session = { profile: { role: "admin" }, user: { id: "a-1" } };
+    const { POST } =
+      await import("@/app/api/applications/[id]/voice-alignment/summary/route");
+    const response = await POST(post(), { params: { id: APP } });
+
+    expect(response.status).toBe(200);
+    expect(mocks.actions.generateVoiceAlignmentSummary).toHaveBeenCalledOnce();
+    expect(
+      mocks.actions.revokeBriefApprovalForMaterialChange,
+    ).toHaveBeenCalledWith(APP, "the Voice Alignment summary was regenerated");
+  });
+
+  it("revokes nothing when too few responses leave no new synthesis", async () => {
+    mocks.state.session = { profile: { role: "admin" }, user: { id: "a-1" } };
+    mocks.actions.generateVoiceAlignmentSummary.mockImplementationOnce(
+      async () => {
+        await mocks.requireReviewerMutationAccess();
+        return {
+          externalCount: 0,
+          internalCount: 0,
+          minimumExternal: 2,
+          minimumInternal: 2,
+          state: "insufficient_data",
+          summary: null,
+        };
+      },
+    );
+    const { POST } =
+      await import("@/app/api/applications/[id]/voice-alignment/summary/route");
+    const response = await POST(post(), { params: { id: APP } });
+
+    expect(response.status).toBe(200);
+    expect(
+      mocks.actions.revokeBriefApprovalForMaterialChange,
+    ).not.toHaveBeenCalled();
+  });
+
   it("lets staff through to the action", async () => {
     mocks.state.session = { profile: { role: "admin" }, user: { id: "a-1" } };
     const { POST } = await import("@/app/api/applications/[id]/notes/route");

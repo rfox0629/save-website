@@ -2,6 +2,7 @@ import { waitUntil } from "@vercel/functions";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 
+import { revokeBriefApprovalForMaterialChange } from "@/lib/brief-approval";
 import { runFullVetting } from "@/lib/external/orchestrator";
 import { isValidVettingRunToken } from "@/lib/internal-token";
 import { requireReviewerMutationAccess } from "@/lib/review";
@@ -48,6 +49,25 @@ export async function POST(
     return NextResponse.json(
       { error: access.error },
       { status: access.status },
+    );
+  }
+
+  // A run rewrites the external checks and the score, which a published
+  // Brief shows donors (External Signals, the score). An approval given
+  // before the run no longer describes what donors would read, so it is
+  // revoked, and the Brief unpublished, before anything changes (review item
+  // N23). With no approved Brief this changes nothing. If it cannot be
+  // revoked, nothing runs.
+  try {
+    await revokeBriefApprovalForMaterialChange(
+      params.applicationId,
+      "the evaluation checks were run again",
+    );
+  } catch (error) {
+    console.error("Could not revoke brief approval before the run", error);
+    return NextResponse.json(
+      { error: "Unable to start the evaluation run." },
+      { status: 500 },
     );
   }
 

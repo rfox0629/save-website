@@ -1248,6 +1248,13 @@ export async function saveExternalCheck(params: {
     throw new Error(error.message);
   }
 
+  // External Signals on a published Brief come from these checks, so a
+  // changed check after approval is a material change (review item N23).
+  await revokeBriefApprovalForMaterialChange(
+    params.applicationId,
+    `the ${params.source} external check was changed`,
+  );
+
   revalidateReviewPaths(params.applicationId);
 }
 
