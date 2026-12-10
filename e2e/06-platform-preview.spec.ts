@@ -227,7 +227,7 @@ test("a signed-out browser opens the Donor Portal preview and its Brief", async 
     page.getByText(state.ministry.organizationName).first(),
   ).toBeVisible();
   await page
-    .getByRole("link", { name: /view brief/i })
+    .getByRole("link", { name: /read the brief/i })
     .first()
     .click();
   await expect(page).toHaveURL(/view=brief/);

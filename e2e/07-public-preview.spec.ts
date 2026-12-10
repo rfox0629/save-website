@@ -567,7 +567,7 @@ test("the Donor Portal shows the library, the profile and the Brief", async ({
 
   await page.getByRole("link", { name: "Verified Ministries" }).click();
   await page
-    .getByRole("link", { name: /view brief/i })
+    .getByRole("link", { name: /read the brief/i })
     .first()
     .click();
   await expect(page).toHaveURL(/\/preview\/demo\/donor\?view=brief/);
