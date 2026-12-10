@@ -108,6 +108,9 @@ admin or reviewer.
 - Production records migrations by name under the time they were applied
   (the Supabase MCP `apply_migration`), so `supabase db push` misreads its
   history. Do not use `db push` or `db reset --linked` against production.
+  Match production to the repo by name, never by version, and apply with the
+  full filename (without `.sql`) as the name: see `docs/migration-history.md`
+  and `scripts/check-migration-history.mjs`.
 - Before applying anything to production, with the founder's approval:
   1. Confirm the project ref and compare its migration history with the repo.
   2. Back up: the Free plan has no automated backups, so take

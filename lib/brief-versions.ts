@@ -306,30 +306,88 @@ export async function ensureBriefVersion(params: {
   return data as BriefVersion;
 }
 
-export async function recordBriefEvent(params: {
-  actor: ActorIdentity | null;
+/**
+ * Approve, send back and withdraw each change the Brief and write its
+ * permanent history event in ONE database transaction (the brief_* functions
+ * in supabase/migrations/20261211130000_atomic_brief_review_actions.sql). If
+ * the history write fails, the Brief is left exactly as it was: there is
+ * never an approval, send-back or withdrawal without its history record.
+ */
+export class ReviewActionError extends Error {}
+
+export async function approveBriefAtomically(params: {
+  actor: ActorIdentity;
   admin: AdminClient;
-  brief: Pick<DonorBrief, "application_id" | "id">;
-  event: BriefApprovalEvent["event"];
-  reason: string | null;
-  versionId: string | null;
+  briefId: string;
+  expectedHash: string;
+  versionId: string;
 }) {
-  const { error } = await params.admin.from("brief_approval_events").insert({
-    actor_email: params.actor?.email ?? null,
-    actor_id: params.actor?.id ?? null,
-    actor_name: params.actor?.name ?? null,
-    application_id: params.brief.application_id,
-    brief_id: params.brief.id,
-    event: params.event,
-    reason: params.reason,
-    version_id: params.versionId,
+  const { error } = await params.admin.rpc("brief_approve", {
+    p_actor_email: params.actor.email,
+    p_actor_id: params.actor.id,
+    p_actor_name: params.actor.name,
+    p_brief_id: params.briefId,
+    p_expected_hash: params.expectedHash,
+    p_version_id: params.versionId,
   });
 
   if (error) {
-    throw new Error(
-      `The approval history could not be recorded. ${error.message}`,
+    throw new ReviewActionError(
+      `The approval was not recorded, and the Brief is unchanged. ${error.message}`,
     );
   }
+}
+
+export async function sendBriefBackAtomically(params: {
+  actor: ActorIdentity;
+  admin: AdminClient;
+  briefId: string;
+  note: string;
+  versionId: string;
+}) {
+  const { error } = await params.admin.rpc("brief_send_back", {
+    p_actor_email: params.actor.email,
+    p_actor_id: params.actor.id,
+    p_actor_name: params.actor.name,
+    p_brief_id: params.briefId,
+    p_note: params.note,
+    p_version_id: params.versionId,
+  });
+
+  if (error) {
+    throw new ReviewActionError(
+      `The send-back was not recorded, and the Brief is unchanged. ${error.message}`,
+    );
+  }
+}
+
+/** Null actor = the system (an automatic withdrawal after a material change). */
+export async function withdrawBriefApprovalAtomically(params: {
+  actor: ActorIdentity | null;
+  admin: AdminClient;
+  briefId: string;
+  reason: string;
+}): Promise<{ revoked: boolean; wasPublished: boolean }> {
+  const { data, error } = await params.admin.rpc("brief_withdraw_approval", {
+    p_actor_email: params.actor?.email ?? null,
+    p_actor_id: params.actor?.id ?? null,
+    p_actor_name: params.actor?.name ?? null,
+    p_brief_id: params.briefId,
+    p_reason: params.reason,
+  });
+
+  if (error) {
+    throw new ReviewActionError(
+      `The approval could not be withdrawn, so nothing was changed. ${error.message}`,
+    );
+  }
+
+  const result = (data ?? {}) as { revoked?: boolean; was_published?: boolean };
+
+  return {
+    revoked: Boolean(result.revoked),
+    wasPublished: Boolean(result.was_published),
+  };
 }
 
 /**

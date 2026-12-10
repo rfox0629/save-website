@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { accessErrorStatus } from "@/lib/access-error";
-import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
+import { toActorIdentity } from "@/lib/attribution";
 import { canApproveBrief } from "@/lib/brief-author";
 import {
   assertReviewNote,
@@ -10,9 +10,12 @@ import {
   CONCERNS_NOT_CONFIRMED_MESSAGE,
 } from "@/lib/brief-review";
 import {
+  approveBriefAtomically,
   buildLiveBriefDocument,
   ensureBriefVersion,
-  recordBriefEvent,
+  ReviewActionError,
+  sendBriefBackAtomically,
+  withdrawBriefApprovalAtomically,
 } from "@/lib/brief-versions";
 import {
   DeclarationError,
@@ -85,33 +88,17 @@ export async function POST(request: Request) {
         return NextResponse.json({ approved: false, ok: true });
       }
 
-      const { error } = await admin
-        .from("donor_briefs")
-        .update({
-          approved_at: null,
-          approved_by: null,
-          approved_version_id: null,
-          published: false,
-          review_outcome: null,
-        })
-        .eq("id", resolvedBrief.id);
-
-      if (error) {
-        throw new Error(error.message);
-      }
-
       const reason =
         typeof body.reason === "string" && body.reason.trim()
           ? body.reason.trim().slice(0, 1000)
           : "Withdrawn by a SAVE reviewer.";
 
-      await recordBriefEvent({
+      // One transaction: the cleared approval and its history event.
+      await withdrawBriefApprovalAtomically({
         actor,
         admin,
-        brief: resolvedBrief,
-        event: "withdrawn",
+        briefId: resolvedBrief.id,
         reason,
-        versionId: resolvedBrief.approved_version_id,
       });
 
       return NextResponse.json({ approved: false, ok: true });
@@ -210,70 +197,29 @@ export async function POST(request: Request) {
       user,
     });
 
-    const now = new Date().toISOString();
-
     // Requesting changes is a review that happened and did not approve. It is
     // recorded as its own outcome, with the reviewer's reason, so it can never
     // be mistaken for a brief nobody has looked at.
     if (isSendBack) {
-      const { error } = await admin
-        .from("donor_briefs")
-        .update({
-          approved_at: null,
-          approved_by: null,
-          approved_version_id: null,
-          published: false,
-          review_note: note,
-          review_outcome: "changes_requested",
-          reviewed_at: now,
-          reviewed_by: user.id,
-          ...buildActorSnapshot("reviewed", actor),
-        })
-        .eq("id", resolvedBrief.id);
-
-      if (error) {
-        throw new Error(error.message);
-      }
-
-      await recordBriefEvent({
+      // One transaction: the changes-requested state and its history event.
+      await sendBriefBackAtomically({
         actor,
         admin,
-        brief: resolvedBrief,
-        event: "changes_requested",
-        reason: note,
+        briefId: resolvedBrief.id,
+        note: note ?? "",
         versionId: version.id,
       });
 
       return NextResponse.json({ ok: true, outcome: "changes_requested" });
     }
 
-    const { error } = await admin
-      .from("donor_briefs")
-      .update({
-        approved_at: now,
-        approved_by: user.id,
-        approved_version_id: version.id,
-        // Approving clears a previous request for changes: the outcome
-        // describes the brief as it stands now.
-        review_note: null,
-        review_outcome: "approved",
-        reviewed_at: now,
-        reviewed_by: user.id,
-        ...buildActorSnapshot("approved", actor),
-        ...buildActorSnapshot("reviewed", actor),
-      })
-      .eq("id", resolvedBrief.id);
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    await recordBriefEvent({
+    // One transaction: the approval and its history event. The database
+    // re-checks the version, its hash and that the approver is not the author.
+    await approveBriefAtomically({
       actor,
       admin,
-      brief: resolvedBrief,
-      event: "approved",
-      reason: null,
+      briefId: resolvedBrief.id,
+      expectedHash: live.hash,
       versionId: version.id,
     });
 
@@ -292,7 +238,11 @@ export async function POST(request: Request) {
         status:
           accessErrorStatus(error) ??
           declarationErrorStatus(error) ??
-          (error instanceof ConflictError ? 409 : 400),
+          (error instanceof ConflictError
+            ? 409
+            : error instanceof ReviewActionError
+              ? 500
+              : 400),
       },
     );
   }

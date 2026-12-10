@@ -1689,7 +1689,38 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
-      [_ in never]: never;
+      brief_approve: {
+        Args: {
+          p_actor_email: string | null;
+          p_actor_id: string;
+          p_actor_name: string | null;
+          p_brief_id: string;
+          p_expected_hash: string;
+          p_version_id: string;
+        };
+        Returns: string;
+      };
+      brief_send_back: {
+        Args: {
+          p_actor_email: string | null;
+          p_actor_id: string;
+          p_actor_name: string | null;
+          p_brief_id: string;
+          p_note: string;
+          p_version_id: string;
+        };
+        Returns: string;
+      };
+      brief_withdraw_approval: {
+        Args: {
+          p_actor_email: string | null;
+          p_actor_id: string | null;
+          p_actor_name: string | null;
+          p_brief_id: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       [_ in never]: never;

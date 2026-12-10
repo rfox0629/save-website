@@ -157,6 +157,19 @@ export async function updateDiligenceEngagement(
 
   const payload = buildDiligencePayload(input);
 
+  // Withdraw any approval FIRST, atomically with its history event. If that
+  // fails, the change below is not made; if the change then fails, the Brief
+  // is merely withdrawn, which is the safe side.
+  // The donor excerpt is the only part of an engagement a donor can ever read,
+  // so changing it is a material donor-facing change. Everything else in the
+  // record is internal and does not disturb an approval.
+  if ((payload.donor_excerpt ?? null) !== previousExcerpt) {
+    await revokeBriefApprovalForMaterialChange(
+      applicationId,
+      "the relational-diligence donor excerpt is being changed",
+    );
+  }
+
   const { error } = await db
     .from("diligence_engagements")
     .update({
@@ -168,16 +181,6 @@ export async function updateDiligenceEngagement(
 
   if (error) {
     throw new Error(error.message);
-  }
-
-  // The donor excerpt is the only part of an engagement a donor can ever read,
-  // so changing it is a material donor-facing change. Everything else in the
-  // record is internal and does not disturb an approval.
-  if ((payload.donor_excerpt ?? null) !== previousExcerpt) {
-    await revokeBriefApprovalForMaterialChange(
-      applicationId,
-      "the relational-diligence donor excerpt was changed",
-    );
   }
 
   revalidateDiligencePaths(applicationId);

@@ -299,35 +299,24 @@ export async function POST(request: Request) {
       include_voice_alignment: Boolean(body.include_voice_alignment),
       ministry_description: body.ministry_description ?? null,
       pdf_path: null,
-      published: Boolean(body.published),
-      published_at: body.published
-        ? isPublishing
-          ? now
-          : (resolvedExistingBrief?.published_at ?? now)
-        : null,
+      published: materialChanges.length > 0 ? false : Boolean(body.published),
+      published_at:
+        materialChanges.length === 0 && body.published
+          ? isPublishing
+            ? now
+            : (resolvedExistingBrief?.published_at ?? now)
+          : null,
       recommendation_level: body.recommendation_level ?? null,
       slug: resolvedExistingBrief?.slug ?? generatedSlug,
       voice_alignment_statement: voiceAlignmentStatement,
     };
 
     // Founder decision: a material donor-facing edit after second-reviewer
-    // approval revokes that approval (materialChanges, computed above). The
-    // publish action itself is never a material edit.
-    const query = resolvedExistingBrief?.id
-      ? db
-          .from("donor_briefs")
-          .update(payload)
-          .eq("id", resolvedExistingBrief.id)
-          .select("*")
-          .single()
-      : db.from("donor_briefs").insert(payload).select("*").single();
-
-    const { data: savedBrief, error } = await query;
-
-    if (error || !savedBrief) {
-      throw new Error(error?.message ?? "Unable to save brief.");
-    }
-
+    // approval withdraws that approval (materialChanges, computed above). The
+    // withdrawal happens FIRST, in its own transaction with its history event:
+    // if it fails, nothing is saved, so an approval can never stand over
+    // wording it did not cover. If the save then fails, the Brief is simply
+    // withdrawn and unpublished, which is the safe side.
     let revocation = null;
     if (materialChanges.length > 0) {
       const reason = `donor-facing content changed (${materialChanges.join(", ")})`;
@@ -342,6 +331,21 @@ export async function POST(request: Request) {
           wasPublished: result.wasPublished,
         };
       }
+    }
+
+    const query = resolvedExistingBrief?.id
+      ? db
+          .from("donor_briefs")
+          .update(payload)
+          .eq("id", resolvedExistingBrief.id)
+          .select("*")
+          .single()
+      : db.from("donor_briefs").insert(payload).select("*").single();
+
+    const { data: savedBrief, error } = await query;
+
+    if (error || !savedBrief) {
+      throw new Error(error?.message ?? "Unable to save brief.");
     }
 
     // Every new wording is kept as a version, so the history shows what each

@@ -2,7 +2,7 @@ import "server-only";
 
 import { revalidatePath } from "next/cache";
 
-import { recordBriefEvent } from "@/lib/brief-versions";
+import { withdrawBriefApprovalAtomically } from "@/lib/brief-versions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { DonorBrief } from "@/lib/supabase/types";
 
@@ -41,7 +41,6 @@ export async function revokeBriefApprovalForMaterialChange(
   reason: string,
 ): Promise<ApprovalRevocation> {
   const admin = createAdminClient();
-  const db = admin;
 
   const { data } = await admin
     .from("donor_briefs")
@@ -68,30 +67,19 @@ export async function revokeBriefApprovalForMaterialChange(
   // changes, the review no longer applies to what is there, so the brief
   // returns to never-reviewed rather than to "changes requested" — no reviewer
   // asked for this edit.
-  const { error } = await db
-    .from("donor_briefs")
-    .update({
-      approved_at: null,
-      approved_by: null,
-      approved_version_id: null,
-      published: false,
-      review_note: null,
-      review_outcome: null,
-    })
-    .eq("id", brief.id);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  await recordBriefEvent({
+  // One transaction: the cleared approval and its 'withdrawn' history event.
+  // The function re-reads the Brief under a row lock, so a concurrent change
+  // cannot slip between the check above and the write.
+  const result = await withdrawBriefApprovalAtomically({
     actor: null,
     admin,
-    brief,
-    event: "withdrawn",
+    briefId: brief.id,
     reason,
-    versionId: brief.approved_version_id ?? null,
   });
+
+  if (!result.revoked) {
+    return { reason, revoked: false, wasPublished: false };
+  }
 
   revalidatePath(`/applications/${applicationId}`);
   revalidatePath(`/applications/${applicationId}/brief`);
@@ -99,7 +87,7 @@ export async function revokeBriefApprovalForMaterialChange(
   return {
     reason,
     revoked: true,
-    wasPublished: Boolean(brief.published),
+    wasPublished: result.wasPublished,
   };
 }
 

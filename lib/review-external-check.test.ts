@@ -8,7 +8,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const mocks = vi.hoisted(() => ({
-  revoke: vi.fn(async () => ({ revoked: true })),
+  order: [] as string[],
+  revoke: vi.fn(async () => {
+    mocks.order.push("withdraw");
+    return { revoked: true };
+  }),
   writes: [] as Array<Record<string, unknown>>,
 }));
 
@@ -70,6 +74,7 @@ vi.mock("@/lib/supabase/admin", () => ({
         }),
       }),
       update: (payload: Record<string, unknown>) => {
+        mocks.order.push("write");
         mocks.writes.push(payload);
         return { eq: async () => ({ error: null }) };
       },
@@ -81,6 +86,7 @@ import { saveExternalCheck } from "./review";
 
 beforeEach(() => {
   mocks.writes.length = 0;
+  mocks.order.length = 0;
   mocks.revoke.mockClear();
 });
 
@@ -101,7 +107,34 @@ describe("saveExternalCheck", () => {
     });
     expect(mocks.revoke).toHaveBeenCalledWith(
       "app-1",
-      "the website external check was changed",
+      "the website external check is being changed",
     );
+  });
+
+  it("withdraws approval before it changes the check", async () => {
+    await saveExternalCheck({
+      applicationId: "app-1",
+      source: "website",
+      status: "pass",
+      summary: "E2E fixture: website reviewed.",
+    });
+
+    expect(mocks.order).toEqual(["withdraw", "write"]);
+  });
+
+  it("changes nothing when the withdrawal fails", async () => {
+    mocks.revoke.mockRejectedValueOnce(
+      new Error("E2E: simulated history-write failure"),
+    );
+
+    await expect(
+      saveExternalCheck({
+        applicationId: "app-1",
+        source: "website",
+        status: "pass",
+        summary: "E2E fixture: website reviewed.",
+      }),
+    ).rejects.toThrow("simulated history-write failure");
+    expect(mocks.writes).toHaveLength(0);
   });
 });

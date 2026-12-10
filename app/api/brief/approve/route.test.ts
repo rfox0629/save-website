@@ -22,8 +22,13 @@ const mocks = vi.hoisted(() => {
   };
 
   return {
+    approveBriefAtomically: vi.fn(async () => undefined),
     ensureBriefVersion: vi.fn(async () => ({ id: "version-1", version: 1 })),
-    recordBriefEvent: vi.fn(async () => undefined),
+    sendBriefBackAtomically: vi.fn(async () => undefined),
+    withdrawBriefApprovalAtomically: vi.fn(async () => ({
+      revoked: true,
+      wasPublished: false,
+    })),
     requireClearDeclaration: vi.fn(async () => undefined),
     state,
     update: vi.fn(),
@@ -34,11 +39,17 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/review", () => ({
   requireReviewerMutationAccess: async () => mocks.state.session,
 }));
-vi.mock("@/lib/brief-versions", () => ({
-  buildLiveBriefDocument: async () => mocks.state.live,
-  ensureBriefVersion: mocks.ensureBriefVersion,
-  recordBriefEvent: mocks.recordBriefEvent,
-}));
+vi.mock("@/lib/brief-versions", () => {
+  class ReviewActionError extends Error {}
+  return {
+    approveBriefAtomically: mocks.approveBriefAtomically,
+    buildLiveBriefDocument: async () => mocks.state.live,
+    ensureBriefVersion: mocks.ensureBriefVersion,
+    ReviewActionError,
+    sendBriefBackAtomically: mocks.sendBriefBackAtomically,
+    withdrawBriefApprovalAtomically: mocks.withdrawBriefApprovalAtomically,
+  };
+});
 vi.mock("@/lib/declarations", async () => {
   const shared = await import("@/lib/declaration-shared");
   return { ...shared, requireClearDeclaration: mocks.requireClearDeclaration };
@@ -78,6 +89,7 @@ import {
   CONCERN_WITHOUT_CAUTION_MESSAGE,
   formatWithdrawalMessage,
 } from "@/lib/brief-review";
+import { ReviewActionError } from "@/lib/brief-versions";
 import { DeclaredConflictError } from "@/lib/declaration-shared";
 
 const HASH = "a".repeat(64);
@@ -130,16 +142,32 @@ describe("approving a SAVE Brief", () => {
         stage: "brief_approval",
       }),
     );
-    expect(mocks.update).toHaveBeenCalledWith(
-      "donor_briefs",
+    // The approval and its history event are one database transaction:
+    // the route never updates the Brief directly.
+    expect(mocks.approveBriefAtomically).toHaveBeenCalledWith(
       expect.objectContaining({
-        approved_by: "reviewer-2",
-        approved_version_id: "version-1",
+        actor: expect.objectContaining({ id: "reviewer-2" }),
+        briefId: "brief-1",
+        expectedHash: HASH,
+        versionId: "version-1",
       }),
     );
-    expect(mocks.recordBriefEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ event: "approved", versionId: "version-1" }),
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed history write as a failure and leaves the Brief unchanged", async () => {
+    mocks.approveBriefAtomically.mockRejectedValueOnce(
+      new ReviewActionError(
+        "The approval was not recorded, and the Brief is unchanged. E2E: simulated history-write failure",
+      ),
     );
+    const response = await POST(
+      post({ approve: true, content_hash: HASH, declaration }),
+    );
+
+    expect(response.status).toBe(500);
+    expect((await response.json()).error).toContain("the Brief is unchanged");
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   it("approves nothing when the Brief changed while it was being reviewed (409)", async () => {
@@ -195,7 +223,7 @@ describe("approving a SAVE Brief", () => {
 
     expect(response.status).toBe(403);
     expect(mocks.update).not.toHaveBeenCalled();
-    expect(mocks.recordBriefEvent).not.toHaveBeenCalled();
+    expect(mocks.approveBriefAtomically).not.toHaveBeenCalled();
   });
 
   it("needs a caution for a potential concern (F-5)", async () => {
@@ -252,9 +280,32 @@ describe("sending a Brief back", () => {
     expect(mocks.requireClearDeclaration).toHaveBeenCalledWith(
       expect.objectContaining({ stage: "brief_send_back" }),
     );
-    expect(mocks.recordBriefEvent).toHaveBeenCalledWith(
-      expect.objectContaining({ event: "changes_requested" }),
+    expect(mocks.sendBriefBackAtomically).toHaveBeenCalledWith(
+      expect.objectContaining({
+        briefId: "brief-1",
+        note: "E2E: please name the board members (fixture).",
+        versionId: "version-1",
+      }),
     );
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed history write and leaves the Brief unchanged", async () => {
+    mocks.sendBriefBackAtomically.mockRejectedValueOnce(
+      new ReviewActionError(
+        "The send-back was not recorded, and the Brief is unchanged. E2E: simulated history-write failure",
+      ),
+    );
+    const response = await POST(
+      post({
+        declaration,
+        outcome: "changes_requested",
+        review_note: "E2E: please name the board members (fixture).",
+      }),
+    );
+
+    expect(response.status).toBe(500);
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 });
 
@@ -270,21 +321,33 @@ describe("withdrawing approval", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(mocks.update).toHaveBeenCalledWith(
-      "donor_briefs",
+    expect(mocks.withdrawBriefApprovalAtomically).toHaveBeenCalledWith(
       expect.objectContaining({
-        approved_by: null,
-        approved_version_id: null,
-        published: false,
-      }),
-    );
-    expect(mocks.recordBriefEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        event: "withdrawn",
+        briefId: "brief-1",
         reason: "E2E: new information (fixture)",
-        versionId: "version-1",
       }),
     );
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed history write and leaves the approval standing", async () => {
+    mocks.state.brief = {
+      ...mocks.state.brief,
+      approved_by: "reviewer-2",
+      approved_version_id: "version-1",
+    };
+    mocks.withdrawBriefApprovalAtomically.mockRejectedValueOnce(
+      new ReviewActionError(
+        "The approval could not be withdrawn, so nothing was changed. E2E: simulated history-write failure",
+      ),
+    );
+    const response = await POST(
+      post({ approve: false, reason: "E2E: new information (fixture)" }),
+    );
+
+    expect(response.status).toBe(500);
+    expect((await response.json()).error).toContain("nothing was changed");
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   it("words the withdrawal exactly as approved", () => {
