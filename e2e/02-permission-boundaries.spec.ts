@@ -15,10 +15,7 @@ import { signIn } from "./support/ui";
 test.describe("permission boundaries", () => {
   test("a ministry cannot approve itself or touch SAVE's fields", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(
-      state.ministry.email,
-      state.ministry.password,
-    );
+    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
     const admin = adminClient();
 
     const approve = await ministry
@@ -61,10 +58,7 @@ test.describe("permission boundaries", () => {
 
   test("a submitted inquiry cannot be edited or deleted behind the form", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(
-      state.ministry.email,
-      state.ministry.password,
-    );
+    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
     const admin = adminClient();
 
     const edit = await ministry
@@ -114,10 +108,7 @@ test.describe("permission boundaries", () => {
 
   test("a ministry cannot start the Complete Application before approval", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(
-      state.ministry.email,
-      state.ministry.password,
-    );
+    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
 
     const early = await ministry
       .from("vetting_responses")
@@ -134,10 +125,7 @@ test.describe("permission boundaries", () => {
 
   test("documents stay inside the ministry's own folder and arrive unreviewed", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(
-      state.ministry.email,
-      state.ministry.password,
-    );
+    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
 
     const otherFolder = await ministry.from("documents").insert({
       application_id: state.applicationId!,
@@ -162,10 +150,7 @@ test.describe("permission boundaries", () => {
       storage_path: `${state.organizationId}/documents/other/mine.pdf`,
       reviewed: true,
     });
-    expect(
-      preReviewed.error,
-      "a ministry cannot mark its own evidence reviewed",
-    ).not.toBeNull();
+    expect(preReviewed.error, "a ministry cannot mark its own evidence reviewed").not.toBeNull();
 
     const { count } = await adminClient()
       .from("documents")
@@ -176,10 +161,7 @@ test.describe("permission boundaries", () => {
 
   test("one ministry cannot see another ministry's records", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(
-      state.ministry.email,
-      state.ministry.password,
-    );
+    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
 
     const { data: applications } = await ministry
       .from("applications")
@@ -198,23 +180,16 @@ test.describe("permission boundaries", () => {
     const state = loadRunState();
     const donor = await signedInClient(state.donor.email, state.donor.password);
 
-    const { data: applications } = await donor
-      .from("applications")
-      .select("id");
+    const { data: applications } = await donor.from("applications").select("id");
     expect(applications ?? []).toHaveLength(0);
 
-    const { data: answers } = await donor
-      .from("inquiry_responses")
-      .select("application_id");
+    const { data: answers } = await donor.from("inquiry_responses").select("application_id");
     expect(answers ?? []).toHaveLength(0);
   });
 
   test("a reviewer cannot write a donor brief directly", async () => {
     const state = loadRunState();
-    const reviewer = await signedInClient(
-      state.reviewer.email,
-      state.reviewer.password,
-    );
+    const reviewer = await signedInClient(state.reviewer.email, state.reviewer.password);
 
     const forged = await reviewer.from("donor_briefs").insert({
       application_id: state.applicationId!,
@@ -326,17 +301,12 @@ test.describe("permission boundaries", () => {
   }) => {
     const state = loadRunState();
 
-    const anonymousRun = await request.post(
-      `/api/vetting/${state.applicationId}/run`,
-    );
+    const anonymousRun = await request.post(`/api/vetting/${state.applicationId}/run`);
     expect(anonymousRun.status()).toBe(401);
 
-    const forgedToken = await request.post(
-      `/api/vetting/${state.applicationId}/run`,
-      {
-        headers: { "x-save-background-token": "0".repeat(64) },
-      },
-    );
+    const forgedToken = await request.post(`/api/vetting/${state.applicationId}/run`, {
+      headers: { "x-save-background-token": "0".repeat(64) },
+    });
     expect(forgedToken.status()).toBe(401);
 
     const anonymousSummary = await request.post(
@@ -422,11 +392,9 @@ test.describe("permission boundaries", () => {
 
       // A "ministry" view mode left in the cookie, or set by hand, is
       // ignored: the portal sends staff back to their workspace.
-      await page
-        .context()
-        .addCookies([
-          { name: "save_view_mode", url: baseURL!, value: "ministry" },
-        ]);
+      await page.context().addCookies([
+        { name: "save_view_mode", url: baseURL!, value: "ministry" },
+      ]);
       await page.goto("/portal");
       await expect(page).toHaveURL(/\/dashboard$/);
       await expect(picker).toHaveValue("admin");
@@ -451,9 +419,7 @@ test.describe("permission boundaries", () => {
     const response = await request.get("/login");
     const headers = response.headers();
     expect(headers["x-frame-options"]).toBe("DENY");
-    expect(headers["content-security-policy"]).toContain(
-      "frame-ancestors 'none'",
-    );
+    expect(headers["content-security-policy"]).toContain("frame-ancestors 'none'");
     expect(headers["x-content-type-options"]).toBe("nosniff");
     expect(headers["x-powered-by"]).toBeUndefined();
   });

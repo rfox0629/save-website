@@ -2,11 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 import type { Identity } from "./identities";
 
-export async function signIn(
-  page: Page,
-  identity: Identity,
-  redirectTo?: string,
-) {
+export async function signIn(page: Page, identity: Identity, redirectTo?: string) {
   const url = redirectTo
     ? `/login?redirectTo=${encodeURIComponent(redirectTo)}`
     : "/login";
@@ -58,15 +54,9 @@ export async function answerYesNo(
  * Choose a 1 to 5 self-rating. The buttons carry aria-pressed inside a group
  * labelled by the question.
  */
-export async function chooseRating(
-  page: Page,
-  question: string,
-  rating: number,
-) {
+export async function chooseRating(page: Page, question: string, rating: number) {
   const group = page.getByRole("group", { name: question });
-  await group
-    .getByRole("button", { name: String(rating), exact: true })
-    .click();
+  await group.getByRole("button", { name: String(rating), exact: true }).click();
   await expect(
     group.getByRole("button", { name: String(rating), exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -87,9 +77,7 @@ export async function railGapBelowBar(page: Page) {
     rail.boundingBox(),
     page.locator("#preview-bar").boundingBox(),
   ]);
-  return railBox && barBox
-    ? Math.round(railBox.y - (barBox.y + barBox.height))
-    : null;
+  return railBox && barBox ? Math.round(railBox.y - (barBox.y + barBox.height)) : null;
 }
 
 /**

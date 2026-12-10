@@ -59,21 +59,11 @@ test("an administrator makes preview links from the dashboard", async ({
       },
       documents: [{ name: "Bylaws", slot: "bylaws", status: "on_file" }],
       facts: [
-        {
-          label: "Legal name",
-          source: "Fixture",
-          state: "verified",
-          value: state.ministry.organizationName,
-        },
+        { label: "Legal name", source: "Fixture", state: "verified", value: state.ministry.organizationName },
         { label: "Doctrinal statement", state: "pending", value: "Pending" },
       ],
-      findings: [
-        { body: `${DEMO_MARK} finding body`, title: `${DEMO_MARK} finding` },
-      ],
-      inquiry: {
-        legal_name: state.ministry.organizationName,
-        website_url: "https://example.org",
-      },
+      findings: [{ body: `${DEMO_MARK} finding body`, title: `${DEMO_MARK} finding` }],
+      inquiry: { legal_name: state.ministry.organizationName, website_url: "https://example.org" },
       next_steps: [`${DEMO_MARK} next step`],
       notice: `${DEMO_MARK}: not a SAVE assessment.`,
       pending: [{ item: "Doctrinal statement", owner: "Ministry" }],
@@ -81,16 +71,8 @@ test("an administrator makes preview links from the dashboard", async ({
         { state: "done", step: "Inquiry" },
         { state: "needs_founder", step: "Complete Application" },
       ],
-      reviewer_notes: [
-        { body: `${DEMO_MARK} note`, section: "Governance", source: "Fixture" },
-      ],
-      risk_flags: [
-        {
-          detail: `${DEMO_MARK} risk detail`,
-          severity: "medium",
-          title: `${DEMO_MARK} risk`,
-        },
-      ],
+      reviewer_notes: [{ body: `${DEMO_MARK} note`, section: "Governance", source: "Fixture" }],
+      risk_flags: [{ detail: `${DEMO_MARK} risk detail`, severity: "medium", title: `${DEMO_MARK} risk` }],
       score: {
         doctrine_score: 10,
         external_trust_score: 5,
@@ -110,9 +92,7 @@ test("an administrator makes preview links from the dashboard", async ({
   await expect(page.getByText("Platform Preview").first()).toBeVisible();
   await page
     .getByLabel("Ministry to preview")
-    .selectOption({
-      label: `${state.ministry.organizationName} (with demonstration)`,
-    });
+    .selectOption({ label: `${state.ministry.organizationName} (with demonstration)` });
 
   for (const [scope, label] of [
     ["ministry", "Ministry Portal"],
@@ -167,14 +147,10 @@ test("a signed-out browser opens the Ministry Portal preview, read-only", async 
   const legalName = page.locator('[name="legal_name"]');
   await expect(legalName).toHaveValue(state.ministry.organizationName);
   await expect(legalName).toHaveAttribute("readonly", "");
-  await expect(
-    page.getByRole("button", { name: "Submit Inquiry" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Submit Inquiry" })).toHaveCount(0);
 
   await page.getByRole("link", { name: "Documents" }).click();
-  await expect(
-    page.getByText("On file at the ministry, not yet uploaded"),
-  ).toBeVisible();
+  await expect(page.getByText("On file at the ministry, not yet uploaded")).toBeVisible();
   await context.close();
 });
 
@@ -187,9 +163,7 @@ test("a signed-out browser opens the Staff Portal preview for that ministry only
   await expect(page.getByText("Applications in the queue")).toBeVisible();
   // The side rail starts below the preview banner, so its SAVE logo shows.
   await expect
-    .poll(() => railGapBelowBar(page), {
-      message: "the staff rail starts below the banner",
-    })
+    .poll(() => railGapBelowBar(page), { message: "the staff rail starts below the banner" })
     .toBeGreaterThanOrEqual(0);
   const html = await response.text();
   expect(html).not.toContain(`E2E Other Ministry ${state.runId}`);
@@ -220,24 +194,13 @@ test("a signed-out browser opens the Donor Portal preview and its Brief", async 
   const state = loadRunState();
   const { context, page } = await freshPage(browser);
   await expectPrivateResponse(page, links.donor!);
-  await expect(
-    page.getByText("Demonstration — Not an Official SAVE Assessment."),
-  ).toBeVisible();
-  await expect(
-    page.getByText(state.ministry.organizationName).first(),
-  ).toBeVisible();
-  await page
-    .getByRole("link", { name: /read the brief/i })
-    .first()
-    .click();
+  await expect(page.getByText("Demonstration — Not an Official SAVE Assessment.")).toBeVisible();
+  await expect(page.getByText(state.ministry.organizationName).first()).toBeVisible();
+  await page.getByRole("link", { name: /read the brief/i }).first().click();
   await expect(page).toHaveURL(/view=brief/);
   // The donor Brief is titled with the ministry's name; its summary is the description.
-  await expect(
-    page.getByText(`${DEMO_MARK} description`).first(),
-  ).toBeVisible();
-  await expect(
-    page.getByText(`${DEMO_MARK}: commendation`).first(),
-  ).toBeVisible();
+  await expect(page.getByText(`${DEMO_MARK} description`).first()).toBeVisible();
+  await expect(page.getByText(`${DEMO_MARK}: commendation`).first()).toBeVisible();
   await context.close();
 });
 
@@ -281,9 +244,7 @@ test("revoked, expired, malformed and wrong-scope links open nothing", async ({
       expires_at: new Date(Date.now() - 3_600_000).toISOString(),
     })
     .eq("id", ministryRow.id);
-  expect(
-    (await anonymous.goto(`/preview-link/${ministryToken}`))?.status(),
-  ).toBe(404);
+  expect((await anonymous.goto(`/preview-link/${ministryToken}`))?.status()).toBe(404);
 
   // Revoked from the administrator's dashboard.
   await signIn(page, state.author, "/dashboard");
@@ -304,19 +265,11 @@ test("revoked, expired, malformed and wrong-scope links open nothing", async ({
 test("anonymous and ministry sessions cannot read preview tables directly", async () => {
   const state = loadRunState();
   const { signedInClient } = await import("./support/env");
-  const ministry = await signedInClient(
-    state.ministry.email,
-    state.ministry.password,
-  );
+  const ministry = await signedInClient(state.ministry.email, state.ministry.password);
   for (const table of ["preview_links", "preview_demonstrations"]) {
     const { data, error } = await ministry.from(table).select("*");
-    expect(
-      error !== null || (data ?? []).length === 0,
-      `${table} must not be readable`,
-    ).toBe(true);
-    const insert = await ministry
-      .from(table)
-      .insert({ organization_id: state.organizationId });
+    expect(error !== null || (data ?? []).length === 0, `${table} must not be readable`).toBe(true);
+    const insert = await ministry.from(table).insert({ organization_id: state.organizationId });
     expect(insert.error, `${table} must not be writable`).not.toBeNull();
   }
 });
