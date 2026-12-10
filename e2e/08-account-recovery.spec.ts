@@ -20,7 +20,8 @@ test.describe.configure({ mode: "serial" });
 
 const MAILPIT = process.env.E2E_MAILPIT_URL ?? "http://127.0.0.1:54324";
 
-const NO_ACCOUNT_ANSWER = "If an account uses that email, a reset link is on its way.";
+const NO_ACCOUNT_ANSWER =
+  "If an account uses that email, a reset link is on its way.";
 
 function newPassword() {
   return `E2e-${randomBytes(12).toString("base64url")}`;
@@ -33,17 +34,26 @@ async function resetLinkFor(email: string) {
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     const response = await fetch(`${MAILPIT}/api/v1/messages?limit=50`);
-    expect(response.ok, "Mailpit is reachable (do not exclude it from supabase start)").toBe(true);
-    const { messages } = (await response.json()) as { messages: MailpitSummary[] };
+    expect(
+      response.ok,
+      "Mailpit is reachable (do not exclude it from supabase start)",
+    ).toBe(true);
+    const { messages } = (await response.json()) as {
+      messages: MailpitSummary[];
+    };
     const message = messages.find((item) =>
       item.To.some((to) => to.Address.toLowerCase() === email.toLowerCase()),
     );
     if (message) {
-      const full = (await (await fetch(`${MAILPIT}/api/v1/message/${message.ID}`)).json()) as {
+      const full = (await (
+        await fetch(`${MAILPIT}/api/v1/message/${message.ID}`)
+      ).json()) as {
         HTML: string;
         Text: string;
       };
-      const href = /href="([^"]*verify[^"]*)"/.exec(full.HTML)?.[1] ?? /(https?:\/\/\S*verify\S*)/.exec(full.Text)?.[1];
+      const href =
+        /href="([^"]*verify[^"]*)"/.exec(full.HTML)?.[1] ??
+        /(https?:\/\/\S*verify\S*)/.exec(full.Text)?.[1];
       expect(href, "the email carries a reset link").toBeTruthy();
       return href!.replace(/&amp;/g, "&");
     }
@@ -92,12 +102,16 @@ test.afterAll(async () => {
   }
 });
 
-test("the reset request answers the same with or without an account", async ({ browser }) => {
+test("the reset request answers the same with or without an account", async ({
+  browser,
+}) => {
   const { context, page } = await freshPage(browser);
   await page.goto("/login");
   await page.getByRole("link", { name: "Forgot password?" }).click();
   await expect(page).toHaveURL(/\/forgot-password$/);
-  await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Reset your password" }),
+  ).toBeVisible();
 
   await page.getByLabel("Email").fill("e2e-no-such-account@example.test");
   await page.getByRole("button", { name: "Email me a reset link" }).click();
@@ -105,7 +119,9 @@ test("the reset request answers the same with or without an account", async ({ b
   await context.close();
 });
 
-test("a reset link, opened where it was requested, sets a new password", async ({ browser }) => {
+test("a reset link, opened where it was requested, sets a new password", async ({
+  browser,
+}) => {
   const { context, page } = await freshPage(browser);
   await page.goto("/forgot-password");
   await page.getByLabel("Email").fill(identity.email);
@@ -116,12 +132,15 @@ test("a reset link, opened where it was requested, sets a new password", async (
   const link = await resetLinkFor(identity.email);
   const other = await freshPage(browser);
   await other.page.goto("/reset-password");
-  await expect(other.page.getByText("This reset link is invalid or has expired")).toBeVisible();
-  await expect(other.page.getByRole("link", { name: "Request a new link" })).toHaveAttribute(
-    "href",
-    "/forgot-password",
-  );
-  await expect(other.page.getByLabel("New password", { exact: true })).toHaveCount(0);
+  await expect(
+    other.page.getByText("This reset link is invalid or has expired"),
+  ).toBeVisible();
+  await expect(
+    other.page.getByRole("link", { name: "Request a new link" }),
+  ).toHaveAttribute("href", "/forgot-password");
+  await expect(
+    other.page.getByLabel("New password", { exact: true }),
+  ).toHaveCount(0);
   await other.context.close();
 
   // The browser that asked: the link signs it in and opens the reset form.
@@ -134,7 +153,9 @@ test("a reset link, opened where it was requested, sets a new password", async (
 
   const oldPassword = identity.password;
   identity.password = newPassword();
-  await page.getByLabel("New password", { exact: true }).fill(identity.password);
+  await page
+    .getByLabel("New password", { exact: true })
+    .fill(identity.password);
   await page.getByLabel("Confirm new password").fill(identity.password);
   await page.getByRole("button", { name: "Save new password" }).click();
   await expect(page).toHaveURL(/\/donors/);
@@ -150,7 +171,9 @@ test("a reset link, opened where it was requested, sets a new password", async (
   await stale.page.goto("/login");
   await stale.page.locator("#email").fill(identity.email);
   await stale.page.locator("#password").fill(oldPassword);
-  await stale.page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await stale.page
+    .getByRole("button", { name: "Sign in", exact: true })
+    .click();
   await expect(stale.page).toHaveURL(/\/login/);
   await stale.context.close();
 });

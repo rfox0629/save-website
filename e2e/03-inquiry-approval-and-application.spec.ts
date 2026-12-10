@@ -8,14 +8,22 @@ import {
   tinyPdf,
 } from "./support/fixtures";
 import { loadRunState } from "./support/identities";
-import { answerYesNo, chooseRating, signIn, tickOption } from "./support/ui";
+import {
+  answerYesNo,
+  chooseRating,
+  declareNoConflict,
+  signIn,
+  tickOption,
+} from "./support/ui";
 
 /**
  * Stage 3 — SAVE approves the inquiry, the ministry completes the Complete
  * Application with a document, and the assessment pipeline scores it.
  */
 test.describe.serial("inquiry approval and Complete Application", () => {
-  test("staff cannot decide an inquiry the ministry never submitted", async ({ page }) => {
+  test("staff cannot decide an inquiry the ministry never submitted", async ({
+    page,
+  }) => {
     // The comparison ministry's application reads inquiry_submitted but holds
     // no inquiry at all, like a record created before submissions were kept.
     const state = loadRunState();
@@ -62,10 +70,15 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     expect(count).toBe(0);
 
     // Leave the comparison ministry as later stages expect it.
-    await admin.from("inquiry_responses").delete().eq("application_id", other.applicationId!);
+    await admin
+      .from("inquiry_responses")
+      .delete()
+      .eq("application_id", other.applicationId!);
   });
 
-  test("staff find the inquiry in the queue and approve it", async ({ page }) => {
+  test("staff find the inquiry in the queue and approve it", async ({
+    page,
+  }) => {
     const state = loadRunState();
     await signIn(page, state.author, "/dashboard");
     await expect(page).toHaveURL(/\/dashboard/);
@@ -74,13 +87,19 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       .locator("tr", { hasText: state.ministry.organizationName })
       .getByRole("link", { name: "Open" })
       .click();
-    await expect(page).toHaveURL(new RegExp(`/applications/${state.applicationId}`));
+    await expect(page).toHaveURL(
+      new RegExp(`/applications/${state.applicationId}`),
+    );
 
     const decision = page.locator("#decision");
     await decision.getByRole("button", { name: "Approve inquiry" }).click();
-    await decision
-      .getByRole("button", { name: "Approve and open the assessment" })
-      .click();
+    // The lead declares any conflict of interest before opening the assessment.
+    const confirm = decision.getByRole("button", {
+      name: "Approve and open the assessment",
+    });
+    await expect(confirm).toBeDisabled();
+    await declareNoConflict(decision, "assessment_lead");
+    await confirm.click();
 
     const admin = adminClient();
     await expect
@@ -123,7 +142,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
 
     const next = async (step: number) => {
       await page.getByRole("button", { name: "Next", exact: true }).click();
-      await expect(page.getByText(new RegExp(`Step ${step} of 8`, "i"))).toBeVisible({
+      await expect(
+        page.getByText(new RegExp(`Step ${step} of 8`, "i")),
+      ).toBeVisible({
         timeout: 20_000,
       });
     };
@@ -131,7 +152,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     // Nothing is pre-selected: a step with unanswered choices is refused,
     // with a plain message, rather than passing on the form's own defaults.
     await page.getByRole("button", { name: "Next", exact: true }).click();
-    await expect(page.getByText("Select marital status.").first()).toBeVisible();
+    await expect(
+      page.getByText("Select marital status.").first(),
+    ).toBeVisible();
     await expect(page.getByText("Choose Yes or No.").first()).toBeVisible();
     await expect(page.getByText(/Step 1 of 8/i)).toBeVisible();
 
@@ -139,8 +162,12 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     await page
       .locator('[name="leader_conversion_narrative"]')
       .fill("E2E fixture narrative: came to faith through a campus ministry.");
-    await page.locator('[name="leader_marital_status"]').selectOption("Married and stable");
-    await page.locator('[name="leader_accountability"]').selectOption("Yes, formal structure");
+    await page
+      .locator('[name="leader_marital_status"]')
+      .selectOption("Married and stable");
+    await page
+      .locator('[name="leader_accountability"]')
+      .selectOption("Yes, formal structure");
     await page
       .locator('[name="decision_making_model"]')
       .selectOption("Board approval required");
@@ -161,7 +188,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
 
     // 3 Governance
     await page.locator('[name="independent_board_count"]').fill("3");
-    await page.locator('[name="board_meeting_frequency"]').selectOption("Quarterly");
+    await page
+      .locator('[name="board_meeting_frequency"]')
+      .selectOption("Quarterly");
     await answerYesNo(page, "Conflict of Interest Policy", "Yes");
     await answerYesNo(page, "Whistleblower Policy", "Yes");
     await answerYesNo(page, /formal annual review/i, "Yes");
@@ -174,8 +203,12 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     // 4 Financial Stewardship
     await page.locator('[name="program_expense_pct"]').fill("80");
     await page.locator('[name="overhead_expense_pct"]').fill("20");
-    await page.locator('[name="reserve_fund_level"]').selectOption("3–6 months");
-    await page.locator('[name="exec_salary_benchmark"]').selectOption("At benchmark");
+    await page
+      .locator('[name="reserve_fund_level"]')
+      .selectOption("3–6 months");
+    await page
+      .locator('[name="exec_salary_benchmark"]')
+      .selectOption("At benchmark");
     await answerYesNo(page, /operated at a deficit/i, "No");
     await answerYesNo(page, /restricted funds tracked separately/i, "Yes");
     await answerYesNo(page, /used for another purpose/i, "No");
@@ -183,7 +216,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     await next(5);
 
     // 5 Fruit & Effectiveness
-    await page.locator('[name="primary_output_unit"]').fill("Disciples trained");
+    await page
+      .locator('[name="primary_output_unit"]')
+      .fill("Disciples trained");
     await page.locator('[name="primary_output_count"]').fill("40");
     await page
       .locator('[name="theory_of_change"]')
@@ -205,7 +240,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       await page
         .locator(`[name="ref_${n}_email"]`)
         .fill(`e2e-ref-${n}-${state.runId}@example.test`);
-      await page.locator(`[name="ref_${n}_relationship"]`).fill("Local partner");
+      await page
+        .locator(`[name="ref_${n}_relationship"]`)
+        .fill("Local partner");
     }
     await answerYesNo(page, /significant negative/i, "No");
     await answerYesNo(page, /member of ECFA/i, "No");
@@ -251,7 +288,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     const admin = adminClient();
     const { data: vetting } = await admin
       .from("vetting_responses")
-      .select("submitted_at, leader_marital_status, board_confrontation_willingness, raw_data")
+      .select(
+        "submitted_at, leader_marital_status, board_confrontation_willingness, raw_data",
+      )
       .eq("application_id", state.applicationId!)
       .single();
     expect(vetting?.submitted_at).not.toBeNull();
@@ -262,7 +301,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     expect((vetting?.raw_data as Record<string, unknown>).answer_form).toBe(
       "explicit-answers-v1",
     );
-    expect((vetting?.raw_data as Record<string, unknown>).ecfa_member).toBe(false);
+    expect((vetting?.raw_data as Record<string, unknown>).ecfa_member).toBe(
+      false,
+    );
 
     const { data: documents } = await admin
       .from("documents")
@@ -270,14 +311,19 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       .eq("application_id", state.applicationId!);
     expect(documents).toHaveLength(1);
     expect(documents?.[0]?.reviewed).toBe(false);
-    expect(documents?.[0]?.storage_path.startsWith(`${state.organizationId}/`)).toBe(true);
+    expect(
+      documents?.[0]?.storage_path.startsWith(`${state.organizationId}/`),
+    ).toBe(true);
     expect(documents?.[0]?.uploaded_by).toBeTruthy();
   });
 
   test("a document SAVE holds cannot be replaced, before or after review", async () => {
     const state = loadRunState();
     const admin = adminClient();
-    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const ministry = await signedInClient(
+      state.ministry.email,
+      state.ministry.password,
+    );
     const bucket = "ministry-documents";
 
     const { data: document } = await admin
@@ -288,10 +334,13 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     const path = document!.storage_path;
     // Every upload is stored under a path of its own.
     expect(path).toMatch(
-      new RegExp(`^${state.organizationId}/vetting/bylaws/[0-9a-f-]{32,36}-e2e-bylaws\\.pdf$`),
+      new RegExp(
+        `^${state.organizationId}/vetting/bylaws/[0-9a-f-]{32,36}-e2e-bylaws\\.pdf$`,
+      ),
     );
 
-    const stored = async () => (await admin.storage.from(bucket).download(path)).data!.text();
+    const stored = async () =>
+      (await admin.storage.from(bucket).download(path)).data!.text();
     const original = await stored();
     expect(original).toContain("E2E fixture: bylaws");
 
@@ -299,7 +348,10 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       const replacement = tinyPdf(`replacement ${when}`);
       const upsert = await ministry.storage
         .from(bucket)
-        .upload(path, replacement, { contentType: "application/pdf", upsert: true });
+        .upload(path, replacement, {
+          contentType: "application/pdf",
+          upsert: true,
+        });
       expect(upsert.error, `upload over the file ${when}`).not.toBeNull();
 
       const update = await ministry.storage
@@ -319,7 +371,10 @@ test.describe.serial("inquiry approval and Complete Application", () => {
 
     await tryToReplace("before review");
 
-    await admin.from("documents").update({ reviewed: true }).eq("id", document!.id);
+    await admin
+      .from("documents")
+      .update({ reviewed: true })
+      .eq("id", document!.id);
     await tryToReplace("after review");
   });
 
@@ -369,7 +424,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     expect(endpoints).toContain("responses.search");
   });
 
-  test("a score override outside the category's range is refused", async ({ page }) => {
+  test("a score override outside the category's range is refused", async ({
+    page,
+  }) => {
     const state = loadRunState();
     const admin = adminClient();
     const readScore = async () =>
@@ -387,16 +444,26 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     for (const score of [16, 999, -1, 2.5, "ten"]) {
       const response = await page.request.post(
         `/api/applications/${state.applicationId}/scores/override`,
-        { data: { category: "governance", note: "E2E fixture: out-of-range override", score } },
+        {
+          data: {
+            category: "governance",
+            note: "E2E fixture: out-of-range override",
+            score,
+          },
+        },
       );
       expect(response.status(), String(score)).toBe(400);
-      expect((await response.json()).error).toMatch(/whole number from 0 to 15/);
+      expect((await response.json()).error).toMatch(
+        /whole number from 0 to 15/,
+      );
     }
 
     expect(await readScore()).toEqual(before);
   });
 
-  test("an AI check that never answers cannot hold up scoring", async ({ page }) => {
+  test("an AI check that never answers cannot hold up scoring", async ({
+    page,
+  }) => {
     const state = loadRunState();
     const admin = adminClient();
     const applicationId = state.applicationId!;
@@ -418,7 +485,10 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       ).count ?? 0;
 
     const evidenceBefore = await searchEvidence();
-    expect(evidenceBefore?.map((row) => row.source)).toEqual(["ecfa_search", "news_search"]);
+    expect(evidenceBefore?.map((row) => row.source)).toEqual([
+      "ecfa_search",
+      "news_search",
+    ]);
     const scoresBefore = await scoreCount();
 
     await signIn(page, state.author, `/applications/${applicationId}`);
@@ -426,7 +496,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
 
     try {
       const startedAt = Date.now();
-      const response = await page.request.post(`/api/vetting/${applicationId}/run`);
+      const response = await page.request.post(
+        `/api/vetting/${applicationId}/run`,
+      );
       expect(response.status()).toBe(200);
 
       // The run route stops after 60 seconds, so the run must score inside that.
@@ -501,7 +573,9 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       .not.toBe("vetting_submitted");
 
     await page.reload();
-    await expect(page.getByRole("button", { name: "Run assessment pipeline" })).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Run assessment pipeline" }),
+    ).toBeVisible();
     await expect(page.getByText("Evaluation did not finish")).toHaveCount(0);
 
     await page.goto("/dashboard");
