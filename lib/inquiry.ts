@@ -539,9 +539,37 @@ export const inquiryStepTitles = [
   "Discernment & Submit",
 ] as const;
 
+/**
+ * The leadership step, with the body that ordained or licensed the leader
+ * required at the step itself, not only at submission.
+ */
+const leadershipStepSchema = leadershipSchema.superRefine((values, context) => {
+  if (
+    values.ordination_status === "Ordained" &&
+    (!values.ordaining_body || values.ordaining_body.trim().length < 2)
+  ) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Enter the ordaining body.",
+      path: ["ordaining_body"],
+    });
+  }
+
+  if (
+    values.ordination_status === "Licensed" &&
+    (!values.licensing_body || values.licensing_body.trim().length < 2)
+  ) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Enter the licensing body.",
+      path: ["licensing_body"],
+    });
+  }
+});
+
 export const inquiryStepSchemas = [
   organizationIdentitySchema,
-  leadershipSchema,
+  leadershipStepSchema,
   theologicalFoundationSchema,
   financialsSchema,
   fruitAndReachSchema,

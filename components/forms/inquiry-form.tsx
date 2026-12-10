@@ -72,6 +72,7 @@ const FIELD_LABELS: Partial<Record<keyof InquiryFormValues, string>> = {
   key_metric: "Key metric",
   lead_name: "Lead name",
   legal_name: "Legal name",
+  licensing_body: "Licensing body",
   ordaining_body: "Ordaining body",
   year_founded: "Year founded",
 };

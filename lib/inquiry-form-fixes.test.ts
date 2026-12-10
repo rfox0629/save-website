@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   FILES_990_OPTIONS,
+  inquiryStepSchemas,
   ORDINATION_STATUS_OPTIONS,
   fruitAndReachSchema,
   leadershipSchema,
@@ -19,6 +20,35 @@ describe("ordination options", () => {
     expect(ORDINATION_STATUS_OPTIONS).toContain("Licensed");
     expect(
       leadershipSchema.shape.ordination_status.safeParse("Licensed").success,
+    ).toBe(true);
+  });
+});
+
+describe("the leadership step", () => {
+  const leadership = {
+    board_compensated: "None compensated",
+    board_size: 5,
+    lead_name: "E2E Lead",
+    theological_education: "Certificate",
+    years_in_role: 4,
+  };
+
+  it("asks for the licensing body at the step itself", () => {
+    const result = inquiryStepSchemas[1].safeParse({
+      ...leadership,
+      ordination_status: "Licensed",
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual([
+      "licensing_body",
+    ]);
+    expect(
+      inquiryStepSchemas[1].safeParse({
+        ...leadership,
+        licensing_body: "E2E Licensing Council",
+        ordination_status: "Licensed",
+      }).success,
     ).toBe(true);
   });
 });
