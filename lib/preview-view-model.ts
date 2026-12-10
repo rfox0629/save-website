@@ -1,10 +1,8 @@
 import "server-only";
 
 import type { PublishedBriefCard } from "@/lib/donors";
-import type {
-  Demonstration,
-  PreviewStage,
-} from "@/lib/preview-demonstration";
+import type { Demonstration, PreviewStage } from "@/lib/preview-demonstration";
+import { getLeadingSentences } from "@/lib/donor-brief-view";
 import { getSaveTier } from "@/lib/save-tier";
 import type {
   Applications,
@@ -123,38 +121,10 @@ export function demonstrationBrief(
   return brief;
 }
 
-export function demonstrationApplication(
-  preview: PreviewSubject,
-): Applications {
-  const now = new Date().toISOString();
-  return {
-    ai_summary: null,
-    ai_summary_generated_at: null,
-    created_at: preview.application?.created_at ?? now,
-    cycle_year: preview.application?.cycle_year ?? new Date().getFullYear(),
-    decision: null,
-    decision_actor_email: null,
-    decision_actor_id: null,
-    decision_actor_name: null,
-    decision_date: null,
-    decision_made_by: null,
-    decision_notes: null,
-    findings_shared_at: null,
-    id: preview.application?.id ?? DEMO_ID,
-    immersive_discernment_notes: null,
-    immersive_discernment_status: null,
-    organization_id: preview.organization.id,
-    relational_diligence_exception: null,
-    status: preview.application?.status ?? "inquiry_pending",
-    updated_at: preview.application?.updated_at ?? now,
-  } as Applications;
-}
-
 /** The one card the donor library shows inside a preview. */
 export function demonstrationBriefCard(
   preview: PreviewSubject,
   demo: Demonstration,
-  review = false,
 ): PublishedBriefCard | null {
   if (!demo.brief) {
     return null;
@@ -171,30 +141,18 @@ export function demonstrationBriefCard(
   );
 
   return {
-    aiSummary: null,
-    application: {
-      id: preview.application?.id ?? DEMO_ID,
-      status: preview.application?.status ?? "inquiry_pending",
-      updated_at: preview.application?.updated_at ?? new Date().toISOString(),
-    },
     cautions: demo.brief.cautions,
-    categorySummary: review
-      ? "Six categories assessed"
-      : "Demonstration only: not a SAVE assessment",
     commendations: demo.brief.commendations,
-    generated_at: new Date().toISOString(),
+    executiveSummary: getLeadingSentences(demo.brief.ministry_description, 2),
     headline: demo.brief.headline,
     highestRiskSeverity: highest,
     id: DEMO_ID,
-    ministry_description: demo.brief.ministry_description,
     organization: {
-      id: preview.organization.id,
       legal_name: preview.organization.legal_name,
       primary_focus: preview.organization.primary_focus,
     },
-    published_at: null,
     recommendationLabel: demo.brief.recommendation_level,
-    recommendation_level: demo.brief.recommendation_level,
+    reviewedAt: new Date().toISOString(),
     riskFlagCount: demo.risk_flags.length,
     saveTier: getSaveTier({
       recommendation: demo.brief.recommendation_level,

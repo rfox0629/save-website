@@ -12,48 +12,6 @@ type DonorHomeProps = {
   briefHrefPrefix?: string;
 };
 
-function getSummarySentences(
-  text: string | null | undefined,
-  maxSentences = 2,
-) {
-  if (!text) {
-    return "No executive summary available yet.";
-  }
-
-  const normalized = text.replace(/\s+/g, " ").trim();
-  const sentences = normalized.match(/[^.!?]+[.!?]?/g) ?? [normalized];
-
-  return sentences
-    .slice(0, maxSentences)
-    .map((sentence) => sentence.trim())
-    .join(" ");
-}
-
-function tightenSignal(text: string, maxWords = 8) {
-  const compact = text
-    .replace(/\([^)]*\)/g, "")
-    .replace(/^clear\s+/i, "")
-    .replace(/^documented\s+/i, "")
-    .replace(/^the organization\s+/i, "")
-    .replace(/^there (?:is|are)\s+/i, "")
-    .replace(/^reviewer should\s+/i, "")
-    .replace(/^no direct evidence of\s+/i, "")
-    .replace(/^can the organization provide\s+/i, "")
-    .split(/[.;:]/)[0]
-    .split(/\s+but\s+/i)[0]
-    .replace(/\s+/g, " ")
-    .trim();
-
-  const words = compact.split(" ").filter(Boolean).slice(0, maxWords);
-
-  if (words.length === 0) {
-    return "No data available";
-  }
-
-  const joined = words.join(" ");
-  return joined.charAt(0).toUpperCase() + joined.slice(1);
-}
-
 function getFinalRecommendationMessage(brief: PublishedBriefCard) {
   switch (brief.saveTier) {
     case "Ready for partnership":
@@ -83,11 +41,9 @@ function getAlignmentLabel(brief: PublishedBriefCard) {
 }
 
 function getAlignmentSummary(brief: PublishedBriefCard) {
-  if (!brief.voiceAlignment) {
-    return "No alignment insight is available yet.";
-  }
-
-  return getSummarySentences(brief.voiceAlignment.summary.alignment_insight, 1);
+  return (
+    brief.voiceAlignment?.insight ?? "No alignment insight is available yet."
+  );
 }
 
 function formatReviewedDate(date: string | null) {
@@ -189,11 +145,10 @@ export function DonorHome({
       ) : (
         <section className="overflow-hidden rounded-[32px] border border-[#D8D1C3] bg-white shadow-[0_20px_60px_rgba(26,68,128,0.07)]">
           <div className="border-b border-[#E5DED1] bg-[#FFFDF8] px-6 py-5 md:px-8">
-            <div className="grid gap-3 text-xs font-semibold uppercase tracking-[0.22em] text-[#7A867D] md:grid-cols-[minmax(0,2.2fr)_140px_220px_minmax(0,1.5fr)_130px_120px]">
+            <div className="grid gap-3 text-xs font-semibold uppercase tracking-[0.22em] text-[#7A867D] md:grid-cols-[minmax(0,2.2fr)_140px_220px_130px_120px]">
               <span>Ministry</span>
               <span>SAVE Score</span>
               <span>Recommendation</span>
-              <span>Category Summary</span>
               <span>Risk Flags</span>
               <span className="text-right">Action</span>
             </div>
@@ -206,28 +161,20 @@ export function DonorHome({
                 typeof brief.score?.total_score === "number"
                   ? brief.score.total_score
                   : null;
-              const strengths =
-                brief.aiSummary?.top_strengths.filter((item) => item.trim()) ??
-                brief.commendations.filter((item) => item.trim());
-              const risks =
-                brief.aiSummary?.top_risks.filter((item) => item.trim()) ??
-                brief.cautions.filter((item) => item.trim());
-              const executiveSummary = getSummarySentences(
-                brief.aiSummary?.executive_summary ||
-                  brief.ministry_description,
-              );
-              const keyStrengths = strengths
-                .slice(0, 2)
-                .map((item) => tightenSignal(item));
-              const keyRisks = risks
-                .slice(0, 2)
-                .map((item) => tightenSignal(item));
+              // The approved Brief's own sentences, each in full (N1, N22).
+              // Where space is short, fewer are shown, never shorter ones.
+              const strengths = brief.commendations;
+              const risks = brief.cautions;
+              const executiveSummary =
+                brief.executiveSummary ?? "No executive summary available yet.";
+              const keyStrengths = strengths.slice(0, 2);
+              const keyRisks = risks.slice(0, 2);
 
               return (
                 <article key={brief.id} className="bg-white">
                   <button
                     type="button"
-                    className="grid w-full gap-4 px-6 py-5 text-left transition hover:bg-[#FBF8F2] md:grid-cols-[minmax(0,2.2fr)_140px_220px_minmax(0,1.5fr)_130px_120px] md:px-8"
+                    className="grid w-full gap-4 px-6 py-5 text-left transition hover:bg-[#FBF8F2] md:grid-cols-[minmax(0,2.2fr)_140px_220px_130px_120px] md:px-8"
                     onClick={() =>
                       setExpandedId((current) =>
                         current === brief.id ? null : brief.id,
@@ -266,10 +213,6 @@ export function DonorHome({
                         {brief.recommendationLabel}
                       </span>
                     </div>
-
-                    <p className="text-sm leading-7 text-[#4F6357]">
-                      {brief.categorySummary}
-                    </p>
 
                     <div className="flex items-start">
                       <span
@@ -322,9 +265,7 @@ export function DonorHome({
                                     {brief.recommendationLabel}
                                   </span>
                                   <span className="text-sm text-[#7A867D]">
-                                    {formatReviewedDate(
-                                      brief.published_at ?? brief.generated_at,
-                                    )}
+                                    {formatReviewedDate(brief.reviewedAt)}
                                   </span>
                                 </div>
 
@@ -433,14 +374,11 @@ export function DonorHome({
                                         Internal Perspective
                                       </p>
                                       <ul className="mt-3 space-y-2 text-sm text-[#4F6357]">
-                                        {brief.voiceAlignment.summary
-                                          .internal_summary.themes.length >
-                                        0 ? (
-                                          brief.voiceAlignment.summary.internal_summary.themes.map(
+                                        {brief.voiceAlignment.internalThemes
+                                          .length > 0 ? (
+                                          brief.voiceAlignment.internalThemes.map(
                                             (item) => (
-                                              <li key={item}>
-                                                {tightenSignal(item, 10)}
-                                              </li>
+                                              <li key={item}>{item}</li>
                                             ),
                                           )
                                         ) : (
@@ -453,14 +391,11 @@ export function DonorHome({
                                         External Perspective
                                       </p>
                                       <ul className="mt-3 space-y-2 text-sm text-[#4F6357]">
-                                        {brief.voiceAlignment.summary
-                                          .external_summary.themes.length >
-                                        0 ? (
-                                          brief.voiceAlignment.summary.external_summary.themes.map(
+                                        {brief.voiceAlignment.externalThemes
+                                          .length > 0 ? (
+                                          brief.voiceAlignment.externalThemes.map(
                                             (item) => (
-                                              <li key={item}>
-                                                {tightenSignal(item, 10)}
-                                              </li>
+                                              <li key={item}>{item}</li>
                                             ),
                                           )
                                         ) : (
@@ -483,7 +418,7 @@ export function DonorHome({
                             <ul className="mt-4 space-y-2 text-sm text-[#4F6357]">
                               {strengths.length > 0 ? (
                                 strengths.map((item) => (
-                                  <li key={item}>{tightenSignal(item, 10)}</li>
+                                  <li key={item}>{item}</li>
                                 ))
                               ) : (
                                 <li className="text-[#7A867D]">
@@ -499,9 +434,7 @@ export function DonorHome({
                             </summary>
                             <ul className="mt-4 space-y-2 text-sm text-[#4F6357]">
                               {risks.length > 0 ? (
-                                risks.map((item) => (
-                                  <li key={item}>{tightenSignal(item, 10)}</li>
-                                ))
+                                risks.map((item) => <li key={item}>{item}</li>)
                               ) : (
                                 <li className="text-[#7A867D]">
                                   No data available

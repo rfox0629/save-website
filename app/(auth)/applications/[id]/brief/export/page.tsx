@@ -54,10 +54,10 @@ export default async function BriefExportPage({
         </div>
       ) : null}
       <SaveBriefV1
-        application={data.application}
         brief={data.brief}
         externalChecks={data.externalChecks}
         org={data.org}
+        relationalDiligence={data.relationalDiligence}
         titleClassName={lora.className}
         voiceAlignment={data.voiceAlignment}
       />

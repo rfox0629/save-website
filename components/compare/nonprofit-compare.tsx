@@ -112,6 +112,12 @@ export function NonprofitCompare({
   theme?: "dark" | "light";
 }) {
   const router = useRouter();
+  const hasFollowUps =
+    getFollowUpQuestions(left).length > 0 ||
+    getFollowUpQuestions(right).length > 0;
+  const hasCategoryAssessments =
+    (left?.categoryAssessments.length ?? 0) > 0 ||
+    (right?.categoryAssessments.length ?? 0) > 0;
   const searchParams = useSearchParams();
   const pageShellClass =
     theme === "light"
@@ -306,44 +312,52 @@ export function NonprofitCompare({
           theme={theme}
         />
 
-        <CompareRow
-          label="Follow-up Questions"
-          left={
-            getFollowUpQuestions(left).length > 0 ? (
-              <ul className={`space-y-2 text-sm leading-7 ${bodyTextClass}`}>
-                {getFollowUpQuestions(left).map((entry) => (
-                  <li className="ml-5 list-disc pl-1" key={entry}>
-                    {entry}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              renderEmptyState()
-            )
-          }
-          right={
-            getFollowUpQuestions(right).length > 0 ? (
-              <ul className={`space-y-2 text-sm leading-7 ${bodyTextClass}`}>
-                {getFollowUpQuestions(right).map((entry) => (
-                  <li className="ml-5 list-disc pl-1" key={entry}>
-                    {entry}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              renderEmptyState()
-            )
-          }
-          theme={theme}
-        />
+        {/* Follow-up questions and category assessments come from the staff
+            AI summary: the donor comparison carries neither, so it shows
+            neither row. */}
+        {hasFollowUps ? (
+          <CompareRow
+            label="Follow-up Questions"
+            left={
+              getFollowUpQuestions(left).length > 0 ? (
+                <ul className={`space-y-2 text-sm leading-7 ${bodyTextClass}`}>
+                  {getFollowUpQuestions(left).map((entry) => (
+                    <li className="ml-5 list-disc pl-1" key={entry}>
+                      {entry}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                renderEmptyState()
+              )
+            }
+            right={
+              getFollowUpQuestions(right).length > 0 ? (
+                <ul className={`space-y-2 text-sm leading-7 ${bodyTextClass}`}>
+                  {getFollowUpQuestions(right).map((entry) => (
+                    <li className="ml-5 list-disc pl-1" key={entry}>
+                      {entry}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                renderEmptyState()
+              )
+            }
+            theme={theme}
+          />
+        ) : null}
 
-        {[
-          "Leadership Integrity",
-          "Doctrine",
-          "Governance",
-          "Financial Stewardship",
-          "Fruit",
-        ].map((label) => {
+        {(hasCategoryAssessments
+          ? [
+              "Leadership Integrity",
+              "Doctrine",
+              "Governance",
+              "Financial Stewardship",
+              "Fruit",
+            ]
+          : []
+        ).map((label) => {
           const leftAssessment = getCategoryAssessment(left, label);
           const rightAssessment = getCategoryAssessment(right, label);
 

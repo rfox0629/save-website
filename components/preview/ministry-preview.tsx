@@ -18,7 +18,6 @@ import {
   type PreviewStage,
 } from "@/lib/preview-demonstration";
 import {
-  demonstrationApplication,
   demonstrationBrief,
   type PreviewSubject,
 } from "@/lib/preview-view-model";
@@ -175,7 +174,6 @@ export function MinistryPreview({
           <DemonstrationNotice />
         </div>
         <SaveBriefV1
-          application={demonstrationApplication(preview)}
           brief={brief}
           externalChecks={[]}
           org={org}

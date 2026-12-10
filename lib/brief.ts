@@ -4,6 +4,8 @@ import {
   buildBriefDiligence,
   type BriefDiligenceItem,
 } from "@/lib/brief-diligence";
+import { getRelationalDiligenceStatus } from "@/lib/diligence";
+import type { DonorRelationalDiligence } from "@/lib/donor-brief-view";
 import { requireReviewerPageAccess } from "@/lib/review";
 import { getRequestBaseUrl } from "@/lib/site-url";
 import {
@@ -13,6 +15,7 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   Applications,
+  DiligenceEngagement,
   DonorBrief,
   ExternalCheck,
   Organizations,
@@ -53,6 +56,8 @@ export type PublicBriefData = {
   isStale: boolean;
   latestScore: Score | null;
   org: Organizations;
+  /** Decision B4: whether SAVE has spent in-person time with the leadership. */
+  relationalDiligence: DonorRelationalDiligence;
   scoreRecommendation: string;
   scoreSummary: {
     doctrine: number;
@@ -150,6 +155,15 @@ function buildScoreSummary(score: Score | null) {
 
 type AdminClient = ReturnType<typeof createAdminClient>;
 
+function toRelationalDiligence(
+  engagements: DiligenceEngagement[] | null,
+  application: Applications,
+): DonorRelationalDiligence {
+  const status = getRelationalDiligenceStatus(engagements ?? [], application);
+
+  return { exception: status.exception, met: status.met };
+}
+
 /**
  * Reads what the "Diligence completed" panel may claim for an application:
  * counts only, so no record content leaves this function. Returns null when any
@@ -168,7 +182,10 @@ async function loadBriefDiligence(
       .select("id", count)
       .eq("application_id", applicationId)
       .eq("kind", "approved"),
-    admin.from("scores").select("id", count).eq("application_id", applicationId),
+    admin
+      .from("scores")
+      .select("id", count)
+      .eq("application_id", applicationId),
     admin
       .from("risk_flags")
       .select("id", count)
@@ -338,6 +355,7 @@ export async function getPublishedBriefBySlug(
     { data: externalChecks },
     { data: scores },
     { data: voiceAlignmentSummary },
+    { data: engagements },
   ] = await Promise.all([
     admin
       .from("organizations")
@@ -359,6 +377,10 @@ export async function getPublishedBriefBySlug(
       .select("*")
       .eq("application_id", resolvedApplication.id)
       .maybeSingle(),
+    admin
+      .from("diligence_engagements")
+      .select("*")
+      .eq("application_id", resolvedApplication.id),
   ]);
   const resolvedOrganization = organization as Organizations | null;
   const resolvedExternalChecks = (externalChecks ?? []) as ExternalCheck[];
@@ -385,6 +407,10 @@ export async function getPublishedBriefBySlug(
     ),
     latestScore,
     org: resolvedOrganization,
+    relationalDiligence: toRelationalDiligence(
+      (engagements ?? []) as DiligenceEngagement[],
+      resolvedApplication,
+    ),
     scoreRecommendation: getScoreRecommendation(latestScore),
     scoreSummary: buildScoreSummary(latestScore),
     voiceAlignment: resolvePublicVoiceAlignment(
@@ -417,6 +443,7 @@ export async function getBriefExportData(
     { data: externalChecks },
     { data: scores },
     { data: voiceAlignmentSummary },
+    { data: engagements },
   ] = await Promise.all([
     admin
       .from("organizations")
@@ -445,6 +472,10 @@ export async function getBriefExportData(
       .select("*")
       .eq("application_id", applicationId)
       .maybeSingle(),
+    admin
+      .from("diligence_engagements")
+      .select("*")
+      .eq("application_id", applicationId),
   ]);
 
   const resolvedOrganization = organization as Organizations | null;
@@ -468,6 +499,10 @@ export async function getBriefExportData(
     ),
     latestScore,
     org: resolvedOrganization,
+    relationalDiligence: toRelationalDiligence(
+      (engagements ?? []) as DiligenceEngagement[],
+      resolvedApplication,
+    ),
     scoreRecommendation: getScoreRecommendation(latestScore),
     scoreSummary: buildScoreSummary(latestScore),
     voiceAlignment: resolvePublicVoiceAlignment(
