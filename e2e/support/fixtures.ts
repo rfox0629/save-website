@@ -42,3 +42,17 @@ export async function stallMockOpenAI(endpoint: string) {
 export async function resetMockOpenAI() {
   await fetch(`${MOCK_OPENAI_URL}/control/reset`, { method: "POST" });
 }
+
+/** Makes the stand-in's Voice Alignment syntheses report this status, until reset. */
+export async function setMockAlignmentStatus(
+  status: "aligned" | "insufficient_data" | "misaligned" | "partially_aligned",
+) {
+  const response = await fetch(`${MOCK_OPENAI_URL}/control/alignment`, {
+    body: JSON.stringify({ status }),
+    headers: { "content-type": "application/json" },
+    method: "POST",
+  });
+  if (!response.ok) {
+    throw new Error(`The OpenAI stand-in refused status ${status}.`);
+  }
+}

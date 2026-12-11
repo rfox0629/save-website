@@ -41,8 +41,10 @@ vi.mock("@/lib/review", () => ({
 }));
 vi.mock("@/lib/brief-versions", () => {
   class ReviewActionError extends Error {}
+  class BriefChangedError extends Error {}
   return {
     approveBriefAtomically: mocks.approveBriefAtomically,
+    BriefChangedError,
     buildLiveBriefDocument: async () => mocks.state.live,
     ensureBriefVersion: mocks.ensureBriefVersion,
     ReviewActionError,
@@ -89,7 +91,7 @@ import {
   CONCERN_WITHOUT_CAUTION_MESSAGE,
   formatWithdrawalMessage,
 } from "@/lib/brief-review";
-import { ReviewActionError } from "@/lib/brief-versions";
+import { BriefChangedError, ReviewActionError } from "@/lib/brief-versions";
 import { DeclaredConflictError } from "@/lib/declaration-shared";
 
 const HASH = "a".repeat(64);
@@ -129,6 +131,22 @@ beforeEach(() => {
 });
 
 describe("approving a SAVE Brief", () => {
+  it("answers 409 and approves nothing when a newer version was recorded meanwhile (USA-380)", async () => {
+    mocks.approveBriefAtomically.mockRejectedValueOnce(
+      new BriefChangedError(
+        "The Brief changed while it was being reviewed. Nothing was approved; reload it and review the new version.",
+      ),
+    );
+    const response = await POST(
+      post({ approve: true, content_hash: HASH, declaration }),
+    );
+    const body = (await response.json()) as { error: string };
+
+    expect(response.status).toBe(409);
+    expect(body.error).toMatch(/changed while it was being reviewed/);
+    expect(mocks.update).not.toHaveBeenCalled();
+  });
+
   it("approves the version the reviewer saw and records the event", async () => {
     const response = await POST(
       post({ approve: true, content_hash: HASH, declaration }),

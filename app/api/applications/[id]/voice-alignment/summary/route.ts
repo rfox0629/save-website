@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 
-import { revokeBriefApprovalForMaterialChange } from "@/lib/brief-approval";
+import { BriefChangedError, ReviewActionError } from "@/lib/brief-versions";
 import { runStaffRoute } from "@/lib/staff-route";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { generateVoiceAlignmentSummary } from "@/lib/voice-alignment";
+import {
+  generateVoiceAlignmentSummary,
+  recordVoiceAlignmentSummary,
+} from "@/lib/voice-alignment";
 
 // The AI call inside gives up after AI_CALL_DEADLINE_MS (50 seconds), so staff
 // see why it failed rather than the platform ending the request first.
@@ -14,14 +16,7 @@ export async function POST(
   { params }: { params: { id: string } },
 ) {
   return runStaffRoute("Unable to generate alignment summary.", async () => {
-    const { data: previous } = await createAdminClient()
-      .from("voice_alignment_summaries")
-      .select("status")
-      .eq("application_id", params.id)
-      .maybeSingle();
-    const previousStatus =
-      (previous as { status: string } | null)?.status ?? null;
-
+    // 1. The AI call: nothing is written, so a failure here changes nothing.
     const result = await generateVoiceAlignmentSummary(params.id);
 
     if (result.state === "insufficient_data") {
@@ -39,23 +34,32 @@ export async function POST(
       });
     }
 
-    // Founder decision F-7. Donors never read the AI synthesis: a Brief shows
-    // Voice Alignment only in the author's approved statement. Its status,
-    // though, is a material finding (it moves the tier), so a new synthesis
-    // withdraws approval only when the status changed.
-    const statusChanged = previousStatus !== result.summary.alignment_status;
-    const revocation = statusChanged
-      ? await revokeBriefApprovalForMaterialChange(
-          params.id,
-          `the Voice Alignment status changed (${previousStatus ?? "none"} to ${result.summary.alignment_status})`,
-        )
-      : { revoked: false };
+    // 2. Founder decision F-7 and USA-380. Donors never read the AI
+    // synthesis: a Brief shows Voice Alignment only in the author's approved
+    // statement. Its status, though, is a material finding (it moves the
+    // tier), so a new synthesis that changes it withdraws the approval. The
+    // synthesis, the Brief version and the withdrawal are saved together in
+    // one transaction: if any part fails, none of it is saved.
+    try {
+      const recorded = await recordVoiceAlignmentSummary(
+        params.id,
+        result.summary,
+      );
 
-    return NextResponse.json({
-      ok: true,
-      revoked: revocation.revoked,
-      state: "generated",
-      summary: result.summary,
-    });
+      return NextResponse.json({
+        ok: true,
+        revoked: recorded.revoked,
+        state: "generated",
+        summary: result.summary,
+      });
+    } catch (error) {
+      if (error instanceof BriefChangedError) {
+        return NextResponse.json({ error: error.message }, { status: 409 });
+      }
+      if (error instanceof ReviewActionError) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      throw error;
+    }
   });
 }
