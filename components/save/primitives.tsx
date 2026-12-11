@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ComponentProps, ElementType, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
+import { scoreTone } from "@/lib/recommendation-thresholds";
 
 /* ==========================================================================
    SAVE primitives
@@ -448,12 +449,14 @@ export function ScoreDial({
   const circumference = 2 * Math.PI * radius;
   const offset =
     circumference - (Math.max(0, Math.min(100, score)) / 100) * circumference;
-  const stroke =
-    score >= 85
-      ? "var(--save-sage-600)"
-      : score >= 70
-        ? "var(--save-brass-500)"
-        : "var(--save-clay-600)";
+  // Colour follows the published bands (decision M-2).
+  const stroke = {
+    brass: "var(--save-brass-500)",
+    clay: "var(--save-clay-600)",
+    neutral: "var(--save-ink-300)",
+    risk: "var(--save-rose-600)",
+    sage: "var(--save-sage-600)",
+  }[scoreTone(score)];
 
   return (
     <div className="relative shrink-0" style={{ height: size, width: size }}>

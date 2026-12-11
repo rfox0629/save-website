@@ -21,7 +21,7 @@ import type { Applications, DiligenceEngagement } from "@/lib/supabase/types";
  *
  * SAVE's judgement is not only documentary: sitting with a leadership team,
  * sharing a meal, visiting the work. This module records those engagements and
- * answers the one question the trust tier depends on — has SAVE actually spent
+ * answers the one question decision B4 depends on — has SAVE actually spent
  * in-person time with this ministry's leadership?
  *
  * Internal by default. Nothing here reaches a ministry or a donor except
@@ -32,7 +32,7 @@ export * from "@/lib/diligence-shared";
 
 /**
  * Engagement kinds that constitute being physically present with the
- * leadership. Founder decision B4 makes this the gate for the top trust tier;
+ * leadership. Founder decision B4 makes this the gate for Strongly Recommended;
  * a video call is real diligence but it is not in-person.
  */
 const IN_PERSON_KINDS = new Set<DiligenceKind>(["onsite_visit", "shared_meal"]);
@@ -74,9 +74,9 @@ export async function getDiligenceEngagements(applicationId: string) {
 }
 
 /**
- * Whether the relational-diligence requirement for the top trust tier is
+ * Whether the relational-diligence requirement for Strongly Recommended is
  * satisfied, and on what basis. An exception is recorded on the application by
- * a SAVE admin and is always surfaced alongside the tier — decision B4 is
+ * a SAVE admin and is always surfaced alongside the recommendation — decision B4 is
  * explicit that an exception is never silent.
  */
 export function getRelationalDiligenceStatus(

@@ -3,7 +3,6 @@ import {
   type DonorBriefDocument,
   type DonorCheckResult,
 } from "@/lib/donor-brief-view";
-import { getSaveTierClass } from "@/lib/save-tier";
 
 /**
  * The SAVE Brief (founder decision F-4): one layout for the second reviewer's
@@ -123,13 +122,6 @@ export function SaveBrief({
               <p className="text-2xl font-semibold text-[#1A4480]">
                 {recommendation.level ?? "Recommendation pending"}
               </p>
-              <span
-                className={`rounded-full border px-3 py-1 text-xs font-semibold ${getSaveTierClass(
-                  document.saveTier,
-                )}`}
-              >
-                SAVE tier: {document.saveTier}
-              </span>
             </div>
             <p className="mt-3 text-[15px] leading-7 text-[#475A4F]">
               {recommendation.rationale}
