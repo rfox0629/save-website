@@ -3,7 +3,10 @@
 import { redirect } from "next/navigation";
 
 import { inquiryFormSchema, type InquiryFormValues } from "@/lib/inquiry";
-import { mapDraftToPersistence } from "@/lib/inquiry-persistence";
+import {
+  mapDraftToPersistence,
+  normalizeLoadedRawData,
+} from "@/lib/inquiry-persistence";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -101,50 +104,6 @@ async function resolveEditableInquiry(
 
 function asFormValue<T>(value: T | null | undefined): T | undefined {
   return value ?? undefined;
-}
-
-function normalizeLoadedValues(rawData: Record<string, unknown> | null) {
-  return {
-    attestation_complete:
-      typeof rawData?.attestation_complete === "boolean"
-        ? rawData.attestation_complete
-        : undefined,
-    attestation_research:
-      typeof rawData?.attestation_research === "boolean"
-        ? rawData.attestation_research
-        : undefined,
-    board_compensated:
-      typeof rawData?.board_compensated === "string"
-        ? rawData.board_compensated
-        : undefined,
-    countries: Array.isArray(rawData?.countries)
-      ? rawData.countries.filter(
-          (value): value is string => typeof value === "string",
-        )
-      : undefined,
-    doctrinal_statement_public:
-      typeof rawData?.doctrinal_statement_public === "boolean"
-        ? rawData.doctrinal_statement_public
-        : undefined,
-    files_990:
-      typeof rawData?.files_990 === "string" ? rawData.files_990 : undefined,
-    media_presence_url:
-      typeof rawData?.media_presence_url === "string"
-        ? rawData.media_presence_url
-        : undefined,
-    ordaining_body:
-      typeof rawData?.ordaining_body === "string"
-        ? rawData.ordaining_body
-        : undefined,
-    licensing_body:
-      typeof rawData?.licensing_body === "string"
-        ? rawData.licensing_body
-        : undefined,
-    annual_interactions:
-      typeof rawData?.annual_interactions === "number"
-        ? rawData.annual_interactions
-        : undefined,
-  };
 }
 
 function isReadOnlyStatus(status: string | null, submittedAt: string | null) {
@@ -254,7 +213,7 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
     !Array.isArray(resolvedInquiry.raw_data)
       ? (resolvedInquiry.raw_data as Record<string, unknown>)
       : null;
-  const normalized = normalizeLoadedValues(rawData);
+  const normalized = normalizeLoadedRawData(rawData);
 
   return {
     applicationId: resolvedApplication?.id ?? null,
@@ -353,6 +312,7 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
       moral_failure: resolvedInquiry?.moral_failure ?? undefined,
       ordaining_body: normalized.ordaining_body,
       licensing_body: normalized.licensing_body,
+      referral_source_other: normalized.referral_source_other,
       annual_interactions: normalized.annual_interactions,
       ordination_status: asFormValue(
         resolvedInquiry?.ordination_status as

@@ -7,8 +7,10 @@ import {
   fruitAndReachSchema,
   inquiryDefaultValues,
   inquiryFormSchema,
+  inquiryStepSchemas,
   leadershipSchema,
   organizationIdentitySchema,
+  REFERRAL_SOURCE_OTHER_MAX_LENGTH,
   RETIRED_INQUIRY_DEFAULTS,
   theologicalFoundationSchema,
   type InquiryFormValues,
@@ -104,6 +106,7 @@ const chosen: InquiryFormValues = {
   ordination_status: "Not ordained",
   primary_focus: ["Discipleship"],
   referral_source: "Other",
+  referral_source_other: "E2E fixture: a fictional newsletter",
   scripture_position: "Inerrant",
   state_of_incorporation: "Arizona",
   theological_education: "Certificate",
@@ -223,6 +226,109 @@ describe("a Licensed leader (December 2026 form fix)", () => {
         ordination_status: "Not ordained",
       }),
     ).toEqual([]);
+  });
+});
+
+describe("an Other referral source", () => {
+  function issues(values: Record<string, unknown>) {
+    const result = inquiryFormSchema.safeParse(values);
+    return result.success
+      ? []
+      : result.error.issues.map((issue) => issue.path.join("."));
+  }
+
+  it("needs a description when Other is chosen", () => {
+    for (const description of [undefined, "", "   ", "x"]) {
+      expect(
+        issues({ ...chosen, referral_source_other: description }),
+        String(description),
+      ).toEqual(["referral_source_other"]);
+    }
+    expect(issues(chosen)).toEqual([]);
+  });
+
+  it("trims the description it accepts", () => {
+    const result = inquiryFormSchema.safeParse({
+      ...chosen,
+      referral_source_other: "  E2E fixture: a fictional podcast  ",
+    });
+    expect(result.data?.referral_source_other).toBe(
+      "E2E fixture: a fictional podcast",
+    );
+  });
+
+  it("keeps the description within the limit", () => {
+    expect(
+      issues({
+        ...chosen,
+        referral_source_other: "x".repeat(REFERRAL_SOURCE_OTHER_MAX_LENGTH),
+      }),
+    ).toEqual([]);
+    expect(
+      issues({
+        ...chosen,
+        referral_source_other: "x".repeat(REFERRAL_SOURCE_OTHER_MAX_LENGTH + 1),
+      }),
+    ).toEqual(["referral_source_other"]);
+  });
+
+  it("ignores the description for any other referral source", () => {
+    for (const description of [undefined, "", "x".repeat(1000)]) {
+      expect(
+        issues({
+          ...chosen,
+          referral_source: "Conference",
+          referral_source_other: description,
+        }),
+        String(description),
+      ).toEqual([]);
+    }
+  });
+
+  it("asks for the description at the discernment step itself", () => {
+    const step = inquiryStepSchemas[5];
+    const discernment = {
+      attestation_complete: true,
+      attestation_research: true,
+      financial_investigation: false,
+      funding_rationale: "E2E fixture rationale for outside funding.",
+      legal_action: false,
+      moral_failure: false,
+    };
+
+    const missing = step.safeParse({
+      ...discernment,
+      referral_source: "Other",
+    });
+    expect(missing.success).toBe(false);
+    expect(missing.error?.issues.map((issue) => issue.path.join("."))).toEqual([
+      "referral_source_other",
+    ]);
+    expect(
+      step.safeParse({
+        ...discernment,
+        referral_source: "Other",
+        referral_source_other: "E2E fixture: a fictional newsletter",
+      }).success,
+    ).toBe(true);
+    expect(
+      step.safeParse({ ...discernment, referral_source: "Social media" })
+        .success,
+    ).toBe(true);
+  });
+
+  it("lets a draft be saved without the description", () => {
+    // Drafts are stored without validation; only submission requires it.
+    expect(
+      mapDraftToPersistence({ referral_source: "Other" }).inquiryResponse
+        .raw_data.referral_source_other,
+    ).toBeNull();
+    expect(
+      mapDraftToPersistence({
+        referral_source: "Other",
+        referral_source_other: "",
+      }).inquiryResponse.raw_data.referral_source_other,
+    ).toBe("");
   });
 });
 

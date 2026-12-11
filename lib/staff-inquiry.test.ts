@@ -228,6 +228,46 @@ describe("conditional fields", () => {
     ).toBe("Kenya, Philippines");
   });
 
+  it("shows an Other referral with the ministry's own description", () => {
+    const other = buildInquirySections(organization, {
+      ...inquiry,
+      raw_data: {
+        ...(inquiry.raw_data as Record<string, unknown>),
+        referral_source_other: "  E2E fixture: a fictional newsletter ",
+      },
+      referral_source: "Other",
+    } as InquiryRow);
+
+    expect(
+      valueOf(other, "Discernment & Submit", "How they heard about SAVE"),
+    ).toBe("Other — E2E fixture: a fictional newsletter");
+  });
+
+  it("shows a bare Other when no description was saved", () => {
+    const other = buildInquirySections(organization, {
+      ...inquiry,
+      referral_source: "Other",
+    });
+
+    expect(
+      valueOf(other, "Discernment & Submit", "How they heard about SAVE"),
+    ).toBe("Other");
+  });
+
+  it("ignores a stray description for any other referral source", () => {
+    const referred = buildInquirySections(organization, {
+      ...inquiry,
+      raw_data: {
+        ...(inquiry.raw_data as Record<string, unknown>),
+        referral_source_other: "E2E fixture: a fictional newsletter",
+      },
+    } as InquiryRow);
+
+    expect(
+      valueOf(referred, "Discernment & Submit", "How they heard about SAVE"),
+    ).toBe("Referral from ministry");
+  });
+
   it("omits optional answers the ministry left blank", () => {
     const sections = buildInquirySections(organization, inquiry);
 

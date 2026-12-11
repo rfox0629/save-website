@@ -76,6 +76,11 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       .click();
     await expect(page).toHaveURL(new RegExp(`/applications/${state.applicationId}`));
 
+    // Staff read an "Other" referral with the ministry's own description.
+    await expect(
+      page.getByText("Other — E2E fixture: a fictional newsletter"),
+    ).toBeVisible();
+
     const decision = page.locator("#decision");
     await decision.getByRole("button", { name: "Approve inquiry" }).click();
     // The lead declares any conflict of interest before opening the assessment.

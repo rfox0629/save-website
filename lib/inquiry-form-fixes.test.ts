@@ -7,7 +7,10 @@ import {
   fruitAndReachSchema,
   leadershipSchema,
 } from "@/lib/inquiry";
-import { mapDraftToPersistence } from "@/lib/inquiry-persistence";
+import {
+  mapDraftToPersistence,
+  normalizeLoadedRawData,
+} from "@/lib/inquiry-persistence";
 
 /**
  * Inquiry form fixes (December 2026): "Licensed" with its licensing body,
@@ -109,5 +112,56 @@ describe("annual reach and interactions", () => {
       mapDraftToPersistence({ licensing_body: "E2E Licensing Council" })
         .inquiryResponse.raw_data.licensing_body,
     ).toBe("E2E Licensing Council");
+  });
+});
+
+describe("the Other referral description", () => {
+  it("is stored in the raw answers when Other is chosen", () => {
+    expect(
+      mapDraftToPersistence({
+        referral_source: "Other",
+        referral_source_other: "  E2E fixture: a fictional newsletter ",
+      }).inquiryResponse.raw_data.referral_source_other,
+    ).toBe("E2E fixture: a fictional newsletter");
+  });
+
+  it("is cleared when any other referral source is chosen", () => {
+    for (const referral_source of [
+      "Referral from ministry",
+      "Conference",
+      undefined,
+    ] as const) {
+      expect(
+        mapDraftToPersistence({
+          referral_source,
+          referral_source_other: "E2E fixture: a fictional newsletter",
+        }).inquiryResponse.raw_data.referral_source_other,
+        String(referral_source),
+      ).toBeNull();
+    }
+  });
+
+  it("reloads into the form when the draft is reopened", () => {
+    const saved = mapDraftToPersistence({
+      referral_source: "Other",
+      referral_source_other: "E2E fixture: a fictional newsletter",
+    }).inquiryResponse.raw_data;
+
+    expect(normalizeLoadedRawData(saved).referral_source_other).toBe(
+      "E2E fixture: a fictional newsletter",
+    );
+  });
+
+  it("loads nothing from a missing or malformed value", () => {
+    expect(normalizeLoadedRawData(null).referral_source_other).toBeUndefined();
+    expect(normalizeLoadedRawData({}).referral_source_other).toBeUndefined();
+    expect(
+      normalizeLoadedRawData({ referral_source_other: null })
+        .referral_source_other,
+    ).toBeUndefined();
+    expect(
+      normalizeLoadedRawData({ referral_source_other: 42 })
+        .referral_source_other,
+    ).toBeUndefined();
   });
 });
