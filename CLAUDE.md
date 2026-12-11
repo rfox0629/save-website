@@ -116,6 +116,8 @@ admin or reviewer.
   2. Back up: the Free plan has no automated backups, so take
      `supabase db dump` (roles, schema, data) and copy the storage bucket.
      Prove the backup restores.
+     Encrypt it and hand it to the founder; never keep it in a session or the
+     repo: see `docs/backup-and-recovery.md`.
   3. Dry-run on a local copy: `supabase db reset --local --version <latest in
      production>`, load the production data, apply the new migrations, and
      confirm every table's rows are unchanged.
