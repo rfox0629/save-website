@@ -3,15 +3,14 @@ import { NextResponse } from "next/server";
 import { accessErrorStatus } from "@/lib/access-error";
 import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
 
-import {
-  getMaterialBriefChanges,
-  revokeBriefApprovalForMaterialChange,
-} from "@/lib/brief-approval";
+import { getMaterialBriefChanges } from "@/lib/brief-approval";
 import { canPublish } from "@/lib/brief-review";
 import {
+  BriefChangedError,
   buildLiveBriefDocument,
-  ensureBriefVersion,
   getLatestBriefVersion,
+  ReviewActionError,
+  saveBriefEditAtomically,
 } from "@/lib/brief-versions";
 import {
   declarationErrorStatus,
@@ -312,64 +311,76 @@ export async function POST(request: Request) {
     };
 
     // Founder decision: a material donor-facing edit after second-reviewer
-    // approval withdraws that approval (materialChanges, computed above). The
-    // withdrawal happens FIRST, in its own transaction with its history event:
-    // if it fails, nothing is saved, so an approval can never stand over
-    // wording it did not cover. If the save then fails, the Brief is simply
-    // withdrawn and unpublished, which is the safe side.
-    let revocation = null;
-    if (materialChanges.length > 0) {
-      const reason = `donor-facing content changed (${materialChanges.join(", ")})`;
-      const result = await revokeBriefApprovalForMaterialChange(
-        body.application_id,
-        reason,
-      );
-      if (result.revoked) {
-        revocation = {
+    // approval withdraws that approval (USA-380). The edit, its version and
+    // the withdrawal are saved in ONE transaction (brief_save_edit), under the
+    // Brief's row lock that approval also takes:
+    //   * an approval that committed first no longer names the latest
+    //     version, so it is withdrawn here, with its history event;
+    //   * an approval that comes after is refused, because it names a version
+    //     that is no longer the latest;
+    //   * if anything fails, nothing is saved.
+    const reason =
+      materialChanges.length > 0
+        ? `donor-facing content changed (${materialChanges.join(", ")})`
+        : resolvedExistingBrief
+          ? "the record around the Brief changed since its last version"
+          : "First draft";
+    const actor = toActorIdentity(user, profile);
+    const fields: Omit<typeof payload, "application_id"> = { ...payload };
+    delete (fields as { application_id?: string }).application_id;
+
+    let briefId = resolvedExistingBrief?.id ?? null;
+    let draft = resolvedExistingBrief
+      ? ({ ...resolvedExistingBrief, ...fields } as DonorBrief)
+      : null;
+
+    if (!briefId) {
+      // A new Brief has no approval to protect: insert it, then record its
+      // first version below.
+      const { data: inserted, error } = await db
+        .from("donor_briefs")
+        .insert(payload)
+        .select("*")
+        .single();
+
+      if (error || !inserted) {
+        throw new Error(error?.message ?? "Unable to save brief.");
+      }
+
+      briefId = (inserted as DonorBrief).id;
+      draft = inserted as DonorBrief;
+    }
+
+    const live = await buildLiveBriefDocument(
+      admin,
+      resolvedApplication,
+      draft as DonorBrief,
+    );
+
+    if (!live) {
+      throw new Error("The Brief could not be built, so nothing was saved.");
+    }
+
+    const saved = await saveBriefEditAtomically({
+      actor,
+      admin,
+      briefId,
+      document: live.document,
+      expectedVersionId: resolvedExistingBrief
+        ? (latestVersion?.id ?? null)
+        : null,
+      fields: resolvedExistingBrief ? fields : {},
+      hash: live.hash,
+      reason,
+    });
+
+    const revocation = saved.revoked
+      ? {
           changed: materialChanges,
           message: formatWithdrawalMessage(new Date(), reason),
-          wasPublished: result.wasPublished,
-        };
-      }
-    }
-
-    const query = resolvedExistingBrief?.id
-      ? db
-          .from("donor_briefs")
-          .update(payload)
-          .eq("id", resolvedExistingBrief.id)
-          .select("*")
-          .single()
-      : db.from("donor_briefs").insert(payload).select("*").single();
-
-    const { data: savedBrief, error } = await query;
-
-    if (error || !savedBrief) {
-      throw new Error(error?.message ?? "Unable to save brief.");
-    }
-
-    // Every new wording is kept as a version, so the history shows what each
-    // approval and withdrawal referred to.
-    if (changesWording) {
-      const live = await buildLiveBriefDocument(
-        admin,
-        resolvedApplication,
-        savedBrief as DonorBrief,
-      );
-
-      if (live) {
-        await ensureBriefVersion({
-          actor: toActorIdentity(user, profile),
-          admin,
-          brief: savedBrief as DonorBrief,
-          document: live.document,
-          hash: live.hash,
-          reason: resolvedExistingBrief
-            ? `Edited: ${materialChanges.join(", ")}`
-            : "First draft",
-        });
-      }
-    }
+          wasPublished: saved.wasPublished,
+        }
+      : null;
 
     const baseUrl = getRequestBaseUrl();
     const publicSlug = payload.slug ?? resolvedExistingBrief?.slug ?? null;
@@ -391,7 +402,13 @@ export async function POST(request: Request) {
       },
       {
         status:
-          accessErrorStatus(error) ?? declarationErrorStatus(error) ?? 400,
+          accessErrorStatus(error) ??
+          declarationErrorStatus(error) ??
+          (error instanceof BriefChangedError
+            ? 409
+            : error instanceof ReviewActionError
+              ? 500
+              : 400),
       },
     );
   }

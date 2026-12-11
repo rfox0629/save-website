@@ -59,6 +59,12 @@ const mocks = vi.hoisted(() => {
         state: "generated",
         summary: {},
       }),
+      recordVoiceAlignmentSummary: staffAction({
+        previousStatus: null,
+        revoked: false,
+        statusChanged: true,
+        wasPublished: false,
+      }),
       markDocumentReviewed: staffAction(),
       overrideCategoryScore: staffAction(),
       recordInquiryDecision: staffAction(),
@@ -108,7 +114,13 @@ vi.mock("@/lib/roadmap", () => ({
 vi.mock("@/lib/voice-alignment", () => ({
   createVoiceAlignmentRequest: mocks.actions.createVoiceAlignmentRequest,
   generateVoiceAlignmentSummary: mocks.actions.generateVoiceAlignmentSummary,
+  recordVoiceAlignmentSummary: mocks.actions.recordVoiceAlignmentSummary,
 }));
+vi.mock("@/lib/brief-versions", () => {
+  class ReviewActionError extends Error {}
+  class BriefChangedError extends Error {}
+  return { BriefChangedError, ReviewActionError };
+});
 vi.mock("@/lib/ai/reviewerSummary", () => ({
   generateReviewerSummary: mocks.actions.generateReviewerSummary,
 }));
@@ -334,55 +346,140 @@ describe("refusals inside a staff route", () => {
     expect(mocks.actions.recordInquiryDecision).not.toHaveBeenCalled();
   });
 
-  it("withdraws the Brief's approval when a new synthesis changes the Voice Alignment status (F-7)", async () => {
+  it("saves the synthesis and withdraws approval together when the status changes (F-7, USA-380)", async () => {
     mocks.state.session = { profile: { role: "admin" }, user: { id: "a-1" } };
-    mocks.state.previousAlignmentStatus = "aligned";
+    const summary = { alignment_status: "misaligned" };
     mocks.actions.generateVoiceAlignmentSummary.mockImplementationOnce(
       async () => {
         await mocks.requireReviewerMutationAccess();
+        return { state: "generated", summary };
+      },
+    );
+    mocks.actions.recordVoiceAlignmentSummary.mockImplementationOnce(
+      async () => {
+        await mocks.requireReviewerMutationAccess();
         return {
-          state: "generated",
-          summary: { alignment_status: "misaligned" },
+          previousStatus: "aligned",
+          revoked: true,
+          statusChanged: true,
+          wasPublished: true,
         };
       },
     );
     const { POST } =
       await import("@/app/api/applications/[id]/voice-alignment/summary/route");
     const response = await POST(post(), { params: { id: APP } });
+    const body = (await response.json()) as { revoked: boolean };
 
     expect(response.status).toBe(200);
+    expect(body.revoked).toBe(true);
+    // The AI call first, then ONE atomic save; no separate withdrawal call.
     expect(mocks.actions.generateVoiceAlignmentSummary).toHaveBeenCalledOnce();
+    expect(mocks.actions.recordVoiceAlignmentSummary).toHaveBeenCalledWith(
+      APP,
+      summary,
+    );
+    expect(
+      mocks.actions.generateVoiceAlignmentSummary.mock.invocationCallOrder[0],
+    ).toBeLessThan(
+      mocks.actions.recordVoiceAlignmentSummary.mock.invocationCallOrder[0],
+    );
     expect(
       mocks.actions.revokeBriefApprovalForMaterialChange,
-    ).toHaveBeenCalledWith(
-      APP,
-      "the Voice Alignment status changed (aligned to misaligned)",
-    );
+    ).not.toHaveBeenCalled();
+    expect(mocks.adminUpdate).not.toHaveBeenCalled();
   });
 
-  it("leaves the Brief approved when a new synthesis keeps the same status (F-7)", async () => {
+  it("reports the Brief left approved when a new synthesis keeps the same status (F-7)", async () => {
     mocks.state.session = { profile: { role: "admin" }, user: { id: "a-1" } };
-    mocks.state.previousAlignmentStatus = "aligned";
     mocks.actions.generateVoiceAlignmentSummary.mockImplementationOnce(
       async () => {
         await mocks.requireReviewerMutationAccess();
-        return {
-          state: "generated",
-          summary: { alignment_status: "aligned" },
-        };
+        return { state: "generated", summary: { alignment_status: "aligned" } };
       },
+    );
+    mocks.actions.recordVoiceAlignmentSummary.mockImplementationOnce(
+      async () => ({
+        previousStatus: "aligned",
+        revoked: false,
+        statusChanged: false,
+        wasPublished: false,
+      }),
     );
     const { POST } =
       await import("@/app/api/applications/[id]/voice-alignment/summary/route");
     const response = await POST(post(), { params: { id: APP } });
+    const body = (await response.json()) as { revoked: boolean };
 
     expect(response.status).toBe(200);
+    expect(body.revoked).toBe(false);
     expect(
       mocks.actions.revokeBriefApprovalForMaterialChange,
     ).not.toHaveBeenCalled();
   });
 
-  it("revokes nothing when too few responses leave no new synthesis", async () => {
+  it("answers 500 and writes nothing else when the atomic save fails (USA-380)", async () => {
+    mocks.state.session = { profile: { role: "admin" }, user: { id: "a-1" } };
+    const { ReviewActionError } = await import("@/lib/brief-versions");
+    mocks.actions.generateVoiceAlignmentSummary.mockImplementationOnce(
+      async () => ({
+        state: "generated",
+        summary: { alignment_status: "misaligned" },
+      }),
+    );
+    mocks.actions.recordVoiceAlignmentSummary.mockRejectedValueOnce(
+      new ReviewActionError(
+        "The Voice Alignment synthesis was not saved, and the Brief is unchanged. E2E: simulated history-write failure",
+      ),
+    );
+    const { POST } =
+      await import("@/app/api/applications/[id]/voice-alignment/summary/route");
+    const response = await POST(post(), { params: { id: APP } });
+    const body = (await response.json()) as { error: string };
+
+    expect(response.status).toBe(500);
+    expect(body.error).toMatch(/not saved, and the Brief is unchanged/);
+    expect(
+      mocks.actions.revokeBriefApprovalForMaterialChange,
+    ).not.toHaveBeenCalled();
+    expect(mocks.adminUpdate).not.toHaveBeenCalled();
+  });
+
+  it("answers 409 when the Brief changed while the synthesis was being saved", async () => {
+    mocks.state.session = { profile: { role: "admin" }, user: { id: "a-1" } };
+    const { BriefChangedError } = await import("@/lib/brief-versions");
+    mocks.actions.generateVoiceAlignmentSummary.mockImplementationOnce(
+      async () => ({
+        state: "generated",
+        summary: { alignment_status: "aligned" },
+      }),
+    );
+    mocks.actions.recordVoiceAlignmentSummary.mockRejectedValueOnce(
+      new BriefChangedError(
+        "The Brief changed while the synthesis was being saved. Nothing was saved; try again.",
+      ),
+    );
+    const { POST } =
+      await import("@/app/api/applications/[id]/voice-alignment/summary/route");
+    const response = await POST(post(), { params: { id: APP } });
+
+    expect(response.status).toBe(409);
+  });
+
+  it("saves nothing when the AI call fails", async () => {
+    mocks.state.session = { profile: { role: "admin" }, user: { id: "a-1" } };
+    mocks.actions.generateVoiceAlignmentSummary.mockRejectedValueOnce(
+      new Error("The AI service did not return a voice alignment summary."),
+    );
+    const { POST } =
+      await import("@/app/api/applications/[id]/voice-alignment/summary/route");
+    const response = await POST(post(), { params: { id: APP } });
+
+    expect(response.status).toBe(400);
+    expect(mocks.actions.recordVoiceAlignmentSummary).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing when too few responses leave no new synthesis", async () => {
     mocks.state.session = { profile: { role: "admin" }, user: { id: "a-1" } };
     mocks.actions.generateVoiceAlignmentSummary.mockImplementationOnce(
       async () => {
@@ -402,6 +499,7 @@ describe("refusals inside a staff route", () => {
     const response = await POST(post(), { params: { id: APP } });
 
     expect(response.status).toBe(200);
+    expect(mocks.actions.recordVoiceAlignmentSummary).not.toHaveBeenCalled();
     expect(
       mocks.actions.revokeBriefApprovalForMaterialChange,
     ).not.toHaveBeenCalled();

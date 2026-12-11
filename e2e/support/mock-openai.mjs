@@ -14,6 +14,8 @@
 // gives up on it in time:
 //   POST /control/stall  {"endpoint": "responses.search"}  stop answering it
 //   POST /control/reset                                     answer everything
+// and can choose the Voice Alignment status the next syntheses report:
+//   POST /control/alignment {"status": "misaligned"}        until reset
 // A stalled call is recorded with `stalled: true`, and `abandoned: true` once
 // the app closes the connection.
 
@@ -79,6 +81,13 @@ const documentAnalysis = {
 
 const calls = [];
 const stalled = new Set();
+const ALIGNMENT_STATUSES = new Set([
+  "aligned",
+  "partially_aligned",
+  "misaligned",
+  "insufficient_data",
+]);
+let alignmentStatus = voiceAlignment.alignment_status;
 
 function chatCompletion(body) {
   const prompt = JSON.stringify(body.messages ?? "");
@@ -87,7 +96,7 @@ function chatCompletion(body) {
   // evidence, so it is recognised first.
   const payload =
     !prompt.includes("executive_summary") && prompt.includes("alignment_status")
-      ? voiceAlignment
+      ? { ...voiceAlignment, alignment_status: alignmentStatus }
       : reviewerSummary;
 
   return {
@@ -100,7 +109,11 @@ function chatCompletion(body) {
         index: 0,
         finish_reason: "stop",
         logprobs: null,
-        message: { role: "assistant", content: JSON.stringify(payload), refusal: null },
+        message: {
+          role: "assistant",
+          content: JSON.stringify(payload),
+          refusal: null,
+        },
       },
     ],
     usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
@@ -151,7 +164,9 @@ const server = createServer((request, reply) => {
 
     let body = {};
     try {
-      body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+      body = chunks.length
+        ? JSON.parse(Buffer.concat(chunks).toString("utf8"))
+        : {};
     } catch {
       return send(400, { error: { message: "Invalid JSON." } });
     }
@@ -163,7 +178,16 @@ const server = createServer((request, reply) => {
 
     if (request.method === "POST" && request.url === "/control/reset") {
       stalled.clear();
+      alignmentStatus = voiceAlignment.alignment_status;
       return send(200, { stalled: [] });
+    }
+
+    if (request.method === "POST" && request.url === "/control/alignment") {
+      if (!ALIGNMENT_STATUSES.has(body.status)) {
+        return send(400, { error: { message: "Unknown alignment status." } });
+      }
+      alignmentStatus = body.status;
+      return send(200, { alignment_status: alignmentStatus });
     }
 
     // Holds the request open without answering until the app gives up on it.
@@ -182,18 +206,25 @@ const server = createServer((request, reply) => {
 
     if (request.method === "POST" && request.url === "/v1/chat/completions") {
       if (stall("chat.completions")) return;
-      calls.push({ endpoint: "chat.completions", at: new Date().toISOString() });
+      calls.push({
+        endpoint: "chat.completions",
+        at: new Date().toISOString(),
+      });
       return send(200, chatCompletion(body));
     }
 
     if (request.method === "POST" && request.url === "/v1/responses") {
-      const endpoint = Array.isArray(body.input) ? "responses.document" : "responses.search";
+      const endpoint = Array.isArray(body.input)
+        ? "responses.document"
+        : "responses.search";
       if (stall(endpoint)) return;
       calls.push({ endpoint, at: new Date().toISOString() });
       return send(200, response(body));
     }
 
-    return send(404, { error: { message: `No fixture for ${request.method} ${request.url}` } });
+    return send(404, {
+      error: { message: `No fixture for ${request.method} ${request.url}` },
+    });
   });
 });
 
