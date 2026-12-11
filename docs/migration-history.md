@@ -84,8 +84,9 @@ production entry with no repository file. It is read-only.
 | `20261209210206` | `20261209210000_remove_save_pilot_test_ministry` | `20261209210000_remove_save_pilot_test_ministry.sql` |
 | `20261210171249` | `20261211120000_brief_versions_and_declarations` | `20261211120000_brief_versions_and_declarations.sql` |
 | `20261210232336` | `20261211130000_atomic_brief_review_actions` | `20261211130000_atomic_brief_review_actions.sql` |
+| `20261211130648` | `20261212120000_voice_alignment_atomic_and_latest_version` | `20261212120000_voice_alignment_atomic_and_latest_version.sql` |
 
-Every repository migration is applied in production (checked December 10,
+Every repository migration is applied in production (checked December 11,
 2026).
 
 `allow_reviewer_notes_to_outlive_reviewer` was applied on its own two minutes
