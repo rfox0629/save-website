@@ -1,5 +1,6 @@
 import {
   EXPLICIT_ANSWERS_MARKER,
+  REFERRAL_SOURCE_OTHER,
   RETIRED_INQUIRY_DEFAULTS,
 } from "@/lib/inquiry";
 import type { Database, Organizations } from "@/lib/supabase/types";
@@ -131,6 +132,25 @@ function rawText(
 ): string | undefined {
   const value = raw[key];
   return typeof value === "string" ? text(value) : undefined;
+}
+
+/**
+ * How the ministry heard about SAVE. An "Other" answer carries the ministry's
+ * own description ("Other — <description>"); any other choice is shown as
+ * chosen, and a stray description is ignored.
+ */
+function referralSource(
+  inquiry: Pick<InquiryRow, "referral_source">,
+  raw: Record<string, unknown>,
+): string | undefined {
+  const source = text(inquiry.referral_source);
+
+  if (source !== REFERRAL_SOURCE_OTHER) {
+    return source;
+  }
+
+  const description = rawText(raw, "referral_source_other");
+  return description ? `${source} — ${description}` : source;
 }
 
 function rawCount(
@@ -283,7 +303,7 @@ export function buildInquirySections(
         text(inquiry.funding_rationale),
         { narrative: true },
       ),
-      row("How they heard about SAVE", text(inquiry.referral_source)),
+      row("How they heard about SAVE", referralSource(inquiry, raw)),
       row(
         "Information is accurate and complete",
         confirmed(rawBoolean(raw, "attestation_complete")),

@@ -1,4 +1,8 @@
-import { EXPLICIT_ANSWERS_MARKER, type InquiryFormValues } from "@/lib/inquiry";
+import {
+  EXPLICIT_ANSWERS_MARKER,
+  REFERRAL_SOURCE_OTHER,
+  type InquiryFormValues,
+} from "@/lib/inquiry";
 
 /** A number the ministry left blank is stored as unanswered, never as 0. */
 function enteredNumberOrNull(value: number | null | undefined) {
@@ -54,6 +58,11 @@ export function mapDraftToPersistence(values: Partial<InquiryFormValues>) {
         licensing_body: values.licensing_body,
         media_presence_url: values.media_presence_url,
         ordaining_body: values.ordaining_body,
+        // Only an "Other" referral is described; any other choice clears it.
+        referral_source_other:
+          values.referral_source === REFERRAL_SOURCE_OTHER
+            ? (values.referral_source_other?.trim() ?? null)
+            : null,
       },
       referral_source: values.referral_source,
       scripture_position: values.scripture_position,
@@ -89,5 +98,60 @@ export function mapDraftToPersistence(values: Partial<InquiryFormValues>) {
       website_url: values.website_url || null,
       year_founded: enteredNumberOrNull(values.year_founded),
     },
+  };
+}
+
+/**
+ * Reads the answers kept in `inquiry_responses.raw_data` back into form
+ * values when a draft is reopened. Anything of an unexpected type is left
+ * unanswered rather than guessed.
+ */
+export function normalizeLoadedRawData(
+  rawData: Record<string, unknown> | null,
+) {
+  return {
+    attestation_complete:
+      typeof rawData?.attestation_complete === "boolean"
+        ? rawData.attestation_complete
+        : undefined,
+    attestation_research:
+      typeof rawData?.attestation_research === "boolean"
+        ? rawData.attestation_research
+        : undefined,
+    board_compensated:
+      typeof rawData?.board_compensated === "string"
+        ? rawData.board_compensated
+        : undefined,
+    countries: Array.isArray(rawData?.countries)
+      ? rawData.countries.filter(
+          (value): value is string => typeof value === "string",
+        )
+      : undefined,
+    doctrinal_statement_public:
+      typeof rawData?.doctrinal_statement_public === "boolean"
+        ? rawData.doctrinal_statement_public
+        : undefined,
+    files_990:
+      typeof rawData?.files_990 === "string" ? rawData.files_990 : undefined,
+    media_presence_url:
+      typeof rawData?.media_presence_url === "string"
+        ? rawData.media_presence_url
+        : undefined,
+    ordaining_body:
+      typeof rawData?.ordaining_body === "string"
+        ? rawData.ordaining_body
+        : undefined,
+    licensing_body:
+      typeof rawData?.licensing_body === "string"
+        ? rawData.licensing_body
+        : undefined,
+    referral_source_other:
+      typeof rawData?.referral_source_other === "string"
+        ? rawData.referral_source_other
+        : undefined,
+    annual_interactions:
+      typeof rawData?.annual_interactions === "number"
+        ? rawData.annual_interactions
+        : undefined,
   };
 }

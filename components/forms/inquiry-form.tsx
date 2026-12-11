@@ -38,6 +38,8 @@ import {
   ORDINATION_STATUS_OPTIONS,
   PRIMARY_FOCUS_OPTIONS,
   REFERRAL_SOURCE_OPTIONS,
+  REFERRAL_SOURCE_OTHER,
+  REFERRAL_SOURCE_OTHER_MAX_LENGTH,
   SCRIPTURE_POSITION_OPTIONS,
   THEOLOGICAL_EDUCATION_OPTIONS,
   US_STATES,
@@ -74,6 +76,7 @@ const FIELD_LABELS: Partial<Record<keyof InquiryFormValues, string>> = {
   legal_name: "Legal name",
   licensing_body: "Licensing body",
   ordaining_body: "Ordaining body",
+  referral_source_other: "Other — please describe",
   year_founded: "Year founded",
 };
 
@@ -305,6 +308,7 @@ export function InquiryForm({
   const legalAction = form.watch("legal_action");
   const moralFailure = form.watch("moral_failure");
   const financialInvestigation = form.watch("financial_investigation");
+  const referralSource = form.watch("referral_source");
 
   const isDisqualified = Boolean(moralFailure || financialInvestigation);
 
@@ -1256,6 +1260,28 @@ export function InquiryForm({
                       message={form.formState.errors.referral_source?.message}
                     />
                   </div>
+
+                  {referralSource === REFERRAL_SOURCE_OTHER && (
+                    <div className="space-y-2">
+                      <label
+                        className="text-sm font-medium"
+                        htmlFor="referral_source_other"
+                      >
+                        Other — please describe
+                      </label>
+                      <TextInput
+                        id="referral_source_other"
+                        maxLength={REFERRAL_SOURCE_OTHER_MAX_LENGTH}
+                        readOnly={readOnly}
+                        {...form.register("referral_source_other")}
+                      />
+                      <FieldError
+                        message={
+                          form.formState.errors.referral_source_other?.message
+                        }
+                      />
+                    </div>
+                  )}
 
                   <div className="space-y-3">
                     <CheckboxCard

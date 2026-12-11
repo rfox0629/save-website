@@ -267,7 +267,18 @@ test.describe.serial("ministry registration and inquiry", () => {
     await answerYesNo(page, "Legal Action", "No");
     await answerYesNo(page, "Moral Failure", "No");
     await answerYesNo(page, "Financial Investigation", "No");
+    // "Other" asks the ministry to describe it, and only "Other" does.
+    await expect(page.locator('[name="referral_source_other"]')).toHaveCount(0);
     await page.locator('[name="referral_source"]').selectOption("Other");
+    await expect(page.getByText("Other — please describe")).toBeVisible();
+    await page.getByRole("button", { name: "Submit Inquiry" }).click();
+    await expect(page.getByText("Describe how you heard about SAVE.")).toBeVisible();
+    await page.locator('[name="referral_source"]').selectOption("Conference");
+    await expect(page.locator('[name="referral_source_other"]')).toHaveCount(0);
+    await page.locator('[name="referral_source"]').selectOption("Other");
+    await page
+      .locator('[name="referral_source_other"]')
+      .fill("E2E fixture: a fictional newsletter");
     await page.getByRole("button", { name: "Submit Inquiry" }).click();
     await expect(
       page.getByText(/must confirm the information is accurate/i).first(),
@@ -294,12 +305,20 @@ test.describe.serial("ministry registration and inquiry", () => {
     expect(submitted?.moral_failure).toBe(false);
     expect(submitted?.financial_investigation).toBe(false);
     expect(submitted?.referral_source).toBe("Other");
+    // The description has no column of its own: it is kept in the raw answers.
+    expect((submitted?.raw_data as Record<string, unknown>).referral_source_other).toBe(
+      "E2E fixture: a fictional newsletter",
+    );
     expect((submitted?.raw_data as Record<string, unknown>).answer_form).toBe("explicit-answers-v1");
     // Interactions are kept apart from unique reach, in the raw answers.
     expect((submitted?.raw_data as Record<string, unknown>).annual_interactions).toBe(1500);
 
     await page.goto("/portal/inquiry");
     await expect(page.getByText(/read-only/i).first()).toBeVisible();
+    // The description reloads with the rest of the submitted answers.
+    await expect(page.locator('[name="referral_source_other"]')).toHaveValue(
+      "E2E fixture: a fictional newsletter",
+    );
     await expect(page.getByRole("button", { name: "Submit Inquiry" })).toHaveCount(0);
 
     await page.goto("/portal");

@@ -230,6 +230,12 @@ export const AUDIT_LEVEL_OPTIONS = [
   "No audit",
 ] as const;
 
+/** The referral option that asks the ministry to describe its answer. */
+export const REFERRAL_SOURCE_OTHER = "Other";
+
+/** The longest "Other — please describe" answer accepted at submission. */
+export const REFERRAL_SOURCE_OTHER_MAX_LENGTH = 500;
+
 export const REFERRAL_SOURCE_OPTIONS = [
   "Referral from ministry",
   "Donor referral",
@@ -404,7 +410,39 @@ export const discernmentSchema = z.object({
   referral_source: z.enum(REFERRAL_SOURCE_OPTIONS, {
     error: "Select a referral source.",
   }),
+  // Asked only when the referral source is "Other"; stored in raw_data.
+  referral_source_other: z.string().trim().optional(),
 });
+
+/**
+ * The "Other — please describe" answer: required, and kept to a sensible
+ * length, only when the ministry chose "Other". Any other referral source
+ * ignores it (and it is not saved).
+ */
+function refineReferralSourceOther(
+  values: { referral_source?: string; referral_source_other?: string },
+  context: z.RefinementCtx,
+) {
+  if (values.referral_source !== REFERRAL_SOURCE_OTHER) {
+    return;
+  }
+
+  const description = values.referral_source_other?.trim() ?? "";
+
+  if (description.length < 2) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Describe how you heard about SAVE.",
+      path: ["referral_source_other"],
+    });
+  } else if (description.length > REFERRAL_SOURCE_OTHER_MAX_LENGTH) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: `Keep this under ${REFERRAL_SOURCE_OTHER_MAX_LENGTH} characters.`,
+      path: ["referral_source_other"],
+    });
+  }
+}
 
 export const inquiryFormSchema = organizationIdentitySchema
   .merge(leadershipSchema)
@@ -447,6 +485,8 @@ export const inquiryFormSchema = organizationIdentitySchema
       });
     }
 
+    refineReferralSourceOther(values, context);
+
     if (
       values.doctrinal_statement_public &&
       (!values.doctrinal_statement_url ||
@@ -488,6 +528,7 @@ export const inquiryDefaultValues: Partial<InquiryFormValues> = {
   licensing_body: "",
   ordaining_body: "",
   primary_focus: [],
+  referral_source_other: "",
   website_url: "",
 };
 
@@ -567,13 +608,21 @@ const leadershipStepSchema = leadershipSchema.superRefine((values, context) => {
   }
 });
 
+/**
+ * The discernment step, with the "Other — please describe" answer required at
+ * the step itself when the referral source is "Other".
+ */
+const discernmentStepSchema = discernmentSchema.superRefine(
+  refineReferralSourceOther,
+);
+
 export const inquiryStepSchemas = [
   organizationIdentitySchema,
   leadershipStepSchema,
   theologicalFoundationSchema,
   financialsSchema,
   fruitAndReachSchema,
-  discernmentSchema,
+  discernmentStepSchema,
 ] as const;
 
 export const inquiryStepFields = [
@@ -627,6 +676,7 @@ export const inquiryStepFields = [
     "financial_investigation",
     "funding_rationale",
     "referral_source",
+    "referral_source_other",
     "attestation_complete",
     "attestation_research",
   ],
