@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 import type { Identity } from "./identities";
 
@@ -78,4 +78,39 @@ export async function railGapBelowBar(page: Page) {
     page.locator("#preview-bar").boundingBox(),
   ]);
   return railBox && barBox ? Math.round(railBox.y - (barBox.y + barBox.height)) : null;
+}
+
+/**
+ * Complete a conflict-of-interest declaration (founder decision, December
+ * 2026). `scope` is the page or a section holding exactly one declaration of
+ * this role. Nothing is pre-selected, so both parts are filled every time.
+ */
+export async function declareNoConflict(
+  scope: Page | Locator,
+  role: "assessment_lead" | "brief_author" | "second_reviewer",
+  relationships = "None",
+) {
+  const fieldset = scope.locator(`[data-declaration="${role}"]`);
+  await expect(fieldset).toBeVisible();
+  await expect(fieldset.locator('input[type="radio"]:checked')).toHaveCount(0);
+  await fieldset.locator("textarea").fill(relationships);
+  await fieldset
+    .getByLabel(
+      "I have no conflict of interest that prevents me from acting on this assessment.",
+    )
+    .check();
+}
+
+export async function declareConflict(
+  scope: Page | Locator,
+  role: "assessment_lead" | "brief_author" | "second_reviewer",
+  relationships: string,
+) {
+  const fieldset = scope.locator(`[data-declaration="${role}"]`);
+  await fieldset.locator("textarea").fill(relationships);
+  await fieldset
+    .getByLabel(
+      "I have a conflict of interest that prevents me from acting on this assessment.",
+    )
+    .check();
 }

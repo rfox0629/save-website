@@ -8,7 +8,17 @@ import {
   revokeBriefApprovalForMaterialChange,
 } from "@/lib/brief-approval";
 import { canPublish } from "@/lib/brief-review";
+import {
+  buildLiveBriefDocument,
+  ensureBriefVersion,
+  getLatestBriefVersion,
+} from "@/lib/brief-versions";
+import {
+  declarationErrorStatus,
+  requireClearDeclaration,
+} from "@/lib/declarations";
 import { requireReviewerMutationAccess } from "@/lib/review";
+import { formatWithdrawalMessage } from "@/lib/brief-review";
 import { getRequestBaseUrl } from "@/lib/site-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type {
@@ -33,11 +43,13 @@ export async function POST(request: Request) {
       application_id?: string;
       cautions?: string[];
       commendations?: string[];
+      declaration?: unknown;
       headline?: string;
       include_voice_alignment?: boolean;
       ministry_description?: string;
       published?: boolean;
       recommendation_level?: string;
+      voice_alignment_statement?: string | null;
     } | null;
 
     if (!body?.application_id) {
@@ -51,13 +63,10 @@ export async function POST(request: Request) {
     const db = admin;
     const { data: application } = await admin
       .from("applications")
-      .select("id, organization_id")
+      .select("*")
       .eq("id", body.application_id)
       .maybeSingle();
-    const resolvedApplication = application as Pick<
-      Applications,
-      "id" | "organization_id"
-    > | null;
+    const resolvedApplication = application as Applications | null;
 
     if (!resolvedApplication) {
       return NextResponse.json(
@@ -82,6 +91,33 @@ export async function POST(request: Request) {
     const filteredCautions = (body.cautions ?? []).filter((item) =>
       item.trim(),
     );
+    const voiceAlignmentStatement =
+      typeof body.voice_alignment_statement === "string" &&
+      body.voice_alignment_statement.trim()
+        ? body.voice_alignment_statement.trim()
+        : null;
+
+    // Decision F-4: donors read Voice Alignment only in the author's own
+    // words. Including the section without them would publish nothing, or
+    // the AI's synthesis, neither of which a person stood behind.
+    if (body.include_voice_alignment && !voiceAlignmentStatement) {
+      return NextResponse.json(
+        {
+          error:
+            "Write the Voice Alignment statement for donors, or leave Voice Alignment out of the Brief.",
+        },
+        { status: 400 },
+      );
+    }
+
+    if (voiceAlignmentStatement && voiceAlignmentStatement.length > 2000) {
+      return NextResponse.json(
+        {
+          error: "Keep the Voice Alignment statement under 2,000 characters.",
+        },
+        { status: 400 },
+      );
+    }
     const slugBase = slugify(
       `${resolvedOrganization?.legal_name ?? "save"}-${body.headline ?? "brief"}`,
     );
@@ -108,8 +144,10 @@ export async function POST(request: Request) {
           include_voice_alignment: Boolean(body.include_voice_alignment),
           ministry_description: body.ministry_description ?? null,
           recommendation_level: body.recommendation_level ?? null,
+          voice_alignment_statement: voiceAlignmentStatement,
         })
       : [];
+    const changesWording = !resolvedExistingBrief || materialChanges.length > 0;
 
     // Founder decision B3: nothing becomes donor-visible on one reviewer's say-so.
     // Only a save that makes the brief newly public is a publication. Saving a
@@ -118,6 +156,53 @@ export async function POST(request: Request) {
     // takes it off the site until a second reviewer approves the new version.
     const isPublishing =
       Boolean(body.published) && !resolvedExistingBrief?.published;
+
+    // Publishing never carries an edit: changed wording was not approved.
+    if (isPublishing && materialChanges.length > 0) {
+      return NextResponse.json(
+        {
+          error: `This brief has changed since it was approved (${materialChanges.join(", ")}). Save it as a draft and have a second reviewer approve the new version before publishing.`,
+        },
+        { status: 400 },
+      );
+    }
+
+    // Conflict of interest: the author declares before writing the Brief's
+    // wording (once per application), and the assessment lead before
+    // publishing it (every time). Both are checked before anything changes.
+    const latestVersion = resolvedExistingBrief
+      ? await getLatestBriefVersion(admin, resolvedExistingBrief.id)
+      : null;
+
+    if (changesWording) {
+      await requireClearDeclaration({
+        admin,
+        applicationId: body.application_id,
+        applicationStatus: resolvedApplication.status,
+        briefVersionId: latestVersion?.id ?? null,
+        declaration: body.declaration,
+        everyTime: false,
+        profile,
+        role: "brief_author",
+        stage: "brief_authoring",
+        user,
+      });
+    }
+
+    if (isPublishing) {
+      await requireClearDeclaration({
+        admin,
+        applicationId: body.application_id,
+        applicationStatus: resolvedApplication.status,
+        briefVersionId: resolvedExistingBrief?.approved_version_id ?? null,
+        declaration: body.declaration,
+        everyTime: true,
+        profile,
+        role: "assessment_lead",
+        stage: "publication",
+        user,
+      });
+    }
 
     // Publication needs both gates — an independently approved brief and a
     // recorded SAVE decision. Neither implies the other, and neither publishes
@@ -154,6 +239,36 @@ export async function POST(request: Request) {
         );
       }
 
+      // Donors read the approved version. If the Brief as it stands no longer
+      // matches it (its checks, diligence or organization facts moved since),
+      // it needs approving again before it can be published.
+      if (resolvedExistingBrief) {
+        const live = await buildLiveBriefDocument(
+          admin,
+          resolvedApplication,
+          resolvedExistingBrief,
+        );
+        const approvedVersion = resolvedExistingBrief.approved_version_id
+          ? latestVersion?.id === resolvedExistingBrief.approved_version_id
+            ? latestVersion
+            : null
+          : null;
+
+        if (
+          !live ||
+          !approvedVersion ||
+          approvedVersion.content_hash !== live.hash
+        ) {
+          return NextResponse.json(
+            {
+              error:
+                "The Brief no longer matches the version that was approved. A second reviewer must approve it again before it is published.",
+            },
+            { status: 400 },
+          );
+        }
+      }
+
       if (approvedBy === user.id) {
         return NextResponse.json(
           {
@@ -184,45 +299,75 @@ export async function POST(request: Request) {
       include_voice_alignment: Boolean(body.include_voice_alignment),
       ministry_description: body.ministry_description ?? null,
       pdf_path: null,
-      published: Boolean(body.published),
-      published_at: body.published
-        ? isPublishing
-          ? now
-          : (resolvedExistingBrief?.published_at ?? now)
-        : null,
+      published: materialChanges.length > 0 ? false : Boolean(body.published),
+      published_at:
+        materialChanges.length === 0 && body.published
+          ? isPublishing
+            ? now
+            : (resolvedExistingBrief?.published_at ?? now)
+          : null,
       recommendation_level: body.recommendation_level ?? null,
       slug: resolvedExistingBrief?.slug ?? generatedSlug,
+      voice_alignment_statement: voiceAlignmentStatement,
     };
 
     // Founder decision: a material donor-facing edit after second-reviewer
-    // approval revokes that approval (materialChanges, computed above). The
-    // publish action itself is never a material edit.
+    // approval withdraws that approval (materialChanges, computed above). The
+    // withdrawal happens FIRST, in its own transaction with its history event:
+    // if it fails, nothing is saved, so an approval can never stand over
+    // wording it did not cover. If the save then fails, the Brief is simply
+    // withdrawn and unpublished, which is the safe side.
+    let revocation = null;
+    if (materialChanges.length > 0) {
+      const reason = `donor-facing content changed (${materialChanges.join(", ")})`;
+      const result = await revokeBriefApprovalForMaterialChange(
+        body.application_id,
+        reason,
+      );
+      if (result.revoked) {
+        revocation = {
+          changed: materialChanges,
+          message: formatWithdrawalMessage(new Date(), reason),
+          wasPublished: result.wasPublished,
+        };
+      }
+    }
+
     const query = resolvedExistingBrief?.id
       ? db
           .from("donor_briefs")
           .update(payload)
           .eq("id", resolvedExistingBrief.id)
-      : db.from("donor_briefs").insert(payload);
+          .select("*")
+          .single()
+      : db.from("donor_briefs").insert(payload).select("*").single();
 
-    const { error } = await query;
+    const { data: savedBrief, error } = await query;
 
-    if (error) {
-      throw new Error(error.message);
+    if (error || !savedBrief) {
+      throw new Error(error?.message ?? "Unable to save brief.");
     }
 
-    let revocation = null;
-    if (materialChanges.length > 0) {
-      const result = await revokeBriefApprovalForMaterialChange(
-        body.application_id,
-        `donor-facing content changed (${materialChanges.join(", ")})`,
+    // Every new wording is kept as a version, so the history shows what each
+    // approval and withdrawal referred to.
+    if (changesWording) {
+      const live = await buildLiveBriefDocument(
+        admin,
+        resolvedApplication,
+        savedBrief as DonorBrief,
       );
-      if (result.revoked) {
-        revocation = {
-          changed: materialChanges,
-          message:
-            "This edit changed donor-facing content, so the second-reviewer approval was revoked and the brief is no longer live to donors. It needs approving again.",
-          wasPublished: result.wasPublished,
-        };
+
+      if (live) {
+        await ensureBriefVersion({
+          actor: toActorIdentity(user, profile),
+          admin,
+          brief: savedBrief as DonorBrief,
+          document: live.document,
+          hash: live.hash,
+          reason: resolvedExistingBrief
+            ? `Edited: ${materialChanges.join(", ")}`
+            : "First draft",
+        });
       }
     }
 
@@ -244,7 +389,10 @@ export async function POST(request: Request) {
       {
         error: error instanceof Error ? error.message : "Unable to save brief.",
       },
-      { status: accessErrorStatus(error) ?? 400 },
+      {
+        status:
+          accessErrorStatus(error) ?? declarationErrorStatus(error) ?? 400,
+      },
     );
   }
 }

@@ -1,9 +1,8 @@
 import { notFound } from "next/navigation";
 
-import { BriefPreview } from "@/components/brief/brief-preview";
 import { PrintButton } from "@/components/brief/print-button";
+import { SaveBrief } from "@/components/brief/save-brief";
 import { getPublishedBriefBySlug } from "@/lib/brief";
-import { toBriefFormData } from "@/lib/brief-shared";
 
 type PublicBriefPageProps = {
   params: {
@@ -11,32 +10,25 @@ type PublicBriefPageProps = {
   };
 };
 
+/**
+ * The public SAVE Brief: the approved version, exactly as the second reviewer
+ * approved it (decisions F-4 and F-7).
+ */
 export default async function PublicBriefPage({
   params,
 }: PublicBriefPageProps) {
-  const data = await getPublishedBriefBySlug(params.slug, {
-    includeDiligence: true,
-  });
+  const data = await getPublishedBriefBySlug(params.slug);
 
   if (!data) {
     notFound();
   }
 
   return (
-    <main className="min-h-screen bg-[#f4efe4] px-4 py-8 text-slate-900 print:bg-white print:px-0 print:py-0">
-      <div className="mx-auto flex max-w-[980px] justify-end pb-4 print:hidden">
-        <PrintButton />
+    <main className="min-h-screen bg-[#F9F6F0] px-4 py-8 print:bg-white print:px-0 print:py-0">
+      <div className="mx-auto mb-4 flex max-w-4xl justify-end print:hidden">
+        <PrintButton label="Print brief" />
       </div>
-      <BriefPreview
-        brief={{
-          ...toBriefFormData(data.brief),
-          generated_at: data.brief.generated_at,
-          headline: data.brief.headline ?? data.org.legal_name,
-        }}
-        diligence={data.diligence}
-        org={data.org}
-        publicView
-      />
+      <SaveBrief document={data.document} />
     </main>
   );
 }

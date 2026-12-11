@@ -8,6 +8,7 @@ import {
   type VoiceAlignmentSummary,
 } from "@/lib/voice-alignment";
 import { buildStatusUpdate } from "@/lib/cycle-year";
+import { requireClearDeclaration } from "@/lib/declarations";
 import { isEvaluationStalled } from "@/lib/evaluation-run";
 import { CATEGORY_MAX_POINTS, parseScoreOverride } from "@/lib/score-override";
 import {
@@ -65,6 +66,7 @@ export type DashboardApplicationRow = {
   latestSubmittedAt: string | null;
   application: Applications;
   assignedReviewer: string | null;
+  /** Unresolved risk flags only. */
   flagCount: number;
   highestSeverity: FlagSeverity | null;
   latestScore: Score | null;
@@ -575,7 +577,11 @@ export async function getDashboardData(
         return null;
       }
 
-      const appFlags = flagsByApplication.get(application.id) ?? [];
+      // Decision F-6: staff see open flags only. A resolved flag stays in the
+      // application's history but is no longer something to act on.
+      const appFlags = (flagsByApplication.get(application.id) ?? []).filter(
+        (flag) => !flag.resolved,
+      );
       const latestScore = latestScoreMap.get(application.id) ?? null;
       const highestSeverity = getHighestSeverity(appFlags);
 
@@ -952,6 +958,7 @@ export async function updateApplicationStatus(params: {
 export async function recordInquiryDecision(params: {
   action: InquiryAction;
   applicationId: string;
+  declaration?: unknown;
   ministryMessage?: string | null;
   staffNote?: string | null;
 }) {
@@ -993,6 +1000,22 @@ export async function recordInquiryDecision(params: {
   assertInquirySubmitted(
     (inquiry as { submitted_at: string | null } | null)?.submitted_at,
   );
+
+  // Approving the inquiry opens the assessment: the assessment lead declares
+  // any conflict of interest first, every time.
+  if (params.action === "approve") {
+    await requireClearDeclaration({
+      admin,
+      applicationId: params.applicationId,
+      applicationStatus: resolvedApplication.status,
+      declaration: params.declaration,
+      everyTime: true,
+      profile,
+      role: "assessment_lead",
+      stage: "inquiry_approval",
+      user,
+    });
+  }
 
   const { error: statusError } = await db
     .from("applications")
@@ -1088,6 +1111,17 @@ export async function overrideCategoryScore(params: {
   };
   currentTotals[category] = score;
 
+  // Withdraw any approval FIRST, atomically with its history event. If that
+  // fails, the change below is not made; if the change then fails, the Brief
+  // is merely withdrawn, which is the safe side.
+  // A score override moves the composite and therefore the donor-facing tier,
+  // so it is a material donor-facing change: any standing second-reviewer
+  // approval is revoked and must be sought again.
+  await revokeBriefApprovalForMaterialChange(
+    params.applicationId,
+    `the ${category} score is being overridden`,
+  );
+
   const { error } = await db
     .from("scores")
     .update({
@@ -1108,14 +1142,6 @@ export async function overrideCategoryScore(params: {
   if (error) {
     throw new Error(error.message);
   }
-
-  // A score override moves the composite and therefore the donor-facing tier,
-  // so it is a material donor-facing change: any standing second-reviewer
-  // approval is revoked and must be sought again.
-  await revokeBriefApprovalForMaterialChange(
-    params.applicationId,
-    `the ${category} score was overridden`,
-  );
 
   revalidateReviewPaths(params.applicationId);
 }
@@ -1238,6 +1264,16 @@ export async function saveExternalCheck(params: {
     summary: params.summary,
   };
 
+  // Withdraw any approval FIRST, atomically with its history event. If that
+  // fails, the change below is not made; if the change then fails, the Brief
+  // is merely withdrawn, which is the safe side.
+  // External Signals on a published Brief come from these checks, so a
+  // changed check after approval is a material change (review item N23).
+  await revokeBriefApprovalForMaterialChange(
+    params.applicationId,
+    `the ${params.source} external check is being changed`,
+  );
+
   const query = existingRow?.id
     ? db.from("external_checks").update(payload).eq("id", existingRow.id)
     : db.from("external_checks").insert(payload);
@@ -1247,13 +1283,6 @@ export async function saveExternalCheck(params: {
   if (error) {
     throw new Error(error.message);
   }
-
-  // External Signals on a published Brief come from these checks, so a
-  // changed check after approval is a material change (review item N23).
-  await revokeBriefApprovalForMaterialChange(
-    params.applicationId,
-    `the ${params.source} external check was changed`,
-  );
 
   revalidateReviewPaths(params.applicationId);
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { accessErrorStatus } from "@/lib/access-error";
+import { declarationErrorStatus } from "@/lib/declaration-shared";
 import { requireReviewerMutationAccess } from "@/lib/review";
 
 type StaffContext = Awaited<ReturnType<typeof requireReviewerMutationAccess>>;
@@ -30,6 +31,8 @@ export async function runStaffRoute(
 export function staffErrorResponse(error: unknown, fallbackMessage: string) {
   return NextResponse.json(
     { error: error instanceof Error ? error.message : fallbackMessage },
-    { status: accessErrorStatus(error) ?? 400 },
+    {
+      status: accessErrorStatus(error) ?? declarationErrorStatus(error) ?? 400,
+    },
   );
 }

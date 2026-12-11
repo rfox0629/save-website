@@ -196,7 +196,7 @@ test("a signed-out browser opens the Donor Portal preview and its Brief", async 
   await expectPrivateResponse(page, links.donor!);
   await expect(page.getByText("Demonstration — Not an Official SAVE Assessment.")).toBeVisible();
   await expect(page.getByText(state.ministry.organizationName).first()).toBeVisible();
-  await page.getByRole("link", { name: /view brief/i }).first().click();
+  await page.getByRole("link", { name: /read the brief/i }).first().click();
   await expect(page).toHaveURL(/view=brief/);
   // The donor Brief is titled with the ministry's name; its summary is the description.
   await expect(page.getByText(`${DEMO_MARK} description`).first()).toBeVisible();

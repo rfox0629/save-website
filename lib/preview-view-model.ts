@@ -2,8 +2,13 @@ import "server-only";
 
 import type { PublishedBriefCard } from "@/lib/donors";
 import type { Demonstration, PreviewStage } from "@/lib/preview-demonstration";
-import { getLeadingSentences } from "@/lib/donor-brief-view";
-import { getSaveTier } from "@/lib/save-tier";
+import { getOrganizationLocation } from "@/lib/brief-shared";
+import {
+  buildDonorBriefDocument,
+  buildPublishedBriefCard,
+  type BriefDocumentContext,
+  type DonorBriefDocument,
+} from "@/lib/donor-brief-view";
 import type {
   Applications,
   DonorBrief,
@@ -92,6 +97,7 @@ export function demonstrationBrief(
     approved_actor_name: null,
     approved_at: null,
     approved_by: null,
+    approved_version_id: null,
     cautions: demo.brief.cautions,
     commendations: demo.brief.commendations,
     generated_actor_email: null,
@@ -117,8 +123,55 @@ export function demonstrationBrief(
     reviewed_at: null,
     reviewed_by: null,
     slug: DEMONSTRATION_SLUG,
+    voice_alignment_statement: null,
   };
   return brief;
+}
+
+/**
+ * The context a demonstration Brief is built in. A demonstration ran no
+ * external check and has no record, so every check reads "Not performed" and
+ * the diligence panel is left out: the preview never claims work that was not
+ * done.
+ */
+export function demonstrationBriefContext(
+  preview: PreviewSubject,
+): BriefDocumentContext {
+  return {
+    checks: [],
+    diligence: null,
+    organization: {
+      focus: preview.organization.primary_focus ?? [],
+      founded: preview.organization.year_founded ?? null,
+      location: getOrganizationLocation(preview.organization),
+      name: preview.organization.legal_name,
+    },
+    relationalDiligence: null,
+    voiceAlignmentStatus: null,
+  };
+}
+
+/** The demonstration Brief, as the one SAVE Brief component renders it. */
+export function demonstrationBriefDocument(
+  preview: PreviewSubject,
+  demo: Demonstration,
+): DonorBriefDocument | null {
+  const brief = demonstrationBrief(preview, demo);
+
+  if (!brief) {
+    return null;
+  }
+
+  return buildDonorBriefDocument(demonstrationBriefContext(preview), {
+    cautions: brief.cautions,
+    commendations: brief.commendations,
+    generated_at: brief.generated_at,
+    headline: brief.headline,
+    include_voice_alignment: false,
+    ministry_description: brief.ministry_description,
+    recommendation_level: brief.recommendation_level,
+    voice_alignment_statement: null,
+  });
 }
 
 /** The one card the donor library shows inside a preview. */
@@ -126,43 +179,15 @@ export function demonstrationBriefCard(
   preview: PreviewSubject,
   demo: Demonstration,
 ): PublishedBriefCard | null {
-  if (!demo.brief) {
-    return null;
-  }
+  const document = demonstrationBriefDocument(preview, demo);
 
-  const severities = ["low", "medium", "high", "hard_stop"] as const;
-  const highest = demo.risk_flags.reduce<(typeof severities)[number] | null>(
-    (current, flag) =>
-      current === null ||
-      severities.indexOf(flag.severity) > severities.indexOf(current)
-        ? flag.severity
-        : current,
-    null,
-  );
-
-  return {
-    cautions: demo.brief.cautions,
-    commendations: demo.brief.commendations,
-    executiveSummary: getLeadingSentences(demo.brief.ministry_description, 2),
-    headline: demo.brief.headline,
-    highestRiskSeverity: highest,
-    id: DEMO_ID,
-    organization: {
-      legal_name: preview.organization.legal_name,
-      primary_focus: preview.organization.primary_focus,
-    },
-    recommendationLabel: demo.brief.recommendation_level,
-    reviewedAt: new Date().toISOString(),
-    riskFlagCount: demo.risk_flags.length,
-    saveTier: getSaveTier({
-      recommendation: demo.brief.recommendation_level,
-      risks: demo.brief.cautions,
-      strengths: demo.brief.commendations,
-    }),
-    score: demo.score,
-    slug: DEMONSTRATION_SLUG,
-    voiceAlignment: null,
-  };
+  return document
+    ? buildPublishedBriefCard({
+        document,
+        id: DEMO_ID,
+        slug: DEMONSTRATION_SLUG,
+      })
+    : null;
 }
 
 /** Organisation fields safe to show in every perspective. */

@@ -8,6 +8,13 @@ import {
   useAction,
 } from "@/components/dashboard/workspace-actions";
 import {
+  DeclarationFields,
+  EMPTY_DECLARATION,
+  declarationPayload,
+  isDeclarationComplete,
+  type DeclarationState,
+} from "@/components/assessment/declaration-fields";
+import {
   Badge,
   Btn,
   Callout,
@@ -17,15 +24,11 @@ import {
 } from "@/components/save/primitives";
 
 /**
- * Publishing controls for a donor brief.
- *
- * Founder decision B3: SAVE does not put its name behind a ministry on one
- * person's judgement. A reviewer other than the brief's author records
- * approval, and only then can the brief be published to donors. The API
- * enforces both halves of that; these controls make the state visible so a
- * reviewer is never guessing why publishing is unavailable.
+ * The Brief's review state on the application workspace. Approval itself
+ * happens on the Brief review screen, where the reviewer sees the Brief
+ * exactly as donors will (decision F-4); this links there and offers
+ * withdrawal.
  */
-
 export function BriefApprovalControls({
   applicationId,
   approvedAt,
@@ -46,12 +49,10 @@ export function BriefApprovalControls({
 }) {
   const { error, pending, run } = useAction();
   const approved = Boolean(approvedAt);
-  const [reason, setReason] = useState("");
 
   return (
     <div>
-      <div className="flex flex-wrap items-center gap-2">
-        {!approved && reviewOutcome === "changes_requested" ? (
+      {!approved && reviewOutcome === "changes_requested" ? (
         <Callout title="A reviewer asked for changes" tone="clay">
           {reviewedByEmail ?? "An independent reviewer"} reviewed this brief and
           asked for changes rather than approving it.
@@ -60,7 +61,8 @@ export function BriefApprovalControls({
         </Callout>
       ) : null}
 
-      {approved ? (
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {approved ? (
           <Badge tone="sage">Second reviewer approved</Badge>
         ) : (
           <Badge tone="clay">Awaiting second reviewer</Badge>
@@ -85,6 +87,13 @@ export function BriefApprovalControls({
       ) : null}
 
       <div className="mt-3 flex flex-wrap gap-2">
+        <Btn
+          href={`/applications/${applicationId}/brief/review`}
+          size="sm"
+          variant="secondary"
+        >
+          {approved ? "Brief and history" : "Review the Brief"}
+        </Btn>
         {approved ? (
           <Btn
             disabled={pending}
@@ -103,60 +112,149 @@ export function BriefApprovalControls({
           >
             {pending ? "Withdrawing…" : "Withdraw approval"}
           </Btn>
-        ) : (
-          <>
-            <Btn
-              disabled={pending || isAuthor}
-              onClick={() =>
-                run(
-                  () =>
-                    postJson("/api/brief/approve", {
-                      application_id: applicationId,
-                    }),
-                  "Unable to record approval.",
-                )
-              }
-              size="sm"
-              variant="secondary"
-            >
-              {pending ? "Recording…" : "Approve as second reviewer"}
-            </Btn>
-            <Btn
-              disabled={pending || isAuthor || !reason.trim()}
-              onClick={() =>
-                run(
-                  () =>
-                    postJson("/api/brief/approve", {
-                      application_id: applicationId,
-                      outcome: "changes_requested",
-                      review_note: reason,
-                    }),
-                  "Unable to record the request for changes.",
-                )
-              }
-              size="sm"
-              variant="ghost"
-            >
-              {pending ? "Recording…" : "Request changes"}
-            </Btn>
-          </>
-        )}
+        ) : null}
       </div>
+      <ErrorText>{error}</ErrorText>
+    </div>
+  );
+}
 
-      {!approved && !isAuthor ? (
-        <div className="mt-3">
-          <Field
-            help="Required to request changes. The author sees this, so say what needs to change and why."
-            label="Reason for requesting changes"
-          >
-            <Textarea
-              onChange={(event) => setReason(event.target.value)}
-              rows={3}
-              value={reason}
+/**
+ * The second reviewer's controls on the Brief review screen (decisions F-4,
+ * F-5, F-7). The reviewer approves the document shown beside these controls:
+ * its hash travels with the approval, so a Brief that changed meanwhile is
+ * not approved. Each approval and send-back carries the reviewer's
+ * conflict-of-interest declaration. Where the external checks show a
+ * potential concern, the reviewer confirms it is addressed in Areas for donor
+ * awareness (unchecked by default).
+ */
+export function BriefReviewControls({
+  applicationId,
+  approved,
+  contentHash,
+  hasConcern,
+  hasCautions,
+  isAuthor,
+}: {
+  applicationId: string;
+  approved: boolean;
+  contentHash: string;
+  hasCautions: boolean;
+  hasConcern: boolean;
+  isAuthor: boolean;
+}) {
+  const { error, pending, run } = useAction();
+  const [declaration, setDeclaration] =
+    useState<DeclarationState>(EMPTY_DECLARATION);
+  const [concernsAddressed, setConcernsAddressed] = useState(false);
+  const [reason, setReason] = useState("");
+  const declared = isDeclarationComplete(declaration);
+
+  if (approved) {
+    return (
+      <Callout title="Approved" tone="sage">
+        A second reviewer approved this exact Brief. Donors read this version.
+      </Callout>
+    );
+  }
+
+  if (isAuthor) {
+    return (
+      <Callout title="You wrote this Brief" tone="clay">
+        You cannot be its second reviewer. Another reviewer approves it here.
+      </Callout>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      <DeclarationFields
+        onChange={setDeclaration}
+        role="second_reviewer"
+        value={declaration}
+      />
+
+      {hasConcern ? (
+        <div className="space-y-2">
+          {!hasCautions ? (
+            <p className="text-caption leading-relaxed text-risk-700">
+              The external checks show a potential concern, but Areas for donor
+              awareness is empty. Send the Brief back so the author can address
+              it.
+            </p>
+          ) : null}
+          <label className="flex items-start gap-2.5 text-sm text-ink-800">
+            <input
+              checked={concernsAddressed}
+              className="save-focus-ring mt-1"
+              data-concerns-addressed=""
+              onChange={(event) => setConcernsAddressed(event.target.checked)}
+              type="checkbox"
             />
-          </Field>
+            <span>
+              Each potential concern above is addressed in Areas for donor
+              awareness.
+            </span>
+          </label>
         </div>
       ) : null}
+
+      <div className="flex flex-wrap gap-2">
+        <Btn
+          disabled={
+            pending ||
+            !declared ||
+            (hasConcern && (!concernsAddressed || !hasCautions))
+          }
+          onClick={() =>
+            run(
+              () =>
+                postJson("/api/brief/approve", {
+                  application_id: applicationId,
+                  concerns_addressed: hasConcern
+                    ? concernsAddressed
+                    : undefined,
+                  content_hash: contentHash,
+                  declaration: declarationPayload(declaration),
+                }),
+              "Unable to record approval.",
+            )
+          }
+          size="sm"
+        >
+          {pending ? "Recording…" : "Approve this Brief"}
+        </Btn>
+        <Btn
+          disabled={pending || !declared || !reason.trim()}
+          onClick={() =>
+            run(
+              () =>
+                postJson("/api/brief/approve", {
+                  application_id: applicationId,
+                  declaration: declarationPayload(declaration),
+                  outcome: "changes_requested",
+                  review_note: reason,
+                }),
+              "Unable to record the request for changes.",
+            )
+          }
+          size="sm"
+          variant="ghost"
+        >
+          {pending ? "Recording…" : "Send back with notes"}
+        </Btn>
+      </div>
+
+      <Field
+        help="Required to send the Brief back. The author sees this, so say what needs to change and why."
+        label="Notes for the author"
+      >
+        <Textarea
+          onChange={(event) => setReason(event.target.value)}
+          rows={3}
+          value={reason}
+        />
+      </Field>
       <ErrorText>{error}</ErrorText>
     </div>
   );
@@ -239,6 +337,8 @@ export function DecisionControls({
   const { error, pending, run } = useAction();
   const [choice, setChoice] = useState("approved");
   const [notes, setNotes] = useState("");
+  const [declaration, setDeclaration] =
+    useState<DeclarationState>(EMPTY_DECLARATION);
 
   if (decision) {
     return (
@@ -247,8 +347,10 @@ export function DecisionControls({
         tone={decision === "approved" ? "sage" : "clay"}
       >
         Recorded by {decisionActorEmail ?? "a SAVE administrator"}
-        {decisionDate ? ` on ${new Date(decisionDate).toLocaleDateString()}` : ""}.
-        {decisionNotes ? ` “${decisionNotes}”` : ""}
+        {decisionDate
+          ? ` on ${new Date(decisionDate).toLocaleDateString()}`
+          : ""}
+        .{decisionNotes ? ` “${decisionNotes}”` : ""}
       </Callout>
     );
   }
@@ -266,7 +368,10 @@ export function DecisionControls({
   return (
     <div>
       <Field label="SAVE decision" required>
-        <Select onChange={(event) => setChoice(event.target.value)} value={choice}>
+        <Select
+          onChange={(event) => setChoice(event.target.value)}
+          value={choice}
+        >
           <option value="approved">Approved</option>
           <option value="declined">Declined</option>
         </Select>
@@ -284,13 +389,23 @@ export function DecisionControls({
           />
         </Field>
       </div>
+      <div className="mt-3">
+        <DeclarationFields
+          onChange={setDeclaration}
+          role="assessment_lead"
+          value={declaration}
+        />
+      </div>
       <Btn
         className="mt-3"
-        disabled={pending || !notes.trim()}
+        disabled={
+          pending || !notes.trim() || !isDeclarationComplete(declaration)
+        }
         onClick={() =>
           run(
             () =>
               postJson(`/api/applications/${applicationId}/decision`, {
+                declaration: declarationPayload(declaration),
                 decision: choice,
                 notes,
               }),

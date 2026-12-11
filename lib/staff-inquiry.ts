@@ -133,6 +133,14 @@ function rawText(
   return typeof value === "string" ? text(value) : undefined;
 }
 
+function rawCount(
+  raw: Record<string, unknown>,
+  key: string,
+): string | undefined {
+  const value = raw[key];
+  return typeof value === "number" ? count(value) : undefined;
+}
+
 function rawBoolean(
   raw: Record<string, unknown>,
   key: string,
@@ -197,6 +205,7 @@ export function buildInquirySections(
   const scope = list(organization.geographic_scope);
   const countries = list(rawList(raw, "countries") ?? organization.countries);
   const isOrdained = text(inquiry.ordination_status) === "Ordained";
+  const isLicensed = text(inquiry.ordination_status) === "Licensed";
   const statementPublic = rawBoolean(raw, "doctrinal_statement_public");
 
   return [
@@ -221,6 +230,7 @@ export function buildInquirySections(
       row("Ordination status", text(inquiry.ordination_status)),
       // Conditional: only asked of an ordained leader.
       isOrdained ? row("Ordaining body", rawText(raw, "ordaining_body")) : null,
+      isLicensed ? row("Licensing body", rawText(raw, "licensing_body")) : null,
       row("Board size", count(inquiry.board_size)),
       row(
         "Board compensation",
@@ -252,7 +262,11 @@ export function buildInquirySections(
     ]),
 
     section("Fruit & Reach", [
-      row("People reached annually", count(inquiry.annual_reach)),
+      row("Unique people reached (12 months)", count(inquiry.annual_reach)),
+      row(
+        "Ministry interactions (12 months)",
+        rawCount(raw, "annual_interactions"),
+      ),
       row("Key metric", text(inquiry.key_metric)),
       row("Media presence", rawText(raw, "media_presence_url")),
       row("References available", yesNo(inquiry.has_references)),

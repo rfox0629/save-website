@@ -18,10 +18,7 @@ export type BriefReviewState = {
   reviewed_at?: string | null;
 };
 
-export type ReviewStatus =
-  | "approved"
-  | "changes_requested"
-  | "not_reviewed";
+export type ReviewStatus = "approved" | "changes_requested" | "not_reviewed";
 
 export function getReviewStatus(brief: BriefReviewState | null): ReviewStatus {
   if (brief?.review_outcome === "changes_requested") {
@@ -43,9 +40,7 @@ export function assertReviewNote(note: unknown): string {
   const trimmed = typeof note === "string" ? note.trim() : "";
 
   if (trimmed.length === 0) {
-    throw new Error(
-      "Requesting changes needs a reason the author can act on.",
-    );
+    throw new Error("Requesting changes needs a reason the author can act on.");
   }
 
   return trimmed;
@@ -84,7 +79,8 @@ export function canPublish(input: {
   if (getReviewStatus(input.brief) !== "approved") {
     return {
       allowed: false,
-      reason: "A second reviewer must approve this brief before it is published.",
+      reason:
+        "A second reviewer must approve this brief before it is published.",
     };
   }
 
@@ -97,4 +93,31 @@ export function canPublish(input: {
   }
 
   return { allowed: true };
+}
+
+/* Second-reviewer approval refusals (decisions F-5 and F-7). */
+
+export const BRIEF_CHANGED_MESSAGE =
+  "The Brief changed while you were reviewing it. Reload and review it again.";
+
+export const CONCERN_WITHOUT_CAUTION_MESSAGE =
+  "The external checks show a potential concern, but Areas for donor awareness is empty. The author must address each potential concern there before the Brief can be approved.";
+
+export const CONCERNS_NOT_CONFIRMED_MESSAGE =
+  "Confirm that each potential concern is addressed in Areas for donor awareness before approving.";
+
+/**
+ * The staff message when an approval is withdrawn (decision F-7). The
+ * approved version stays in the Brief's history.
+ */
+export function formatWithdrawalMessage(when: Date | string, reason: string) {
+  const date = new Intl.DateTimeFormat("en-US", {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+    year: "numeric",
+  }).format(typeof when === "string" ? new Date(when) : when);
+  const cleaned = reason.trim().replace(/[.\s]+$/, "");
+
+  return `Approval withdrawn on ${date}: ${cleaned}. The Brief is no longer published. The approved version is kept in the history.`;
 }

@@ -50,6 +50,8 @@ export function mapDraftToPersistence(values: Partial<InquiryFormValues>) {
         countries: values.countries,
         doctrinal_statement_public: values.doctrinal_statement_public,
         files_990: values.files_990,
+        annual_interactions: enteredNumberOrNull(values.annual_interactions),
+        licensing_body: values.licensing_body,
         media_presence_url: values.media_presence_url,
         ordaining_body: values.ordaining_body,
       },

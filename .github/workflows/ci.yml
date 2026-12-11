@@ -17,7 +17,8 @@ jobs:
     # suite; renaming it would stop the required check reporting and block every
     # merge until the branch protection rule is updated to match.
     name: Lint, typecheck, and build
-    runs-on: ubuntu-latest
+    # Pinned to the same image as the end-to-end job (see there).
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     env:
@@ -61,7 +62,9 @@ jobs:
     # against a disposable local Supabase stack built from supabase/migrations —
     # never against production.
     name: End-to-end workflow (local Supabase)
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04 in December 2026, where
+    # `playwright install --with-deps` cannot find its font packages.
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
 
     env:

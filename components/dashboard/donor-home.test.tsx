@@ -16,54 +16,51 @@ vi.mock("next/link", () => ({
 }));
 
 /**
- * The library card shows the approved sentences in full (review item N22).
- * It used to cut each one to its first clause and 8 to 10 words, so
- * "E2E: consistent leadership character" printed as "E2E".
+ * A library card is a short pointer to the approved Brief (F-6): name,
+ * recommendation, focus, location, assessed date, the first sentence of the
+ * summary and a link. No counts, scores, flags or Voice Alignment themes.
  */
 
 const card: PublishedBriefCard = {
-  cautions: [
-    "E2E: the board is small; two of its three members are related, which donors should weigh.",
-  ],
-  commendations: [
-    "E2E: consistent leadership character, seen in person over several visits (fixture).",
-  ],
-  executiveSummary: "E2E fixture: trains volunteers. Runs groups weekly.",
-  headline: "E2E fixture brief",
-  highestRiskSeverity: null,
+  assessedOn: "December 2026",
+  focus: ["Discipleship"],
   id: "brief-1",
-  organization: { legal_name: "E2E Ministry", primary_focus: ["Discipleship"] },
-  recommendationLabel: "Recommended",
-  reviewedAt: "2026-12-03T00:00:00Z",
-  riskFlagCount: 0,
-  saveTier: "Strong and worth knowing",
-  score: null,
+  location: "Springfield, IL",
+  name: "E2E Fixture Ministry",
+  recommendation: "Recommended",
   slug: "e2e-fixture",
-  voiceAlignment: {
-    externalThemes: [
-      "Faithful presence in the neighbourhood for many years (fixture)",
-    ],
-    insight: "E2E: both groups describe the same ministry.",
-    internalThemes: [
-      "Servant leadership, modelled by the senior staff (fixture)",
-    ],
-    status: "aligned",
-  },
+  summary: "E2E fixture: trains volunteers.",
 };
 
-describe("DonorHome, the donor library", () => {
-  it("shows every approved sentence in full (N22)", () => {
+describe("DonorHome, the donor library (F-6)", () => {
+  it("shows the card's fields and links to the Brief", () => {
     const html = renderToStaticMarkup(<DonorHome briefs={[card]} />);
 
-    for (const sentence of [
-      ...card.commendations,
-      ...card.cautions,
-      ...card.voiceAlignment!.internalThemes,
-      ...card.voiceAlignment!.externalThemes,
-      card.executiveSummary!,
-      card.voiceAlignment!.insight!,
+    for (const text of [
+      card.name,
+      card.recommendation!,
+      card.location,
+      "Discipleship",
+      "Assessed December 2026",
+      card.summary!,
+      "Read the Brief →",
     ]) {
-      expect(html, sentence).toContain(sentence);
+      expect(html, text).toContain(text);
     }
+    expect(html).toContain('href="/donors/e2e-fixture"');
+  });
+
+  it("shows no flag count, score or Voice Alignment", () => {
+    const html = renderToStaticMarkup(<DonorHome briefs={[card]} />);
+
+    expect(html).not.toMatch(/flag|score|voice alignment/i);
+  });
+
+  it("keeps a preview's links inside the preview", () => {
+    const html = renderToStaticMarkup(
+      <DonorHome briefHrefPrefix="/preview/donor/" briefs={[card]} />,
+    );
+
+    expect(html).toContain('href="/preview/donor/e2e-fixture"');
   });
 });

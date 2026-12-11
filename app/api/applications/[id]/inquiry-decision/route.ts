@@ -19,6 +19,7 @@ export async function POST(
   return runStaffRoute("Unable to record this inquiry decision.", async () => {
     const body = (await request.json().catch(() => null)) as {
       action?: unknown;
+      declaration?: unknown;
       ministryMessage?: unknown;
       staffNote?: unknown;
     } | null;
@@ -33,6 +34,7 @@ export async function POST(
     await recordInquiryDecision({
       action: body.action,
       applicationId: params.id,
+      declaration: body?.declaration,
       ministryMessage:
         typeof body?.ministryMessage === "string" ? body.ministryMessage : null,
       staffNote: typeof body?.staffNote === "string" ? body.staffNote : null,

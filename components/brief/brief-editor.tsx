@@ -2,9 +2,15 @@
 
 import { useMemo, useState } from "react";
 
-import { BriefPreview } from "@/components/brief/brief-preview";
+import {
+  DeclarationFields,
+  EMPTY_DECLARATION,
+  declarationPayload,
+  isDeclarationComplete,
+  type DeclarationState,
+} from "@/components/assessment/declaration-fields";
 import { PrintButton } from "@/components/brief/print-button";
-import type { BriefDiligenceItem } from "@/lib/brief-diligence";
+import { SaveBrief } from "@/components/brief/save-brief";
 import {
   Badge,
   Btn,
@@ -20,16 +26,20 @@ import {
   formatDate,
 } from "@/components/save/primitives";
 import { RECOMMENDATION_LEVELS, type BriefFormData } from "@/lib/brief-shared";
-import type { Organizations } from "@/lib/supabase/types";
+import {
+  buildDonorBriefDocument,
+  type BriefDocumentContext,
+} from "@/lib/donor-brief-view";
 
 /**
- * The donor brief editor, on the approved design system.
+ * The SAVE Brief editor.
  *
- * Behaviour is unchanged from the original dark editor — the same POST
- * /api/brief payload, the same publish/unpublish semantics, the same live
- * preview. What is new is that the second-reviewer gate (decision B3) is
- * visible here, so a reviewer understands why publishing is unavailable
- * instead of meeting a raw API error when they press the button.
+ * The preview is the Brief itself (decision F-4): the same document and
+ * component the second reviewer approves and donors read, built live from the
+ * form. The second-reviewer gate (decision B3) is visible here, so a reviewer
+ * understands why publishing is unavailable. The author declares any conflict
+ * of interest before first saving the Brief's wording, and whoever publishes
+ * declares before publishing.
  */
 
 type SaveResult = {
@@ -44,14 +54,15 @@ export function BriefEditor({
   applicationId,
   approvedAt,
   approvedByEmail,
+  context,
   demonstration,
-  diligence,
+  hasAuthorDeclaration = false,
   initialData,
   initialGeneratedAt,
-  initialIsStale,
   initialPublicUrl,
   isAuthor,
-  org,
+  reviewHref,
+  voiceAlignmentDraft = null,
 }: {
   applicationId: string;
   approvedAt: string | null;
@@ -62,14 +73,18 @@ export function BriefEditor({
    * preview's own donor view.
    */
   demonstration?: { publishedHref: string; quiet?: boolean };
-  /** What is on record for the assessment, for the preview's diligence panel. */
-  diligence?: BriefDiligenceItem[] | null;
+  /** What SAVE's record supplies around the author's words. */
+  context: BriefDocumentContext | null;
+  /** The signed-in person already declared, as this Brief's author. */
+  hasAuthorDeclaration?: boolean;
   initialData: BriefFormData;
   initialGeneratedAt: string | null;
-  initialIsStale: boolean;
   initialPublicUrl: string | null;
   isAuthor: boolean;
-  org: Organizations;
+  /** The second reviewer's screen, with the version history. */
+  reviewHref?: string;
+  /** The AI Voice Alignment insight, offered as a starting point only. */
+  voiceAlignmentDraft?: string | null;
 }) {
   const [form, setForm] = useState(initialData);
   const [publicUrl, setPublicUrl] = useState(initialPublicUrl);
@@ -77,18 +92,31 @@ export function BriefEditor({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copyMessage, setCopyMessage] = useState<string | null>(null);
+  const [authorDeclaration, setAuthorDeclaration] =
+    useState<DeclarationState>(EMPTY_DECLARATION);
+  const [publishDeclaration, setPublishDeclaration] =
+    useState<DeclarationState>(EMPTY_DECLARATION);
+  const [authorDeclared, setAuthorDeclared] = useState(hasAuthorDeclaration);
   const generatedAt = initialGeneratedAt ?? new Date().toISOString();
   const isPublished = Boolean(publicUrl) || form.published;
   const approved = Boolean(approvedAt);
+  const needsAuthorDeclaration = !demonstration && !authorDeclared;
 
-  const previewData = useMemo(
-    () => ({
-      ...form,
-      generated_at: generatedAt,
-      headline: form.headline,
-      recommendation_level: form.recommendation_level,
-    }),
-    [form, generatedAt],
+  const previewDocument = useMemo(
+    () =>
+      context
+        ? buildDonorBriefDocument(context, {
+            cautions: form.cautions,
+            commendations: form.commendations,
+            generated_at: generatedAt,
+            headline: form.headline,
+            include_voice_alignment: form.include_voice_alignment,
+            ministry_description: form.ministry_description,
+            recommendation_level: form.recommendation_level,
+            voice_alignment_statement: form.voice_alignment_statement,
+          })
+        : null,
+    [context, form, generatedAt],
   );
 
   async function saveBrief(publishedOverride?: boolean) {
@@ -113,20 +141,30 @@ export function BriefEditor({
               ? "Donor brief unpublished."
               : "Draft saved."
           : publishedOverride === true
-          ? "Simulated: the Brief would now be published to donors. Nothing was saved or published."
-          : publishedOverride === false
-            ? "Simulated: the Brief would now be unpublished. Nothing was saved."
-            : "Simulated: the draft would now be saved. Nothing was saved.",
+            ? "Simulated: the Brief would now be published to donors. Nothing was saved or published."
+            : publishedOverride === false
+              ? "Simulated: the Brief would now be unpublished. Nothing was saved."
+              : "Simulated: the draft would now be saved. Nothing was saved.",
       );
       setPending(false);
       return;
     }
+
+    const isPublishing = publishedOverride === true;
+    const declaration = isPublishing
+      ? isDeclarationComplete(publishDeclaration)
+        ? declarationPayload(publishDeclaration)
+        : undefined
+      : needsAuthorDeclaration && isDeclarationComplete(authorDeclaration)
+        ? declarationPayload(authorDeclaration)
+        : undefined;
 
     try {
       const response = await fetch("/api/brief", {
         body: JSON.stringify({
           application_id: applicationId,
           ...form,
+          declaration,
           published,
         }),
         headers: {
@@ -143,6 +181,13 @@ export function BriefEditor({
       // The server decides what is live: an edit to a published brief's
       // donor-facing content revokes its approval and takes it down.
       const isLive = result.published ?? published;
+
+      if (!isPublishing && declaration) {
+        setAuthorDeclared(true);
+      }
+      if (isPublishing) {
+        setPublishDeclaration(EMPTY_DECLARATION);
+      }
 
       setForm((current) => ({
         ...current,
@@ -221,13 +266,6 @@ export function BriefEditor({
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,460px)]">
       <div className="min-w-0 space-y-6">
-        {initialIsStale ? (
-          <Callout title="This brief is behind the review" tone="clay">
-            The assessment has changed since this brief was generated. Update
-            and republish so donors are reading the current picture.
-          </Callout>
-        ) : null}
-
         <Card>
           <CardHeader
             description="Two sentences a donor sees first, then the fuller description."
@@ -362,6 +400,79 @@ export function BriefEditor({
 
         <Card>
           <CardHeader
+            description="Shown to donors only when you include it, and only in your words."
+            title="Voice Alignment"
+          />
+          <CardBody className="space-y-4">
+            <label className="flex items-start gap-3 rounded-md border border-hairline px-4 py-3.5">
+              <input
+                checked={form.include_voice_alignment}
+                className="save-focus-ring mt-0.5 h-4 w-4"
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    include_voice_alignment: event.target.checked,
+                  }))
+                }
+                type="checkbox"
+              />
+              <span>
+                <span className="block text-sm font-medium text-ink-900">
+                  Include Voice Alignment in the Brief
+                </span>
+                <span className="mt-1 block text-caption leading-relaxed text-ink-500">
+                  Off by default. Individual respondents are never named.
+                </span>
+              </span>
+            </label>
+
+            {form.include_voice_alignment ? (
+              <>
+                <Field
+                  help="You are responsible for this text. Review and edit it before saving; AI wording is never published unless you save it here."
+                  label="Voice Alignment statement for donors (written by the author)"
+                  required
+                >
+                  <Textarea
+                    onChange={(event) =>
+                      setForm((current) => ({
+                        ...current,
+                        voice_alignment_statement: event.target.value,
+                      }))
+                    }
+                    rows={5}
+                    value={form.voice_alignment_statement}
+                  />
+                </Field>
+                {voiceAlignmentDraft ? (
+                  <Btn
+                    onClick={() => {
+                      if (
+                        form.voice_alignment_statement.trim() &&
+                        !window.confirm(
+                          "Replace your statement with the AI synthesis? You can edit it afterwards.",
+                        )
+                      ) {
+                        return;
+                      }
+                      setForm((current) => ({
+                        ...current,
+                        voice_alignment_statement: voiceAlignmentDraft,
+                      }));
+                    }}
+                    size="sm"
+                    variant="secondary"
+                  >
+                    Start from the AI synthesis
+                  </Btn>
+                ) : null}
+              </>
+            ) : null}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
             action={
               approved ? (
                 <Badge tone="sage">Second reviewer approved</Badge>
@@ -384,34 +495,26 @@ export function BriefEditor({
                 tone="clay"
               >
                 {isAuthor
-                  ? "You wrote this brief, so you cannot be its second reviewer. Another reviewer approves it from the reviewer workspace."
-                  : "Approval is recorded from the reviewer workspace. Until then this brief cannot be published to donors."}
+                  ? "You wrote this brief, so you cannot be its second reviewer. Another reviewer approves it on the Brief review screen."
+                  : "A second reviewer approves it on the Brief review screen. Until then it cannot be published to donors."}
               </Callout>
             )}
 
-            <label className="flex items-start gap-3 rounded-md border border-hairline px-4 py-3.5">
-              <input
-                checked={form.include_voice_alignment}
-                className="save-focus-ring mt-0.5 h-4 w-4"
-                onChange={(event) =>
-                  setForm((current) => ({
-                    ...current,
-                    include_voice_alignment: event.target.checked,
-                  }))
-                }
-                type="checkbox"
+            {needsAuthorDeclaration ? (
+              <DeclarationFields
+                onChange={setAuthorDeclaration}
+                role="brief_author"
+                value={authorDeclaration}
               />
-              <span>
-                <span className="block text-sm font-medium text-ink-900">
-                  Include voice alignment in the donor brief
-                </span>
-                <span className="mt-1 block text-caption leading-relaxed text-ink-500">
-                  Off by default. When enabled, the published brief may show a
-                  reviewer-approved summary of how internal and external
-                  perspective line up. Individual references are never named.
-                </span>
-              </span>
-            </label>
+            ) : null}
+
+            {approved && !isPublished && !demonstration ? (
+              <DeclarationFields
+                onChange={setPublishDeclaration}
+                role="assessment_lead"
+                value={publishDeclaration}
+              />
+            ) : null}
 
             {publicUrl ? (
               <div className="rounded-md border border-hairline bg-surface-sunken px-4 py-3.5">
@@ -441,13 +544,22 @@ export function BriefEditor({
           <CardFooter>
             <div className="flex flex-wrap gap-2.5">
               <Btn
-                disabled={pending}
+                disabled={
+                  pending ||
+                  (needsAuthorDeclaration &&
+                    !isDeclarationComplete(authorDeclaration))
+                }
                 onClick={() => void saveBrief()}
                 size="sm"
                 variant="secondary"
               >
                 {pending ? "Saving…" : "Save draft"}
               </Btn>
+              {reviewHref ? (
+                <Btn href={reviewHref} size="sm" variant="ghost">
+                  Review and history
+                </Btn>
+              ) : null}
               {demonstration ? null : (
                 <Btn
                   href={`/applications/${applicationId}/brief/export`}
@@ -482,7 +594,12 @@ export function BriefEditor({
                 </>
               ) : (
                 <Btn
-                  disabled={pending || !approved}
+                  disabled={
+                    pending ||
+                    !approved ||
+                    (!demonstration &&
+                      !isDeclarationComplete(publishDeclaration))
+                  }
                   onClick={() => void saveBrief(true)}
                   size="sm"
                 >
@@ -497,15 +614,17 @@ export function BriefEditor({
       <aside className="min-w-0 xl:sticky xl:top-[calc(var(--preview-bar-h,0px)_+_1.5rem)] xl:self-start">
         <Card>
           <CardHeader
-            description="Exactly what a donor will see."
+            description="The Brief exactly as a donor would read it, built from this form. Save to keep it."
             title="Preview"
           />
           <CardBody className="overflow-x-auto">
-            <BriefPreview
-              brief={previewData}
-              diligence={diligence}
-              org={org}
-            />
+            {previewDocument ? (
+              <SaveBrief document={previewDocument} />
+            ) : (
+              <p className="text-caption text-ink-500">
+                The preview is unavailable because the record could not be read.
+              </p>
+            )}
           </CardBody>
         </Card>
       </aside>

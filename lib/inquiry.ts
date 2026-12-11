@@ -128,6 +128,9 @@ export const THEOLOGICAL_EDUCATION_OPTIONS = [
 
 export const ORDINATION_STATUS_OPTIONS = [
   "Ordained",
+  // Licensed is not ordained: a licensing body authorizes the leader to
+  // minister without ordination. Kept distinct so neither answer is forced.
+  "Licensed",
   "Not ordained",
   "N/A",
 ] as const;
@@ -190,7 +193,35 @@ export const FUNDING_SOURCE_OPTIONS = [
   "Earned revenue",
 ] as const;
 
-export const FILES_990_OPTIONS = ["Yes", "No", "Exempt"] as const;
+export const FILES_990_OPTIONS = [
+  "Yes",
+  "990-N (e-Postcard)",
+  "No",
+  "Exempt",
+] as const;
+
+export const FILES_990_HELP =
+  "Small organizations file Form 990-N, the e-Postcard. Churches are generally exempt from filing.";
+
+export const ANNUAL_REACH_LABEL = "Unique people reached in the last 12 months";
+
+export const ANNUAL_REACH_HELP =
+  "Count each person once, however many times you met them. Count conversations, gatherings or visits in the next question.";
+
+export const ANNUAL_INTERACTIONS_LABEL =
+  "Ministry interactions in the same 12 months (optional)";
+
+export const ANNUAL_INTERACTIONS_HELP =
+  "For example conversations, gatherings or visits. One person can account for many.";
+
+export const HAS_REFERENCES_LABEL = "Can you provide three references?";
+
+/**
+ * SAVE had no written reference requirements before December 2026; this is
+ * the first statement of them.
+ */
+export const HAS_REFERENCES_HELP =
+  "SAVE asks for three references who know your ministry's leadership and work first-hand, at least one from outside your organization, such as a partner church or ministry leader. Your leaders' family members and your own staff or board members cannot serve as references. SAVE contacts references only after you submit the Complete Application.";
 
 export const AUDIT_LEVEL_OPTIONS = [
   "CPA audit",
@@ -272,6 +303,7 @@ export const leadershipSchema = z.object({
       .min(1, "Board size must be at least 1."),
   ),
   lead_name: z.string().min(2, "Lead name is required."),
+  licensing_body: z.string().trim().optional(),
   ordaining_body: z.string().trim().optional(),
   ordination_status: z.enum(ORDINATION_STATUS_OPTIONS, {
     error: "Select ordination status.",
@@ -330,6 +362,19 @@ export const fruitAndReachSchema = z.object({
       .number({ error: "Enter annual reach." })
       .int()
       .min(0, "Annual reach cannot be negative."),
+  ),
+  annual_interactions: z.preprocess(
+    (value) =>
+      value === null ||
+      value === "" ||
+      (typeof value === "number" && Number.isNaN(value))
+        ? undefined
+        : value,
+    z.coerce
+      .number({ error: "Enter a whole number, or leave this empty." })
+      .int("Enter a whole number, or leave this empty.")
+      .min(0, "Interactions cannot be negative.")
+      .optional(),
   ),
   has_references: yesNo("Say whether you can provide references."),
   key_metric: z
@@ -392,6 +437,17 @@ export const inquiryFormSchema = organizationIdentitySchema
     }
 
     if (
+      values.ordination_status === "Licensed" &&
+      (!values.licensing_body || values.licensing_body.trim().length < 2)
+    ) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["licensing_body"],
+        message: "Enter the licensing body.",
+      });
+    }
+
+    if (
       values.doctrinal_statement_public &&
       (!values.doctrinal_statement_url ||
         values.doctrinal_statement_url.length < 4)
@@ -429,6 +485,7 @@ export const inquiryDefaultValues: Partial<InquiryFormValues> = {
   lead_name: "",
   legal_name: "",
   media_presence_url: "",
+  licensing_body: "",
   ordaining_body: "",
   primary_focus: [],
   website_url: "",
@@ -482,9 +539,37 @@ export const inquiryStepTitles = [
   "Discernment & Submit",
 ] as const;
 
+/**
+ * The leadership step, with the body that ordained or licensed the leader
+ * required at the step itself, not only at submission.
+ */
+const leadershipStepSchema = leadershipSchema.superRefine((values, context) => {
+  if (
+    values.ordination_status === "Ordained" &&
+    (!values.ordaining_body || values.ordaining_body.trim().length < 2)
+  ) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Enter the ordaining body.",
+      path: ["ordaining_body"],
+    });
+  }
+
+  if (
+    values.ordination_status === "Licensed" &&
+    (!values.licensing_body || values.licensing_body.trim().length < 2)
+  ) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Enter the licensing body.",
+      path: ["licensing_body"],
+    });
+  }
+});
+
 export const inquiryStepSchemas = [
   organizationIdentitySchema,
-  leadershipSchema,
+  leadershipStepSchema,
   theologicalFoundationSchema,
   financialsSchema,
   fruitAndReachSchema,
@@ -510,6 +595,7 @@ export const inquiryStepFields = [
     "theological_education",
     "ordination_status",
     "ordaining_body",
+    "licensing_body",
     "board_size",
     "board_compensated",
   ],
@@ -528,7 +614,13 @@ export const inquiryStepFields = [
     "audit_level",
     "board_approved_budget",
   ],
-  ["annual_reach", "key_metric", "media_presence_url", "has_references"],
+  [
+    "annual_reach",
+    "annual_interactions",
+    "key_metric",
+    "media_presence_url",
+    "has_references",
+  ],
   [
     "legal_action",
     "moral_failure",

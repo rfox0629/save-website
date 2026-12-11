@@ -149,9 +149,16 @@ test.describe.serial("ministry registration and inquiry", () => {
     await page.locator('[name="lead_name"]').fill("E2E Lead Leader");
     await page.locator('[name="years_in_role"]').fill("6");
     await page.locator('[name="theological_education"]').selectOption("Certificate");
-    await page.locator('[name="ordination_status"]').selectOption("Not ordained");
     await page.locator('[name="board_size"]').fill("5");
     await page.locator('[name="board_compensated"]').selectOption("None compensated");
+
+    // A licensed leader names the licensing body (December 2026 form fix).
+    await page.locator('[name="ordination_status"]').selectOption("Licensed");
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await expect(page.getByText("Enter the licensing body.")).toBeVisible();
+    await expect(page.locator('[name="licensing_body"]')).toBeVisible();
+    await page.locator('[name="ordination_status"]').selectOption("Not ordained");
+    await expect(page.locator('[name="licensing_body"]')).toHaveCount(0);
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await expect(page.getByText(/Step 3 of 6/)).toBeVisible();
 
@@ -222,6 +229,15 @@ test.describe.serial("ministry registration and inquiry", () => {
 
     await page.locator('[name="annual_revenue_range"]').selectOption("$100K–$500K");
     await tickOption(page, "Individual donors");
+    // Small organizations file the 990-N e-Postcard; the form offers it.
+    await expect(
+      page.locator('[name="files_990"] option', { hasText: "990-N (e-Postcard)" }),
+    ).toHaveCount(1);
+    await expect(
+      page.getByText(
+        "Small organizations file Form 990-N, the e-Postcard. Churches are generally exempt from filing.",
+      ),
+    ).toBeVisible();
     await page.locator('[name="files_990"]').selectOption("Yes");
     await page.locator('[name="audit_level"]').selectOption("Review only");
     await answerYesNo(page, "Board Approved Budget", "Yes");
@@ -229,9 +245,11 @@ test.describe.serial("ministry registration and inquiry", () => {
     await expect(page.getByText(/Step 5 of 6/)).toBeVisible();
 
     // Step 5 — Fruit & Reach
+    await expect(page.getByText("Unique people reached in the last 12 months")).toBeVisible();
     await page.locator('[name="annual_reach"]').fill("240");
+    await page.locator('[name="annual_interactions"]').fill("1500");
     await page.locator('[name="key_metric"]').fill("Disciple-making groups started");
-    await answerYesNo(page, "Has References", "Yes");
+    await answerYesNo(page, "Can you provide three references?", "Yes");
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await expect(page.getByText(/Step 6 of 6/)).toBeVisible();
 
@@ -277,6 +295,8 @@ test.describe.serial("ministry registration and inquiry", () => {
     expect(submitted?.financial_investigation).toBe(false);
     expect(submitted?.referral_source).toBe("Other");
     expect((submitted?.raw_data as Record<string, unknown>).answer_form).toBe("explicit-answers-v1");
+    // Interactions are kept apart from unique reach, in the raw answers.
+    expect((submitted?.raw_data as Record<string, unknown>).annual_interactions).toBe(1500);
 
     await page.goto("/portal/inquiry");
     await expect(page.getByText(/read-only/i).first()).toBeVisible();

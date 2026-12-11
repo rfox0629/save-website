@@ -24,7 +24,14 @@ import {
   COUNTRY_OPTIONS,
   DENOMINATION_OPTIONS,
   ENTITY_TYPES,
+  ANNUAL_INTERACTIONS_HELP,
+  ANNUAL_INTERACTIONS_LABEL,
+  ANNUAL_REACH_HELP,
+  ANNUAL_REACH_LABEL,
+  FILES_990_HELP,
   FILES_990_OPTIONS,
+  HAS_REFERENCES_HELP,
+  HAS_REFERENCES_LABEL,
   FUNDING_SOURCE_OPTIONS,
   GEOGRAPHIC_SCOPE_OPTIONS,
   GOSPEL_CLARITY_OPTIONS,
@@ -65,6 +72,7 @@ const FIELD_LABELS: Partial<Record<keyof InquiryFormValues, string>> = {
   key_metric: "Key metric",
   lead_name: "Lead name",
   legal_name: "Legal name",
+  licensing_body: "Licensing body",
   ordaining_body: "Ordaining body",
   year_founded: "Year founded",
 };
@@ -768,6 +776,22 @@ export function InquiryForm({
                         }
                       />
                     </div>
+                    {(readOnly || ordinationStatus === "Licensed") && (
+                      <div className="space-y-2 md:col-span-2">
+                        <label className="text-sm font-medium">
+                          Licensing Body
+                        </label>
+                        <TextInput
+                          readOnly={readOnly}
+                          {...form.register("licensing_body")}
+                        />
+                        <FieldError
+                          message={
+                            form.formState.errors.licensing_body?.message
+                          }
+                        />
+                      </div>
+                    )}
                     {(readOnly || ordinationStatus === "Ordained") && (
                       <div className="space-y-2 md:col-span-2">
                         <label className="text-sm font-medium">
@@ -959,6 +983,9 @@ export function InquiryForm({
                     </div>
                     <div className="space-y-2">
                       <label className="text-sm font-medium">Files 990</label>
+                      <p className="text-xs leading-5 text-[#7088A5]">
+                        {FILES_990_HELP}
+                      </p>
                       <SelectInput
                         disabled={readOnly}
                         {...form.register("files_990")}
@@ -1049,7 +1076,12 @@ export function InquiryForm({
               {(readOnly || currentStep === 4) && (
                 <div className="grid gap-5 md:grid-cols-2">
                   <div className="space-y-2">
-                    <label className="text-sm font-medium">Annual Reach</label>
+                    <label className="text-sm font-medium">
+                      {ANNUAL_REACH_LABEL}
+                    </label>
+                    <p className="text-xs leading-5 text-[#7088A5]">
+                      {ANNUAL_REACH_HELP}
+                    </p>
                     <TextInput
                       readOnly={readOnly}
                       type="number"
@@ -1063,8 +1095,31 @@ export function InquiryForm({
                   </div>
                   <div className="space-y-2">
                     <label className="text-sm font-medium">
-                      Has References
+                      {ANNUAL_INTERACTIONS_LABEL}
                     </label>
+                    <p className="text-xs leading-5 text-[#7088A5]">
+                      {ANNUAL_INTERACTIONS_HELP}
+                    </p>
+                    <TextInput
+                      readOnly={readOnly}
+                      type="number"
+                      {...form.register("annual_interactions", {
+                        valueAsNumber: true,
+                      })}
+                    />
+                    <FieldError
+                      message={
+                        form.formState.errors.annual_interactions?.message
+                      }
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium">
+                      {HAS_REFERENCES_LABEL}
+                    </label>
+                    <p className="text-xs leading-5 text-[#7088A5]">
+                      {HAS_REFERENCES_HELP}
+                    </p>
                     <RadioGroup
                       disabled={readOnly}
                       labels={["No", "Yes"]}

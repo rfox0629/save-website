@@ -8,7 +8,7 @@ import {
   tinyPdf,
 } from "./support/fixtures";
 import { loadRunState } from "./support/identities";
-import { answerYesNo, chooseRating, signIn, tickOption } from "./support/ui";
+import { answerYesNo, chooseRating, declareNoConflict, signIn, tickOption } from "./support/ui";
 
 /**
  * Stage 3 — SAVE approves the inquiry, the ministry completes the Complete
@@ -78,9 +78,11 @@ test.describe.serial("inquiry approval and Complete Application", () => {
 
     const decision = page.locator("#decision");
     await decision.getByRole("button", { name: "Approve inquiry" }).click();
-    await decision
-      .getByRole("button", { name: "Approve and open the assessment" })
-      .click();
+    // The lead declares any conflict of interest before opening the assessment.
+    const confirm = decision.getByRole("button", { name: "Approve and open the assessment" });
+    await expect(confirm).toBeDisabled();
+    await declareNoConflict(decision, "assessment_lead");
+    await confirm.click();
 
     const admin = adminClient();
     await expect

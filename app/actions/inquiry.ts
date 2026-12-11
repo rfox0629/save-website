@@ -136,6 +136,14 @@ function normalizeLoadedValues(rawData: Record<string, unknown> | null) {
       typeof rawData?.ordaining_body === "string"
         ? rawData.ordaining_body
         : undefined,
+    licensing_body:
+      typeof rawData?.licensing_body === "string"
+        ? rawData.licensing_body
+        : undefined,
+    annual_interactions:
+      typeof rawData?.annual_interactions === "number"
+        ? rawData.annual_interactions
+        : undefined,
   };
 }
 
@@ -344,6 +352,8 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
       media_presence_url: normalized.media_presence_url,
       moral_failure: resolvedInquiry?.moral_failure ?? undefined,
       ordaining_body: normalized.ordaining_body,
+      licensing_body: normalized.licensing_body,
+      annual_interactions: normalized.annual_interactions,
       ordination_status: asFormValue(
         resolvedInquiry?.ordination_status as
           | InquiryFormValues["ordination_status"]
