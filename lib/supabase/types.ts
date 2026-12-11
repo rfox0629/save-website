@@ -1721,6 +1721,32 @@ export type Database = {
         };
         Returns: Json;
       };
+      brief_save_edit: {
+        Args: {
+          p_actor_email: string | null;
+          p_actor_id: string | null;
+          p_actor_name: string | null;
+          p_brief_id: string;
+          p_document: Json;
+          p_expected_version_id: string | null;
+          p_fields: Json;
+          p_hash: string;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
+      voice_alignment_record_summary: {
+        Args: {
+          p_application_id: string;
+          p_brief_id: string | null;
+          p_document: Json | null;
+          p_expected_version_id: string | null;
+          p_hash: string | null;
+          p_status: string;
+          p_summary: Json;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       [_ in never]: never;

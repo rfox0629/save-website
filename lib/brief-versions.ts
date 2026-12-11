@@ -227,12 +227,24 @@ export async function buildLiveBriefDocument(
   admin: AdminClient,
   application: Applications,
   brief: DonorBrief,
+  /** Build the Brief as it WILL read once this Voice Alignment status is saved. */
+  overrides?: {
+    voiceAlignmentStatus?: BriefDocumentContext["voiceAlignmentStatus"];
+  },
 ): Promise<{ document: DonorBriefDocument; hash: string } | null> {
-  const context = await loadBriefDocumentContext(admin, application, brief);
+  const loaded = await loadBriefDocumentContext(admin, application, brief);
 
-  if (!context) {
+  if (!loaded) {
     return null;
   }
+
+  const context =
+    overrides && "voiceAlignmentStatus" in overrides
+      ? {
+          ...loaded,
+          voiceAlignmentStatus: overrides.voiceAlignmentStatus ?? null,
+        }
+      : loaded;
 
   const document = buildDonorBriefDocument(
     context,
@@ -315,6 +327,14 @@ export async function ensureBriefVersion(params: {
  */
 export class ReviewActionError extends Error {}
 
+/**
+ * The Brief changed (a newer version was recorded) between reading it and
+ * acting on it. Nothing was changed; the caller reloads and tries again.
+ */
+export class BriefChangedError extends Error {}
+
+const BRIEF_CHANGED_PATTERN = /The Brief changed while/;
+
 export async function approveBriefAtomically(params: {
   actor: ActorIdentity;
   admin: AdminClient;
@@ -332,6 +352,11 @@ export async function approveBriefAtomically(params: {
   });
 
   if (error) {
+    if (BRIEF_CHANGED_PATTERN.test(error.message)) {
+      throw new BriefChangedError(
+        "The Brief changed while it was being reviewed. Nothing was approved; reload it and review the new version.",
+      );
+    }
     throw new ReviewActionError(
       `The approval was not recorded, and the Brief is unchanged. ${error.message}`,
     );
@@ -386,6 +411,153 @@ export async function withdrawBriefApprovalAtomically(params: {
 
   return {
     revoked: Boolean(result.revoked),
+    wasPublished: Boolean(result.was_published),
+  };
+}
+
+/** The donor-facing and publication fields an author's save may change. */
+export type BriefEditFields = Partial<
+  Pick<
+    DonorBrief,
+    | "cautions"
+    | "commendations"
+    | "generated_actor_email"
+    | "generated_actor_id"
+    | "generated_actor_name"
+    | "generated_at"
+    | "generated_by"
+    | "headline"
+    | "include_voice_alignment"
+    | "ministry_description"
+    | "pdf_path"
+    | "published"
+    | "published_at"
+    | "recommendation_level"
+    | "slug"
+    | "voice_alignment_statement"
+  >
+>;
+
+export type AtomicChangeResult = {
+  revoked: boolean;
+  versionId: string | null;
+  wasPublished: boolean;
+};
+
+/**
+ * Saves an author's edit, records its version and withdraws an approval that
+ * no longer names the latest version, in ONE transaction (brief_save_edit in
+ * supabase/migrations/20261212120000_voice_alignment_atomic_and_latest_version.sql).
+ * `document` and `hash` are the Brief as donors would read it after the edit,
+ * built on `expectedVersionId` (the latest version read). If another change
+ * recorded a version in between, nothing is saved (BriefChangedError).
+ */
+export async function saveBriefEditAtomically(params: {
+  actor: ActorIdentity | null;
+  admin: AdminClient;
+  briefId: string;
+  document: DonorBriefDocument;
+  expectedVersionId: string | null;
+  fields: BriefEditFields;
+  hash: string;
+  reason: string;
+}): Promise<AtomicChangeResult & { version: number | null }> {
+  const { data, error } = await params.admin.rpc("brief_save_edit", {
+    p_actor_email: params.actor?.email ?? null,
+    p_actor_id: params.actor?.id ?? null,
+    p_actor_name: params.actor?.name ?? null,
+    p_brief_id: params.briefId,
+    p_document: params.document as unknown as Json,
+    p_expected_version_id: params.expectedVersionId,
+    p_fields: params.fields as unknown as Json,
+    p_hash: params.hash,
+    p_reason: params.reason,
+  });
+
+  if (error) {
+    if (BRIEF_CHANGED_PATTERN.test(error.message)) {
+      throw new BriefChangedError(
+        "The Brief changed while it was being saved. Nothing was saved; reload it and try again.",
+      );
+    }
+    throw new ReviewActionError(
+      `The Brief was not saved, and nothing was changed. ${error.message}`,
+    );
+  }
+
+  const result = (data ?? {}) as {
+    revoked?: boolean;
+    version?: number;
+    version_id?: string;
+    was_published?: boolean;
+  };
+
+  return {
+    revoked: Boolean(result.revoked),
+    version: result.version ?? null,
+    versionId: result.version_id ?? null,
+    wasPublished: Boolean(result.was_published),
+  };
+}
+
+/**
+ * Saves a Voice Alignment synthesis, records the Brief version it produces and
+ * withdraws the approval when the status changed (founder decision F-7), in
+ * ONE transaction (voice_alignment_record_summary). The AI call happens before
+ * this, outside the transaction. If the withdrawal or its history event
+ * fails, the synthesis is not saved either.
+ */
+export async function recordVoiceAlignmentSummaryAtomically(params: {
+  admin: AdminClient;
+  applicationId: string;
+  brief: {
+    document: DonorBriefDocument;
+    hash: string;
+    id: string;
+    expectedVersionId: string | null;
+  } | null;
+  status: string;
+  summary: Json;
+}): Promise<
+  AtomicChangeResult & { previousStatus: string | null; statusChanged: boolean }
+> {
+  const { data, error } = await params.admin.rpc(
+    "voice_alignment_record_summary",
+    {
+      p_application_id: params.applicationId,
+      p_brief_id: params.brief?.id ?? null,
+      p_document: (params.brief?.document ?? null) as unknown as Json | null,
+      p_expected_version_id: params.brief?.expectedVersionId ?? null,
+      p_hash: params.brief?.hash ?? null,
+      p_status: params.status,
+      p_summary: params.summary,
+    },
+  );
+
+  if (error) {
+    if (BRIEF_CHANGED_PATTERN.test(error.message)) {
+      throw new BriefChangedError(
+        "The Brief changed while the synthesis was being saved. Nothing was saved; try again.",
+      );
+    }
+    throw new ReviewActionError(
+      `The Voice Alignment synthesis was not saved, and the Brief is unchanged. ${error.message}`,
+    );
+  }
+
+  const result = (data ?? {}) as {
+    previous_status?: string | null;
+    revoked?: boolean;
+    status_changed?: boolean;
+    version_id?: string | null;
+    was_published?: boolean;
+  };
+
+  return {
+    previousStatus: result.previous_status ?? null,
+    revoked: Boolean(result.revoked),
+    statusChanged: Boolean(result.status_changed),
+    versionId: result.version_id ?? null,
     wasPublished: Boolean(result.was_published),
   };
 }

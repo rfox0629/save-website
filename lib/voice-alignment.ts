@@ -6,6 +6,11 @@ import { z } from "zod";
 
 import { completeJson, extractJsonObject } from "@/lib/ai/openai";
 import { requireReviewerMutationAccess } from "@/lib/review";
+import {
+  buildLiveBriefDocument,
+  getLatestBriefVersion,
+  recordVoiceAlignmentSummaryAtomically,
+} from "@/lib/brief-versions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   getInviteState,
@@ -16,6 +21,7 @@ import {
 import type {
   Applications,
   Database,
+  DonorBrief,
   Json,
   Organizations,
   VoiceAlignmentRequest,
@@ -633,8 +639,6 @@ export async function generateVoiceAlignmentSummary(
 ): Promise<GenerateVoiceAlignmentResult> {
   await requireReviewerMutationAccess();
 
-  const admin = createAdminClient();
-  const db = admin;
   const { application, externalResponses, internalResponses } =
     await loadVoiceAlignmentGenerationData(applicationId);
 
@@ -680,25 +684,95 @@ export async function generateVoiceAlignmentSummary(
     );
   }
 
-  const { error } = await db.from("voice_alignment_summaries").upsert(
-    {
-      application_id: application.id,
-      generated_at: new Date().toISOString(),
-      organization_id: application.organization_id,
-      status: summary.alignment_status,
-      summary: summary as Json,
-    },
-    { onConflict: "application_id" },
-  );
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
+  // Nothing is written here: recordVoiceAlignmentSummary saves the synthesis
+  // and withdraws the Brief's approval together, in one transaction.
   return {
     externalCount: externalResponses.length,
     internalCount: internalResponses.length,
     state: "generated",
     summary,
+  };
+}
+
+export type RecordVoiceAlignmentResult = {
+  previousStatus: string | null;
+  revoked: boolean;
+  statusChanged: boolean;
+  wasPublished: boolean;
+};
+
+/**
+ * Saves a generated synthesis (USA-380). In ONE database transaction it saves
+ * the synthesis, records the Brief version the new status produces, and
+ * withdraws the Brief's approval when the status changed (founder decision
+ * F-7). If any part fails, none of it is saved, so a changed status can never
+ * sit beside an approval that did not see it.
+ */
+export async function recordVoiceAlignmentSummary(
+  applicationId: string,
+  summary: VoiceAlignmentInsight,
+): Promise<RecordVoiceAlignmentResult> {
+  await requireReviewerMutationAccess();
+
+  const admin = createAdminClient();
+  const { data: application, error: applicationError } = await admin
+    .from("applications")
+    .select("*")
+    .eq("id", applicationId)
+    .maybeSingle();
+
+  if (applicationError || !application) {
+    throw new Error("Application not found.");
+  }
+
+  const { data: briefRow } = await admin
+    .from("donor_briefs")
+    .select("*")
+    .eq("application_id", applicationId)
+    .order("generated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const brief = briefRow as DonorBrief | null;
+
+  let briefInput: Parameters<
+    typeof recordVoiceAlignmentSummaryAtomically
+  >[0]["brief"] = null;
+
+  if (brief) {
+    const latest = await getLatestBriefVersion(admin, brief.id);
+    const live = await buildLiveBriefDocument(
+      admin,
+      application as Applications,
+      brief,
+      { voiceAlignmentStatus: summary.alignment_status },
+    );
+
+    if (!live) {
+      throw new Error(
+        "The Brief could not be built with the new synthesis, so nothing was saved.",
+      );
+    }
+
+    briefInput = {
+      document: live.document,
+      expectedVersionId: latest?.id ?? null,
+      hash: live.hash,
+      id: brief.id,
+    };
+  }
+
+  const result = await recordVoiceAlignmentSummaryAtomically({
+    admin,
+    applicationId,
+    brief: briefInput,
+    status: summary.alignment_status,
+    summary: summary as unknown as Json,
+  });
+
+  return {
+    previousStatus: result.previousStatus,
+    revoked: result.revoked,
+    statusChanged: result.statusChanged,
+    wasPublished: result.wasPublished,
   };
 }

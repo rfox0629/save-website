@@ -11,6 +11,7 @@ import {
   supabaseUrl,
 } from "./support/env";
 import { loadRunState, updateRunState } from "./support/identities";
+import { resetMockOpenAI, setMockAlignmentStatus } from "./support/fixtures";
 import {
   declareConflict,
   declareNoConflict,
@@ -708,6 +709,88 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
       state.briefSlug!,
       state.ministry.organizationName,
     );
+  });
+
+  test("a Voice Alignment status change takes the published Brief off the public site, in one step with its history (USA-380)", async ({
+    page,
+  }) => {
+    const state = loadRunState();
+    const applicationId = state.applicationId!;
+
+    // Approved again and published, with the author's Voice Alignment statement.
+    await signIn(page, state.reviewer, `/applications/${applicationId}`);
+    await approveAsSecondReviewer(page, applicationId);
+    await signOut(page);
+    await signIn(page, state.author, `/applications/${applicationId}/brief`);
+    await publish(page, applicationId);
+    const live = await brief(applicationId);
+    expect(live?.published).toBe(true);
+    const approvedVersion = live!.approved_version_id;
+    const html = await serverResponse(page, `/donors/${state.briefSlug}`);
+    expect(html).toContain(VA_STATEMENT);
+    const eventsBefore = (await events(live!.id)).length;
+
+    // A new synthesis whose status differs: saved, versioned and withdrawn
+    // together.
+    await setMockAlignmentStatus("misaligned");
+    try {
+      const changed = await page.request.post(
+        `/api/applications/${applicationId}/voice-alignment/summary`,
+      );
+      expect(changed.status()).toBe(200);
+      expect((await changed.json()).revoked).toBe(true);
+    } finally {
+      await resetMockOpenAI();
+    }
+
+    const withdrawn = await brief(applicationId);
+    expect(withdrawn?.approved_by).toBeNull();
+    expect(withdrawn?.approved_version_id).toBeNull();
+    expect(withdrawn?.published).toBe(false);
+    const history = await events(live!.id);
+    expect(history).toHaveLength(eventsBefore + 1);
+    expect(history[history.length - 1]).toMatchObject({
+      event: "withdrawn",
+      reason: "the Voice Alignment status changed (aligned to misaligned)",
+      version_id: approvedVersion,
+    });
+    const { data: synthesis } = await adminClient()
+      .from("voice_alignment_summaries")
+      .select("status")
+      .eq("application_id", applicationId)
+      .single();
+    expect(synthesis?.status).toBe("misaligned");
+    const { data: newest } = await adminClient()
+      .from("brief_versions")
+      .select("id, reason")
+      .eq("brief_id", live!.id)
+      .order("version", { ascending: false })
+      .limit(1)
+      .single();
+    // When the new status changes what donors would read (the tier), the
+    // Brief's latest version records it.
+    if (newest?.id !== approvedVersion) {
+      expect(newest?.reason).toBe(
+        "the Voice Alignment status changed (aligned to misaligned)",
+      );
+    }
+
+    // Donors no longer reach it, and nothing of it is in the response.
+    await signOut(page);
+    await expectNotPublic(
+      page,
+      state.briefSlug!,
+      state.ministry.organizationName,
+    );
+
+    // Back to "aligned" so later specs start from the usual fixture.
+    await signIn(page, state.author, `/applications/${applicationId}`);
+    const restored = await page.request.post(
+      `/api/applications/${applicationId}/voice-alignment/summary`,
+    );
+    expect(restored.status()).toBe(200);
+    expect((await restored.json()).revoked).toBe(false);
+    await signOut(page);
   });
 
   test("ministry, donor and anonymous sessions cannot read versions, approvals or declarations", async () => {

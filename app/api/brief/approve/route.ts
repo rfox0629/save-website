@@ -12,6 +12,7 @@ import {
 import {
   approveBriefAtomically,
   buildLiveBriefDocument,
+  BriefChangedError,
   ensureBriefVersion,
   ReviewActionError,
   sendBriefBackAtomically,
@@ -238,7 +239,7 @@ export async function POST(request: Request) {
         status:
           accessErrorStatus(error) ??
           declarationErrorStatus(error) ??
-          (error instanceof ConflictError
+          (error instanceof ConflictError || error instanceof BriefChangedError
             ? 409
             : error instanceof ReviewActionError
               ? 500
