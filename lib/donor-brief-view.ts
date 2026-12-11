@@ -1,7 +1,6 @@
 import type { BriefDiligenceItem } from "@/lib/brief-diligence";
 import { getBriefRationale } from "@/lib/brief-shared";
-import { getSaveTier, type SaveTier } from "@/lib/save-tier";
-import type { DonorBrief, ExternalCheck } from "@/lib/supabase/types";
+import type { ExternalCheck } from "@/lib/supabase/types";
 
 /**
  * The SAVE Brief as one document (founder decision F-4).
@@ -31,40 +30,8 @@ type VoiceAlignmentStatus =
   | "misaligned"
   | "partially_aligned";
 
-type ApprovedBriefFields = Pick<
-  DonorBrief,
-  "cautions" | "commendations" | "ministry_description" | "recommendation_level"
->;
-
 function nonEmpty(items: string[] | null | undefined) {
   return (items ?? []).map((item) => item.trim()).filter(Boolean);
-}
-
-/**
- * The tier a donor sees. Its inputs are the approved recommendation level,
- * the approved commendations and cautions, the Voice Alignment status the
- * Brief includes, and the in-person rule (decision B4). Whether the tier stays
- * at all is the open decision M-1; until then it is part of the approved
- * document, so the approver sees it too.
- */
-export function getDonorSaveTier({
-  brief,
-  relationalDiligence,
-  voiceAlignmentStatus,
-}: {
-  brief: ApprovedBriefFields;
-  relationalDiligence: DonorRelationalDiligence | null;
-  voiceAlignmentStatus: VoiceAlignmentStatus | null;
-}): SaveTier {
-  return getSaveTier({
-    recommendation: brief.recommendation_level,
-    // B4: with no relational-diligence record supplied the top tier stays
-    // out of reach; a donor view never grants it on paperwork alone.
-    relationalDiligence: relationalDiligence ?? { exception: null, met: false },
-    risks: nonEmpty(brief.cautions),
-    strengths: nonEmpty(brief.commendations),
-    voiceAlignmentStatus,
-  });
 }
 
 /* ------------------------------------------------------------------------ */
@@ -264,7 +231,6 @@ export type DonorBriefDocument = {
     level: string | null;
     rationale: string;
   };
-  saveTier: SaveTier;
   summary: string | null;
   commendations: string[];
   cautions: string[];
@@ -307,7 +273,13 @@ export type BriefDocumentContext = {
     name: string;
   };
   relationalDiligence: DonorRelationalDiligence | null;
-  /** The Voice Alignment status on record; it moves the tier when the Brief includes Voice Alignment. */
+  /**
+   * The relational-diligence record and Voice Alignment status. They are
+   * material findings (a change withdraws approval, F-7) but no longer feed a
+   * donor-facing tier: the SAVE tier was retired by decision M-1. Decision B4
+   * (Strongly Recommended needs completed time with leadership) is enforced at
+   * approval, not derived here.
+   */
   voiceAlignmentStatus: VoiceAlignmentStatus | null;
 };
 
@@ -363,18 +335,6 @@ export function buildDonorBriefDocument(
         content.rationale?.trim() ||
         getBriefRationale(content.recommendation_level, cautions),
     },
-    saveTier: getDonorSaveTier({
-      brief: {
-        cautions,
-        commendations,
-        ministry_description: content.ministry_description,
-        recommendation_level: content.recommendation_level,
-      },
-      relationalDiligence: context.relationalDiligence,
-      voiceAlignmentStatus: includesVoiceAlignment
-        ? context.voiceAlignmentStatus
-        : null,
-    }),
     summary: content.ministry_description?.trim() || null,
     commendations,
     cautions,

@@ -36,8 +36,7 @@ export async function POST(
 
     // 2. Founder decision F-7 and USA-380. Donors never read the AI
     // synthesis: a Brief shows Voice Alignment only in the author's approved
-    // statement. Its status, though, is a material finding (it moves the
-    // tier), so a new synthesis that changes it withdraws the approval. The
+    // statement. Its status, though, is a material finding, so a new synthesis that changes it withdraws the approval. The
     // synthesis, the Brief version and the withdrawal are saved together in
     // one transaction: if any part fails, none of it is saved.
     try {

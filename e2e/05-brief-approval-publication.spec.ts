@@ -767,8 +767,8 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
       .order("version", { ascending: false })
       .limit(1)
       .single();
-    // When the new status changes what donors would read (the tier), the
-    // Brief's latest version records it.
+    // When a new version is recorded for the status change, its reason
+    // names it.
     if (newest?.id !== approvedVersion) {
       expect(newest?.reason).toBe(
         "the Voice Alignment status changed (aligned to misaligned)",

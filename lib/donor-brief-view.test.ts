@@ -6,7 +6,6 @@ import {
   buildDonorBriefDocument,
   buildPublishedBriefCard,
   getDonorCheckRows,
-  getDonorSaveTier,
   getLeadingSentences,
   hasPotentialConcern,
   NOT_PERFORMED_SENTENCE,
@@ -206,42 +205,6 @@ describe("the Brief document (F-4)", () => {
     expect(parseDonorBriefDocument(null)).toBeNull();
     expect(parseDonorBriefDocument({ schemaVersion: 2 })).toBeNull();
     expect(parseDonorBriefDocument([])).toBeNull();
-  });
-});
-
-describe("the donor tier (M-3)", () => {
-  const brief = {
-    cautions: [],
-    commendations: ["E2E: consistent leadership character."],
-    ministry_description: "E2E fixture description.",
-    recommendation_level: "Strongly Recommended",
-  };
-
-  it("applies the in-person rule (B4) when no diligence record is given", () => {
-    expect(
-      getDonorSaveTier({
-        brief,
-        relationalDiligence: null,
-        voiceAlignmentStatus: "aligned",
-      }),
-    ).toBe("Strong and worth knowing");
-    expect(
-      getDonorSaveTier({
-        brief,
-        relationalDiligence: { exception: null, met: true },
-        voiceAlignmentStatus: "aligned",
-      }),
-    ).toBe("Ready for partnership");
-  });
-
-  it("comes from the approved recommendation level", () => {
-    expect(
-      getDonorSaveTier({
-        brief: { ...brief, recommendation_level: "Not Recommended" },
-        relationalDiligence: { exception: null, met: true },
-        voiceAlignmentStatus: "aligned",
-      }),
-    ).toBe("Not ready");
   });
 });
 

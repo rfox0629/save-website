@@ -4,8 +4,7 @@
  * An override replaces the engine's figure for one category and moves the
  * composite, so it must stay inside the range the engine itself can produce:
  * a whole number from 0 to the category's maximum. Anything else would let a
- * typo (or a crafted request) carry a total past 100 or below 0, and with it
- * the donor-facing tier.
+ * typo (or a crafted request) carry a total past 100 or below 0.
  *
  * The maxima are the engine's own (each `lib/scoring/categories/*` scorer
  * returns its `max`); `score-override.test.ts` fails if the two ever differ.

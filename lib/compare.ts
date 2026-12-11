@@ -4,8 +4,6 @@ import { parseReviewerSummary } from "@/lib/ai/reviewerSummary";
 import { requireDonorBriefs } from "@/lib/donors";
 import { getPublishedBriefBySlug } from "@/lib/brief";
 import type { DonorBriefDocument } from "@/lib/donor-brief-view";
-import { getRelationalDiligenceStatus } from "@/lib/diligence";
-import { getSaveTier, type SaveTier } from "@/lib/save-tier";
 import {
   getRecommendationLevel,
   requireReviewerPageAccess,
@@ -13,11 +11,9 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   Applications,
-  DiligenceEngagement,
   ExternalCheck,
   Organizations,
   Score,
-  VoiceAlignmentSummaryRecord,
 } from "@/lib/supabase/types";
 
 export type CompareOption = {
@@ -40,8 +36,13 @@ export type CompareRecord = {
   followUpQuestions: string[];
   id: string;
   organizationName: string;
+  /**
+   * Donors: the approved level. Staff: what the score indicates, labelled as
+   * such; never an official recommendation (decisions M-1, M-2).
+   */
   recommendation: string;
-  saveTier: SaveTier;
+  /** Staff only: the AI reviewer summary's triage, labelled as AI (P-2). */
+  aiTriage: string | null;
   topRisks: string[];
   topStrengths: string[];
 };
@@ -91,45 +92,19 @@ function getCheckSignal(
 function buildCompareRecord({
   application,
   checks,
-  engagements,
   fallbackRecommendation,
   org,
-  voiceAlignmentStatus,
 }: {
   application: Applications;
   checks: ExternalCheck[];
-  /** Omit to leave the relational-diligence gate out of the tier entirely. */
-  engagements?: DiligenceEngagement[];
   fallbackRecommendation: string;
   org: Organizations;
-  voiceAlignmentStatus?: VoiceAlignmentSummaryRecord["status"] | null;
 }): CompareRecord {
   const summary = parseReviewerSummary(application.ai_summary);
   const topRisks = summary?.top_risks ?? [];
   const topStrengths = summary?.top_strengths ?? [];
-  const recommendation = summary?.recommendation ?? fallbackRecommendation;
-  // Decision B4: the top tier is not reachable on paperwork alone.
-  const relational = engagements
-    ? getRelationalDiligenceStatus(engagements, application)
-    : null;
-  const saveTier = getSaveTier({
-    categoryConfidences: summary
-      ? [
-          summary.leadership_integrity.confidence,
-          summary.doctrine.confidence,
-          summary.governance.confidence,
-          summary.financial_stewardship.confidence,
-          summary.fruit.confidence,
-        ]
-      : [],
-    recommendation,
-    relationalDiligence: relational
-      ? { exception: relational.exception, met: relational.met }
-      : null,
-    risks: topRisks,
-    strengths: topStrengths,
-    voiceAlignmentStatus,
-  });
+  const recommendation = `Score indicates: ${fallbackRecommendation}`;
+  const aiTriage = summary?.recommendation ?? null;
 
   return {
     categoryAssessments: summary
@@ -173,7 +148,7 @@ function buildCompareRecord({
     id: application.id,
     organizationName: org.legal_name,
     recommendation,
-    saveTier,
+    aiTriage,
     topRisks,
     topStrengths,
   };
@@ -202,17 +177,10 @@ export function buildDonorCompareRecord(
     id,
     organizationName: document.organization.name,
     recommendation: document.recommendation.level ?? "Recommendation pending",
-    saveTier: document.saveTier,
+    aiTriage: null,
     topRisks: document.cautions,
     topStrengths: document.commendations,
   };
-}
-
-function normalizeRecommendation(value: string) {
-  return value
-    .split("_")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
 }
 
 export async function getReviewerComparisonPageData(
@@ -226,7 +194,6 @@ export async function getReviewerComparisonPageData(
     { data: applications },
     { data: organizations },
     { data: scores },
-    { data: voiceAlignmentSummaries },
   ] = await Promise.all([
     admin
       .from("applications")
@@ -237,7 +204,6 @@ export async function getReviewerComparisonPageData(
       .from("scores")
       .select("*")
       .order("calculated_at", { ascending: false }),
-    admin.from("voice_alignment_summaries").select("*"),
   ]);
 
   const applicationRows = (applications ?? []) as Applications[];
@@ -247,18 +213,10 @@ export async function getReviewerComparisonPageData(
     organizationRows.map((organization) => [organization.id, organization]),
   );
   const latestScoreMap = new Map<string, Score>();
-  const voiceAlignmentMap = new Map<string, VoiceAlignmentSummaryRecord>();
 
   for (const score of scoreRows) {
     if (!latestScoreMap.has(score.application_id)) {
       latestScoreMap.set(score.application_id, score);
-    }
-  }
-
-  for (const summary of (voiceAlignmentSummaries ??
-    []) as VoiceAlignmentSummaryRecord[]) {
-    if (!voiceAlignmentMap.has(summary.application_id)) {
-      voiceAlignmentMap.set(summary.application_id, summary);
     }
   }
 
@@ -305,22 +263,6 @@ export async function getReviewerComparisonPageData(
     return map;
   }, new Map());
 
-  const { data: engagementRows } = selectedIds.length
-    ? await admin
-        .from("diligence_engagements")
-        .select("*")
-        .in("application_id", selectedIds)
-    : { data: [] as DiligenceEngagement[] };
-
-  const engagementsByApplication = (
-    (engagementRows ?? []) as DiligenceEngagement[]
-  ).reduce<Map<string, DiligenceEngagement[]>>((map, engagement) => {
-    const current = map.get(engagement.application_id) ?? [];
-    current.push(engagement);
-    map.set(engagement.application_id, current);
-    return map;
-  }, new Map());
-
   function buildSelectedRecord(applicationId: string | null) {
     if (!applicationId) {
       return null;
@@ -337,13 +279,10 @@ export async function getReviewerComparisonPageData(
     return buildCompareRecord({
       application: match.application,
       checks: checksByApplication.get(applicationId) ?? [],
-      engagements: engagementsByApplication.get(applicationId) ?? [],
-      fallbackRecommendation: normalizeRecommendation(
-        getRecommendationLevel(latestScoreMap.get(applicationId) ?? null),
+      fallbackRecommendation: getRecommendationLevel(
+        latestScoreMap.get(applicationId) ?? null,
       ),
       org: match.organization,
-      voiceAlignmentStatus:
-        voiceAlignmentMap.get(applicationId)?.status ?? null,
     });
   }
 
