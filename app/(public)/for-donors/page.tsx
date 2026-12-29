@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { ASSESSMENT_STAGES } from "@/lib/assessment-stages";
+
 const inclusions = [
   "Leadership, doctrine, governance, and financial stewardship",
   "External reputation and reference validation",
@@ -8,9 +10,9 @@ const inclusions = [
 ];
 
 const trustSignals = [
-  "Structured 100-point evaluation model",
+  "One published standard, applied by qualified reviewers",
   "No pay-to-play recommendations",
-  "Documented evaluation process",
+  "Every Brief approved by a second, independent reviewer",
   "Public-facing briefs designed for decision-makers",
 ];
 
@@ -40,9 +42,9 @@ export default function ForDonorsPage() {
               </Link>
               <Link
                 className="rounded-[8px] border border-[#1A4480] px-7 py-4 text-[15px] font-semibold text-[#1A4480] transition duration-200 hover:bg-[#E8F0FA]"
-                href="/about"
+                href="/methodology"
               >
-                Learn about SAVE
+                Read the methodology
               </Link>
             </div>
           </div>
@@ -73,9 +75,9 @@ export default function ForDonorsPage() {
                 Outcome
               </div>
               <p className="mt-3 text-[15px] leading-[1.8] text-[rgba(255,255,255,0.76)]">
-                You get a fast read on whether a ministry is trustworthy, well
-                governed, and strategically compelling before deeper
-                philanthropic conversations begin.
+                You get an independently approved view of a ministry&apos;s
+                strengths and cautions before deeper conversations begin. It
+                supports your discernment; it is not a guarantee.
               </p>
             </div>
           </div>
@@ -94,29 +96,16 @@ export default function ForDonorsPage() {
           </div>
 
           <div className="mt-12 grid gap-6 md:grid-cols-3">
-            {[
-              [
-                "1. Ministry submits information",
-                "An organization completes inquiry, shares documents, and provides the information needed for evaluation.",
-              ],
-              [
-                "2. The SAVE Standard evaluates",
-                "Each ministry is evaluated across leadership, doctrine, governance, financial stewardship, fruit, and external trust.",
-              ],
-              [
-                "3. Ministry brief is published",
-                "Approved organizations receive a concise brief designed for donors, advisors, and family office decision-makers.",
-              ],
-            ].map(([title, body]) => (
+            {ASSESSMENT_STAGES.map((stage) => (
               <div
                 className="rounded-[24px] border border-[rgba(26,68,128,0.1)] bg-white px-6 py-7 shadow-[0_8px_28px_rgba(26,68,128,0.06)]"
-                key={title}
+                key={stage.id}
               >
                 <h3 className="font-public-serif text-[24px] text-[#1A4480]">
-                  {title}
+                  {stage.number}. {stage.name}
                 </h3>
                 <p className="mt-4 text-[15px] leading-[1.8] text-[#3D5576]">
-                  {body}
+                  {stage.summary}
                 </p>
               </div>
             ))}

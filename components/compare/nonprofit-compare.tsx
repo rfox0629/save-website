@@ -413,7 +413,7 @@ export function NonprofitCompare({
           label="External Signals"
           left={
             <div className="space-y-3">
-              {["IRS", "Charity Navigator", "Website", "Reputation"].map(
+              {["IRS", "Charity Navigator", "Website", "Public reports"].map(
                 (signalLabel) => {
                   const signal = getExternalSignal(left, signalLabel);
                   return (
@@ -448,7 +448,7 @@ export function NonprofitCompare({
           }
           right={
             <div className="space-y-3">
-              {["IRS", "Charity Navigator", "Website", "Reputation"].map(
+              {["IRS", "Charity Navigator", "Website", "Public reports"].map(
                 (signalLabel) => {
                   const signal = getExternalSignal(right, signalLabel);
                   return (

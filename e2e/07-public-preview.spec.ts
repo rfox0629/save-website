@@ -263,7 +263,7 @@ test("the switcher moves between perspectives and states without a sign-in", asy
 
   for (const [label, path, text] of [
     ["Staff", "/preview/demo/staff", "Applications in the queue"],
-    ["Donor", "/preview/demo/donor", "Verified Ministries"],
+    ["Donor", "/preview/demo/donor", "Assessed Ministries"],
     ["Ministry", "/preview/demo/ministry", `Welcome, ${NAME}`],
   ] as const) {
     await switcher.getByRole("link", { name: label, exact: true }).click();
@@ -420,7 +420,7 @@ test("the Donor Portal shows the library, the profile and the Brief", async ({ b
   await expect(page).toHaveURL(/view=brief/);
   await expect(page.getByText(`${MARK} description`).first()).toBeVisible();
 
-  await page.getByRole("link", { name: "Verified Ministries" }).click();
+  await page.getByRole("link", { name: "Assessed Ministries" }).click();
   await page.getByRole("link", { name: /read the brief/i }).first().click();
   await expect(page).toHaveURL(/\/preview\/demo\/donor\?view=brief/);
   await context.close();

@@ -28,6 +28,7 @@ import {
   getReviewerOptions,
   getStatusLabel,
 } from "@/lib/review";
+import { describeStage, ONGOING_ACCOUNTABILITY } from "@/lib/assessment-stages";
 import type { Applications } from "@/lib/supabase/types";
 import { getViewerContext } from "@/lib/view-mode";
 import { cn } from "@/lib/utils";
@@ -134,7 +135,7 @@ export default async function DashboardPage({
           <Stat label="Pending inquiry" value={data.summary.pendingInquiry} />
           <Stat
             caption="Assessment completed"
-            label="Approved"
+            label="Approved decisions"
             value={data.summary.approved}
           />
         </StatRow>
@@ -237,6 +238,13 @@ export default async function DashboardPage({
                               Evaluation not run
                             </Badge>
                           ) : null}
+                          <p className="mt-1 text-micro text-ink-400">
+                            {row.stage.current
+                              ? describeStage(row.stage.current)
+                              : row.stage.ongoing
+                                ? ONGOING_ACCOUNTABILITY.name
+                                : "Assessment concluded"}
+                          </p>
                         </Td>
                         <Td>
                           {row.assignedReviewer ? (

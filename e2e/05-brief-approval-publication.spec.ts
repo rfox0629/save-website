@@ -518,7 +518,7 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     const state = loadRunState();
     await signIn(page, state.donor, "/donors");
     await expect(
-      page.getByRole("heading", { name: "Verified Ministries" }),
+      page.getByRole("heading", { name: "Assessed Ministries" }),
     ).toBeVisible();
     await expect(
       page.getByText(state.ministry.organizationName).first(),

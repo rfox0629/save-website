@@ -20,7 +20,7 @@ export default async function AdminDonorRequestsPage() {
               </h1>
               <p className="mt-2 max-w-3xl text-sm text-slate-300">
                 Review inbound donor access requests, invite approved donors,
-                and keep the directory limited to verified recipients.
+                and keep access limited to approved recipients.
               </p>
             </div>
 

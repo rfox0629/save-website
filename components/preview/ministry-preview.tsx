@@ -1,3 +1,5 @@
+import { StageStrip } from "@/components/save/stage-strip";
+import { getAssessmentStage } from "@/lib/assessment-stages";
 import { SaveBrief } from "@/components/brief/save-brief";
 import { InquiryForm } from "@/components/forms/inquiry-form";
 import {
@@ -288,7 +290,20 @@ export function MinistryPreview({
             title="Where the assessment stands"
           >
             {demo ? (
-              <ProgressList progress={demo.progress} />
+              <div className="space-y-5">
+                <StageStrip
+                  stage={getAssessmentStage(
+                    demo.brief
+                      ? {
+                          brief: "published",
+                          status: "approved",
+                          voiceAlignment: "complete",
+                        }
+                      : { status: preview.application?.status },
+                  )}
+                />
+                <ProgressList progress={demo.progress} />
+              </div>
             ) : (
               <NoDemonstration />
             )}

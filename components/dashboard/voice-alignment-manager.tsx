@@ -18,6 +18,7 @@ import {
   Input,
   formatDate,
 } from "@/components/save/primitives";
+import { AiTag } from "@/components/save/evidence";
 import type {
   VoiceAlignmentInsight,
   VoiceAlignmentSummary,
@@ -594,7 +595,9 @@ function AlignmentSummaryCard({
         }
         description="One grounded synthesis comparing what insiders say with what outsiders say. Minimum threshold: 3 internal and 2 external responses."
         title="Alignment synthesis"
-      />
+      >
+        <AiTag />
+      </CardHeader>
       <CardBody className="space-y-5">
         {insufficientMessage ? (
           <Callout title="Not enough responses yet" tone="brass">

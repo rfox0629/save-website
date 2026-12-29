@@ -1,5 +1,11 @@
 import { redirect } from "next/navigation";
 
+import {
+  getAssessmentStage,
+  getBriefProgress,
+  getVoiceAlignmentProgress,
+  type AssessmentStagePosition,
+} from "@/lib/assessment-stages";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getViewerContext } from "@/lib/view-mode";
 import type {
@@ -44,6 +50,8 @@ export type MinistryPortalContext = {
   >;
   organization: Organizations;
   publishedBrief: DonorBrief | null;
+  /** Where the application stands in the five stages (M-9). */
+  stage: AssessmentStagePosition;
   realRole: Profile["role"] | null;
   userId: string;
 };
@@ -118,6 +126,7 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
       organization: resolvedOrganization,
       publishedBrief: null,
       realRole: viewer.realRole,
+      stage: getAssessmentStage({ status: null }),
       userId: viewer.userId,
     };
   }
@@ -128,6 +137,8 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
     { data: inquiryRequest },
     { data: inquiryDecline },
     { data: inquiryResponse },
+    { data: voiceAlignmentRow },
+    { data: briefRow },
   ] = await Promise.all([
     admin
       .from("inquiry_events")
@@ -150,7 +161,33 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
       .select("submitted_at")
       .eq("application_id", resolvedApplication.id)
       .maybeSingle(),
+    // Progress facts only, for the stage indicator: nothing of the Voice
+    // Alignment synthesis or the Brief's wording is read here.
+    admin
+      .from("voice_alignment_summaries")
+      .select("status")
+      .eq("application_id", resolvedApplication.id)
+      .order("generated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    admin
+      .from("donor_briefs")
+      .select("approved_by, published")
+      .eq("application_id", resolvedApplication.id)
+      .order("generated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
+
+  const stage = getAssessmentStage({
+    brief: getBriefProgress(
+      briefRow as Pick<DonorBrief, "approved_by" | "published"> | null,
+    ),
+    status: resolvedApplication.status,
+    voiceAlignment: getVoiceAlignmentProgress(
+      (voiceAlignmentRow as { status: string } | null)?.status,
+    ),
+  });
 
   type MinistryFacingEvent = {
     ministry_message: string | null;
@@ -206,6 +243,7 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
     organization: resolvedOrganization,
     publishedBrief: briefForApplication,
     realRole: viewer.realRole,
+    stage,
     userId: viewer.userId,
   };
 }
@@ -225,45 +263,4 @@ export function isInquiryUnsubmitted(
     (normalized === "draft" || normalized === "inquiry_submitted") &&
     !inquiry?.submittedAt
   );
-}
-
-export function getPortalTimelineStatus(status: string | null) {
-  const normalized = status ?? "inquiry_submitted";
-
-  if (normalized === "inquiry_submitted") {
-    return 1;
-  }
-
-  // Answering a request for information is still the inquiry stage: a ministry
-  // asked for more never sees its progress move backwards.
-  if (normalized === "more_info_requested") {
-    return 1;
-  }
-
-  if (normalized === "inquiry_reviewed" || normalized === "inquiry_rejected") {
-    return 2;
-  }
-
-  if (normalized === "inquiry_approved") {
-    return 3;
-  }
-
-  if (normalized === "vetting_submitted") {
-    return 4;
-  }
-
-  if (normalized === "under_review") {
-    return 5;
-  }
-
-  if (
-    normalized === "approved" ||
-    normalized === "declined" ||
-    normalized === "hard_stop" ||
-    normalized === "decided"
-  ) {
-    return 6;
-  }
-
-  return 1;
 }

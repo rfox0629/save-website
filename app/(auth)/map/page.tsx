@@ -176,7 +176,7 @@ const sections: RouteSection[] = [
         path: "/donors/[slug]",
         label: "Public Donor Brief",
         description:
-          "Published donor brief experience with SAVE brief, AI summary, and relational discernment.",
+          "The approved SAVE Brief as donors read it. No AI output is shown.",
       },
       {
         path: "/donors/request-access",

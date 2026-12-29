@@ -33,7 +33,7 @@ export default async function DonorComparePage({
             className="mt-4 text-4xl leading-tight text-[#1A4480] md:text-5xl"
             style={{ fontFamily: "var(--font-auth-serif)" }}
           >
-            Compare Vetted Ministries
+            Compare Assessed Ministries
           </h1>
           <p className="mt-4 max-w-3xl text-base leading-8 text-[#4F6357]">
             View two published nonprofits side by side using the same diligence

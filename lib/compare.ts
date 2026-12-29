@@ -2,6 +2,7 @@ import "server-only";
 
 import { parseReviewerSummary } from "@/lib/ai/reviewerSummary";
 import { requireDonorBriefs } from "@/lib/donors";
+import { AI_LABEL, isAiWrittenCheck } from "@/lib/evidence-classes";
 import { getPublishedBriefBySlug } from "@/lib/brief";
 import type { DonorBriefDocument } from "@/lib/donor-brief-view";
 import {
@@ -77,10 +78,11 @@ function getCheckSignal(
     source === "charity_navigator" && typeof raw?.status === "string"
       ? raw.status
       : check.status;
-  const summary =
+  const text =
     source === "charity_navigator" && typeof raw?.note === "string"
       ? raw.note
       : (check.summary ?? "No summary available.");
+  const summary = isAiWrittenCheck(check) ? `${text} (${AI_LABEL})` : text;
 
   return {
     label,
@@ -142,7 +144,7 @@ function buildCompareRecord({
       getCheckSignal(checks, "irs_teos", "IRS"),
       getCheckSignal(checks, "charity_navigator", "Charity Navigator"),
       getCheckSignal(checks, "website", "Website"),
-      getCheckSignal(checks, "news_search", "Reputation"),
+      getCheckSignal(checks, "news_search", "Public reports"),
     ].filter((item): item is NonNullable<typeof item> => Boolean(item)),
     followUpQuestions: summary?.follow_up_questions ?? [],
     id: application.id,
@@ -190,21 +192,18 @@ export async function getReviewerComparisonPageData(
   await requireReviewerPageAccess();
 
   const admin = createAdminClient();
-  const [
-    { data: applications },
-    { data: organizations },
-    { data: scores },
-  ] = await Promise.all([
-    admin
-      .from("applications")
-      .select("*")
-      .order("created_at", { ascending: false }),
-    admin.from("organizations").select("*"),
-    admin
-      .from("scores")
-      .select("*")
-      .order("calculated_at", { ascending: false }),
-  ]);
+  const [{ data: applications }, { data: organizations }, { data: scores }] =
+    await Promise.all([
+      admin
+        .from("applications")
+        .select("*")
+        .order("created_at", { ascending: false }),
+      admin.from("organizations").select("*"),
+      admin
+        .from("scores")
+        .select("*")
+        .order("calculated_at", { ascending: false }),
+    ]);
 
   const applicationRows = (applications ?? []) as Applications[];
   const organizationRows = (organizations ?? []) as Organizations[];

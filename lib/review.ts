@@ -1,6 +1,12 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
+import {
+  getAssessmentStage,
+  getBriefProgress,
+  getVoiceAlignmentProgress,
+  type AssessmentStagePosition,
+} from "@/lib/assessment-stages";
 import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
 import { revokeBriefApprovalForMaterialChange } from "@/lib/brief-approval";
 import {
@@ -76,6 +82,8 @@ export type DashboardApplicationRow = {
   highestSeverity: FlagSeverity | null;
   latestScore: Score | null;
   organization: Organizations;
+  /** Where the application stands in the five stages (M-9). */
+  stage: AssessmentStagePosition;
 };
 
 export type DashboardData = {
@@ -509,11 +517,41 @@ export async function getDashboardData(
 
   // Staff ageing runs from the ministry's latest submission, so the queue needs
   // each application's submission timestamp rather than its creation date.
-  const [{ data: submissions }, { data: vettingSubmissions }] =
-    await Promise.all([
-      admin.from("inquiry_responses").select("application_id, submitted_at"),
-      admin.from("vetting_responses").select("application_id, submitted_at"),
-    ]);
+  const [
+    { data: submissions },
+    { data: vettingSubmissions },
+    { data: voiceAlignmentRows },
+    { data: briefRows },
+  ] = await Promise.all([
+    admin.from("inquiry_responses").select("application_id, submitted_at"),
+    admin.from("vetting_responses").select("application_id, submitted_at"),
+    admin
+      .from("voice_alignment_summaries")
+      .select("application_id, status")
+      .order("generated_at", { ascending: true }),
+    admin
+      .from("donor_briefs")
+      .select("application_id, approved_by, published")
+      .order("generated_at", { ascending: true }),
+  ]);
+  // Oldest first, so the latest row for an application is the one kept.
+  const voiceAlignmentStatusMap = new Map(
+    (
+      (voiceAlignmentRows ?? []) as Array<{
+        application_id: string;
+        status: string;
+      }>
+    ).map((row) => [row.application_id, row.status]),
+  );
+  const briefMap = new Map(
+    (
+      (briefRows ?? []) as Array<{
+        application_id: string;
+        approved_by: string | null;
+        published: boolean | null;
+      }>
+    ).map((row) => [row.application_id, row]),
+  );
   const submittedAtMap = new Map(
     (
       (submissions ?? []) as Array<{
@@ -593,6 +631,13 @@ export async function getDashboardData(
         latestScore,
         latestSubmittedAt: submittedAtMap.get(application.id) ?? null,
         organization,
+        stage: getAssessmentStage({
+          brief: getBriefProgress(briefMap.get(application.id) ?? null),
+          status: application.status,
+          voiceAlignment: getVoiceAlignmentProgress(
+            voiceAlignmentStatusMap.get(application.id),
+          ),
+        }),
       };
     })
     .filter((row): row is DashboardApplicationRow => row !== null)

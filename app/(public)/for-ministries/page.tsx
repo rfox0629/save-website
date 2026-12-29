@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { ASSESSMENT_STAGES } from "@/lib/assessment-stages";
+
 const requirements = [
   "Legally established organization with clear leadership oversight",
   "Public-facing ministry mission and a defined theological position",
@@ -31,25 +33,6 @@ const faqs = [
   },
 ];
 
-const process = [
-  {
-    copy: "Submit your organization identity, leadership, theological, and financial basics for an initial fit review.",
-    title: "1. Initial inquiry",
-  },
-  {
-    copy: "Each inquiry is reviewed for doctrinal alignment, governance readiness, and baseline donor suitability.",
-    title: "2. Inquiry review",
-  },
-  {
-    copy: "Approved ministries unlock the full Complete Application with document uploads, narrative responses, and references.",
-    title: "3. Deep diligence",
-  },
-  {
-    copy: "A donor-facing brief is published only when the ministry clears review with appropriate confidence.",
-    title: "4. Published brief",
-  },
-];
-
 export default function ForMinistriesPage() {
   return (
     <main className="bg-[#F9F6F0] pt-[68px] text-[#0E2E5C]">
@@ -65,7 +48,7 @@ export default function ForMinistriesPage() {
             <p className="mt-6 max-w-[600px] text-[17px] leading-[1.85] text-[#3D5576]">
               SAVE helps serious ministries tell the truth well. Leadership,
               doctrinal, governance, and financial context is gathered so
-              supporters can give with confidence.
+              supporters can give with discernment.
             </p>
             <div className="mt-10 flex flex-wrap gap-4">
               <Link
@@ -76,9 +59,9 @@ export default function ForMinistriesPage() {
               </Link>
               <Link
                 className="rounded-[8px] border border-[#1A4480] px-7 py-4 text-[15px] font-semibold text-[#1A4480] transition duration-200 hover:bg-[#E8F0FA]"
-                href="/about"
+                href="/methodology"
               >
-                Learn about SAVE
+                Read the methodology
               </Link>
             </div>
           </div>
@@ -89,7 +72,7 @@ export default function ForMinistriesPage() {
                 ["Inquiry", "10-15 min"],
                 ["Application", "8 sections"],
                 ["Review model", "100 points"],
-                ["Outcome", "Donor brief"],
+                ["Outcome", "SAVE Brief"],
               ].map(([label, value]) => (
                 <div
                   className="rounded-2xl border border-[rgba(255,255,255,0.12)] bg-[rgba(255,255,255,0.05)] px-5 py-6"
@@ -123,17 +106,17 @@ export default function ForMinistriesPage() {
             </h2>
           </div>
 
-          <div className="mt-12 grid gap-5 lg:grid-cols-4">
-            {process.map((step) => (
+          <div className="mt-12 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {ASSESSMENT_STAGES.map((stage) => (
               <div
                 className="rounded-[24px] border border-[rgba(26,68,128,0.1)] bg-white px-6 py-7 shadow-[0_8px_30px_rgba(26,68,128,0.06)]"
-                key={step.title}
+                key={stage.id}
               >
                 <h3 className="font-public-serif text-[22px] text-[#1A4480]">
-                  {step.title}
+                  {stage.number}. {stage.name}
                 </h3>
                 <p className="mt-4 text-[15px] leading-[1.8] text-[#3D5576]">
-                  {step.copy}
+                  {stage.summary}
                 </p>
               </div>
             ))}

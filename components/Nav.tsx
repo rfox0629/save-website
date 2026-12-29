@@ -77,9 +77,9 @@ export default function Nav() {
           </Link>
           <Link
             className="text-[14px] font-medium text-[#3D5576] no-underline transition-colors hover:text-[#1A4480]"
-            href="/#model"
+            href="/methodology"
           >
-            The model
+            Methodology
           </Link>
           <Link
             className="text-[14px] font-medium text-[#3D5576] no-underline transition-colors hover:text-[#1A4480]"

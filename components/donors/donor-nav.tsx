@@ -26,7 +26,7 @@ export function DonorNav({
           className="rounded-full bg-[#1A4480] px-4 py-2 text-sm font-semibold text-white"
           href={previewHomeHref ?? "/donors"}
         >
-          Verified Ministries
+          Assessed Ministries
         </Link>
 
         {previewLinks?.length ? (
@@ -48,16 +48,16 @@ export function DonorNav({
         ) : null}
 
         {previewHomeHref ? null : (
-        <div className="flex flex-wrap items-center gap-3">
-          <ViewModeSwitcher
-            canPreview={canPreview}
-            currentViewMode={currentViewMode}
-          />
-          <span className="rounded-full bg-[#F4EFE4] px-4 py-2 text-sm text-[#4F6357]">
-            {email ?? "Signed in donor"}
-          </span>
-          <SignOutButton className="rounded-full border border-[#D8D1C3] px-4 py-2 text-sm font-semibold text-[#4F6357] transition hover:bg-[#EBE4D5] hover:text-[#1A4480]" />
-        </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <ViewModeSwitcher
+              canPreview={canPreview}
+              currentViewMode={currentViewMode}
+            />
+            <span className="rounded-full bg-[#F4EFE4] px-4 py-2 text-sm text-[#4F6357]">
+              {email ?? "Signed in donor"}
+            </span>
+            <SignOutButton className="rounded-full border border-[#D8D1C3] px-4 py-2 text-sm font-semibold text-[#4F6357] transition hover:bg-[#EBE4D5] hover:text-[#1A4480]" />
+          </div>
         )}
       </div>
     </nav>

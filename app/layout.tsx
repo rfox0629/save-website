@@ -26,7 +26,7 @@ export const metadata: Metadata = {
     template: "%s · SAVE Standard",
   },
   description:
-    "SAVE connects generous donors with ministries they can trust — through a relational standard of assessment, discernment, and ongoing relationship.",
+    "SAVE is an independent ministry assessment and donor discernment platform. Qualified reviewers assess each ministry, and a second reviewer approves every SAVE Brief.",
   icons: {
     icon: "/favicon.ico",
     shortcut: "/favicon-32x32.png",

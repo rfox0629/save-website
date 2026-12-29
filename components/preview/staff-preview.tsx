@@ -1,3 +1,5 @@
+import { StageStrip } from "@/components/save/stage-strip";
+import { getAssessmentStage } from "@/lib/assessment-stages";
 import Link from "next/link";
 
 import { BriefEditor } from "@/components/brief/brief-editor";
@@ -236,6 +238,17 @@ export function StaffPreview({
                       <span className="ml-2 text-ink-400">Verified {asOf}</span>
                     ) : null}
                   </p>
+<StageStrip
+                  stage={getAssessmentStage(
+                    demo.brief
+                      ? {
+                          brief: "published",
+                          status: "approved",
+                          voiceAlignment: "complete",
+                        }
+                      : { status: preview.application?.status },
+                  )}
+                />
                   <ProgressList progress={demo.progress} />
                   <Link
                     className="inline-block text-sm font-semibold text-ink-900 underline underline-offset-4"
