@@ -677,7 +677,7 @@ export function VoiceAlignmentManager({
     summary.internalCount,
     summary.externalCount,
   );
-  const responded = summary.invites.filter((invite) => invite.response).length;
+  const responded = summary.invites.filter((invite) => invite.responded).length;
 
   return (
     <div className="space-y-6">

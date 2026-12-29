@@ -3,6 +3,12 @@ import {
   REFERRAL_SOURCE_OTHER,
   RETIRED_INQUIRY_DEFAULTS,
 } from "@/lib/inquiry";
+import {
+  hasEarlierRiskWording,
+  hasFiveYearWording,
+  RISK_QUESTIONS,
+  toRawRecord,
+} from "@/lib/risk-disclosures";
 import type { Database, Organizations } from "@/lib/supabase/types";
 
 /**
@@ -213,6 +219,31 @@ export function getInquirySubmittedAt(
   return inquiry?.submitted_at ?? null;
 }
 
+function riskRows(inquiry: InquiryRow, raw: Record<string, unknown>) {
+  const period = hasFiveYearWording(raw)
+    ? " (last five years)"
+    : hasEarlierRiskWording(inquiry)
+      ? " (earlier wording, no time period)"
+      : "";
+  const earlier = toRawRecord(raw.risk_answers_earlier_wording);
+
+  return RISK_QUESTIONS.flatMap(({ detailsField, field, label }) => [
+    row(`${label}${period}`, yesNo(inquiry[field])),
+    inquiry[field] === true
+      ? row(`${label}: explanation`, rawText(raw, detailsField), {
+          narrative: true,
+        })
+      : null,
+    // Confirmed for five years after an earlier answer: both stay on record.
+    hasFiveYearWording(raw) && typeof earlier[field] === "boolean"
+      ? row(
+          `${label}, as first answered (earlier wording)`,
+          yesNo(earlier[field] as boolean),
+        )
+      : null,
+  ]);
+}
+
 export function buildInquirySections(
   organization: OrganizationLike,
   inquiry: InquiryRow | null | undefined,
@@ -295,15 +326,14 @@ export function buildInquirySections(
     section("Discernment & Submit", [
       // These three are answered by every ministry; "No" is a real answer and
       // is always shown rather than hidden as an absent value.
-      row("Legal action", yesNo(inquiry.legal_action)),
-      row("Moral failure", yesNo(inquiry.moral_failure)),
-      row("Financial investigation", yesNo(inquiry.financial_investigation)),
+      // Each says which wording it answers: the earlier one gave no period.
+      ...riskRows(inquiry, raw),
       row(
-        "Why they are seeking outside funding",
+        "Reason for seeking outside funding",
         text(inquiry.funding_rationale),
         { narrative: true },
       ),
-      row("How they heard about SAVE", referralSource(inquiry, raw)),
+      row("Heard about SAVE through", referralSource(inquiry, raw)),
       row(
         "Information is accurate and complete",
         confirmed(rawBoolean(raw, "attestation_complete")),
@@ -409,7 +439,7 @@ export function answersMatchingRetiredDefaults(
       defaults.financial_investigation,
     ],
     [
-      "How they heard about SAVE",
+      "Heard about SAVE through",
       inquiry.referral_source,
       defaults.referral_source,
     ],

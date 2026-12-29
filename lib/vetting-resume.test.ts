@@ -9,10 +9,11 @@ import { vettingStepTitles, type VettingFormValues } from "@/lib/vetting";
  * reach its place. The step is derived from the saved answers themselves.
  */
 
-const leadership: Partial<VettingFormValues> = {
+const firstTwoSteps: Partial<VettingFormValues> = {
   board_confrontation_willingness: 4,
   compensation_set_by_board: true,
   decision_making_model: "Board approval required",
+  inquiry_still_accurate: true,
   leader_accountability: "Yes, formal structure",
   leader_conversion_narrative: "A".repeat(60),
   leader_marital_status: "Married and stable",
@@ -32,18 +33,27 @@ describe("where an unfinished application reopens", () => {
     ).toBe(0);
   });
 
+  it("asks a ministry to confirm its inquiry even with later answers saved", () => {
+    expect(
+      resolveResumeStep({
+        ...firstTwoSteps,
+        inquiry_still_accurate: undefined,
+      }),
+    ).toBe(0);
+  });
+
   it("moves past a step once its answers satisfy it", () => {
-    expect(resolveResumeStep(leadership)).toBeGreaterThan(0);
+    expect(resolveResumeStep(firstTwoSteps)).toBe(2);
   });
 
   it("never points past the last step", () => {
-    expect(resolveResumeStep(leadership)).toBeLessThanOrEqual(
+    expect(resolveResumeStep(firstTwoSteps)).toBeLessThanOrEqual(
       vettingStepTitles.length - 1,
     );
   });
 
   it("returns an index that addresses a real step", () => {
-    const step = resolveResumeStep(leadership);
+    const step = resolveResumeStep(firstTwoSteps);
 
     expect(Number.isInteger(step)).toBe(true);
     expect(vettingStepTitles[step]).toBeTruthy();

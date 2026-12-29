@@ -18,6 +18,7 @@ import {
   RecordEngagementForm,
   RelationalDiligenceExceptionForm,
 } from "@/components/dashboard/diligence-actions";
+import { RelocatedQuestions } from "@/components/dashboard/relocated-questions";
 import {
   BriefApprovalControls,
   DecisionControls,
@@ -64,6 +65,7 @@ import {
 import { AI_LABEL, isAiWrittenCheck } from "@/lib/evidence-classes";
 import { isEvaluationStalled } from "@/lib/evaluation-run";
 import { isInquiryStageStatus } from "@/lib/inquiry-workflow";
+import { getRelocatedDiligence } from "@/lib/relocated-diligence";
 import { scoreTone } from "@/lib/recommendation-thresholds";
 import {
   answersMatchingRetiredDefaults,
@@ -240,6 +242,10 @@ export default async function ApplicationWorkspacePage({
   );
 
   const openFlags = data.flags.filter((flag) => !flag.resolved);
+  const unansweredQuestions = getRelocatedDiligence(
+    data.notes,
+    data.documents,
+  ).filter(({ answer }) => !answer);
   const recordedChecks = data.externalChecks.filter((check) => check.id);
   const adverseChecks = recordedChecks.filter(
     (check) => check.status === "flag",
@@ -253,7 +259,7 @@ export default async function ApplicationWorkspacePage({
     status: data.application.status,
     voiceAlignment: getVoiceAlignmentProgress(voice.alignmentSummary?.status),
   });
-  const respondedInvites = voice.invites.filter((invite) => invite.response);
+  const respondedInvites = voice.invites.filter((invite) => invite.responded);
 
   return (
     <StaffShell
@@ -436,7 +442,7 @@ export default async function ApplicationWorkspacePage({
                     : "Not yet submitted"}
                 </Badge>
               }
-              description="The ministry's answers to the eight-section SAVE Standard, in its own words and exactly as submitted. Read-only ministry evidence — scoring, risk flags and AI-assisted analysis appear separately below."
+              description="The ministry's answers to the eight steps of the Complete Application, in its own words and exactly as submitted. Read-only ministry evidence — scoring, risk flags and AI-assisted analysis appear separately below."
               title="Complete Application"
             >
               <EvidenceTag kind="self_reported" />
@@ -1044,6 +1050,14 @@ export default async function ApplicationWorkspacePage({
               />
             )}
 
+            {!isInquiryStageStatus(data.application.status) ? (
+              <RelocatedQuestions
+                applicationId={params.id}
+                documents={data.documents}
+                notes={data.notes}
+              />
+            ) : null}
+
             {isAdmin ? (
               <CardBody className="border-t border-hairline">
                 <RelationalDiligenceExceptionForm
@@ -1218,6 +1232,25 @@ export default async function ApplicationWorkspacePage({
                 >
                   Resolve or record a resolution for each open flag before
                   approving this application.
+                </Callout>
+              ) : null}
+
+              {!isInquiryStageStatus(data.application.status) &&
+              unansweredQuestions.length > 0 ? (
+                <Callout
+                  title={`${unansweredQuestions.length} diligence ${
+                    unansweredQuestions.length === 1 ? "question" : "questions"
+                  } not yet recorded`}
+                  tone="brass"
+                >
+                  {unansweredQuestions
+                    .map(({ question }) => question.title)
+                    .join(", ")}
+                  . Record what you learned under{" "}
+                  <a className="underline underline-offset-4" href="#diligence">
+                    Time with leadership
+                  </a>{" "}
+                  before deciding.
                 </Callout>
               ) : null}
 

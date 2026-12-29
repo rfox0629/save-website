@@ -7,6 +7,11 @@ import {
   mapDraftToPersistence,
   normalizeLoadedRawData,
 } from "@/lib/inquiry-persistence";
+import { recordDisclosureFlags } from "@/lib/record-disclosure-flags";
+import {
+  hasEarlierRiskWording,
+  riskWordingForSave,
+} from "@/lib/risk-disclosures";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -14,6 +19,7 @@ import type {
   InquiryResponse,
   Organizations,
 } from "@/lib/supabase/types";
+import { mergeStoredAnswers } from "@/lib/vetting";
 import { getViewerContext } from "@/lib/view-mode";
 import type { ViewMode } from "@/lib/view-mode-shared";
 
@@ -21,6 +27,8 @@ type InquiryLoadResult = {
   applicationId: string | null;
   applicationStatus: string | null;
   currentViewMode: ViewMode;
+  /** The stored risk answers were given before the question named a period. */
+  earlierRiskWording: boolean;
   initialValues: Partial<InquiryFormValues>;
   readOnly: boolean;
   submittedAt: string | null;
@@ -220,6 +228,7 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
     applicationStatus: resolvedApplication?.status ?? null,
     canPreview,
     currentViewMode,
+    earlierRiskWording: hasEarlierRiskWording(resolvedInquiry),
     initialValues: {
       annual_reach: resolvedInquiry?.annual_reach ?? undefined,
       annual_revenue_range: asFormValue(
@@ -307,6 +316,10 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
       key_metric: resolvedInquiry?.key_metric ?? undefined,
       lead_name: resolvedInquiry?.lead_name ?? undefined,
       legal_action: resolvedInquiry?.legal_action ?? undefined,
+      financial_investigation_details:
+        normalized.financial_investigation_details,
+      legal_action_details: normalized.legal_action_details,
+      moral_failure_details: normalized.moral_failure_details,
       legal_name: resolvedOrganization?.legal_name ?? undefined,
       media_presence_url: normalized.media_presence_url,
       moral_failure: resolvedInquiry?.moral_failure ?? undefined,
@@ -414,10 +427,31 @@ export async function saveInquiryDraft(
     return { error: organizationError.message };
   }
 
+  // The stored answers say which wording the risk questions were answered
+  // under, and hold anything this form does not send: both are kept.
+  const { data: storedInquiry, error: storedError } = await db
+    .from("inquiry_responses")
+    .select("legal_action, moral_failure, financial_investigation, raw_data")
+    .eq("application_id", resolvedApplicationId)
+    .maybeSingle();
+
+  if (storedError) {
+    return { error: "Your answers could not be saved. Please try again." };
+  }
+
+  const stored = storedInquiry as Pick<
+    InquiryResponse,
+    "financial_investigation" | "legal_action" | "moral_failure" | "raw_data"
+  > | null;
+
   const { error: inquiryError } = await db.from("inquiry_responses").upsert(
     {
       application_id: resolvedApplicationId,
       ...payload.inquiryResponse,
+      raw_data: mergeStoredAnswers(stored?.raw_data, {
+        ...payload.inquiryResponse.raw_data,
+        ...riskWordingForSave(stored, values),
+      }) as InquiryResponse["raw_data"],
       submitted_at: null,
     },
     {
@@ -440,13 +474,6 @@ export async function submitInquiry(
 
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message };
-  }
-
-  if (parsed.data.moral_failure || parsed.data.financial_investigation) {
-    return {
-      error:
-        "Based on your response, we are unable to proceed with this application at this time.",
-    };
   }
 
   const draftResult = await saveInquiryDraft(parsed.data, applicationId);
@@ -502,6 +529,14 @@ export async function submitInquiry(
 
   if (eventError) {
     console.error("Recording the inquiry submission event failed", eventError);
+  }
+
+  // A Yes to a risk question raises a medium flag for staff (M-4). The inquiry
+  // is submitted either way, and the assessment run files any flag missed here.
+  try {
+    await recordDisclosureFlags(createAdminClient(), draftResult.applicationId);
+  } catch (error) {
+    console.error("Recording the inquiry's disclosure flags failed", error);
   }
 
   return { applicationId: draftResult.applicationId };

@@ -121,11 +121,11 @@ const DONOR_CHECKS: Array<{
     sentences: {
       flag: [
         "Potential concern",
-        "A public search found reports SAVE reviewed; see Areas for donor awareness.",
+        "An AI-assisted public search found reports SAVE reviewed; see Areas for donor awareness.",
       ],
       pass: [
         "No findings",
-        "A search of public news sources found no adverse reports.",
+        "An AI-assisted search of public news sources found no adverse reports.",
       ],
     },
     source: "news_search",

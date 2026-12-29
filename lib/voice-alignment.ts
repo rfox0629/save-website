@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { z } from "zod";
 
 import { completeJson, extractJsonObject } from "@/lib/ai/openai";
+import { isClearOfConflict } from "@/lib/declarations";
 import { requireReviewerMutationAccess } from "@/lib/review";
 import {
   buildLiveBriefDocument,
@@ -51,15 +52,51 @@ const sharedResponseFields = {
     .max(120, "Keep this under 120 characters."),
 };
 
-const internalResponseSchema = z.object({
-  ...sharedResponseFields,
-  concerns: z.string().max(1200).optional(),
-  growthAreas: z.string().min(10, "Growth areas are required."),
-  internalCulture: z.string().min(10, "Internal culture feedback is required."),
-  leaderCharacter: z.string().min(10, "Leader character feedback is required."),
-  orgStrengths: z.string().min(10, "Organization strengths are required."),
-  trustRecommendation: z.string().min(2, "Trust recommendation is required."),
-});
+const internalResponseSchema = z
+  .object({
+    ...sharedResponseFields,
+    boardOversightExplanation: z
+      .string()
+      .max(1200, "Keep your board explanation under 1,200 characters.")
+      .nullish(),
+    boardOversightRating: z.number().int().min(1).max(5).nullish(),
+    concerns: z.string().max(1200).optional(),
+    growthAreas: z.string().min(10, "Growth areas are required."),
+    internalCulture: z
+      .string()
+      .min(10, "Internal culture feedback is required."),
+    isBoardMember: z.boolean({
+      error: "Say whether you serve on the organization's board.",
+    }),
+    leaderCharacter: z
+      .string()
+      .min(10, "Leader character feedback is required."),
+    orgStrengths: z.string().min(10, "Organization strengths are required."),
+    trustRecommendation: z.string().min(2, "Trust recommendation is required."),
+  })
+  // Board members also say whether they can challenge leadership (M-6).
+  .superRefine((values, context) => {
+    if (!values.isBoardMember) {
+      return;
+    }
+
+    if (!values.boardOversightRating) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "Rate how empowered you feel, as a board member, to challenge leadership.",
+        path: ["boardOversightRating"],
+      });
+    }
+
+    if ((values.boardOversightExplanation?.trim().length ?? 0) < 10) {
+      context.addIssue({
+        code: "custom",
+        message: "Explain your board oversight rating.",
+        path: ["boardOversightExplanation"],
+      });
+    }
+  });
 
 const externalResponseSchema = z.object({
   ...sharedResponseFields,
@@ -125,7 +162,24 @@ export type VoiceAlignmentCollectionStatus =
 export type VoiceAlignmentInvite = VoiceAlignmentRequest & {
   /** The link can no longer be answered (and was not). */
   expired: boolean;
-  response: VoiceAlignmentResponse | null;
+  /** Whether an answer arrived. The answer itself stays on the server. */
+  responded: boolean;
+};
+
+export type BoardOversightAnswer = {
+  explanation: string;
+  id: string;
+  name: string;
+  rating: number;
+  role: string | null;
+  submittedAt: string;
+};
+
+/** What board members said about challenging leadership (M-6). */
+export type BoardOversight = {
+  answerCount: number;
+  /** Null when this reader has not declared themselves free of conflict. */
+  answers: BoardOversightAnswer[] | null;
 };
 
 export type StoredVoiceAlignmentInsight = {
@@ -252,6 +306,9 @@ function buildOrganizationPayload(organization: Organizations | null) {
   });
 }
 
+// Board oversight answers are left out: reviewers compare them with the
+// leadership's own answer themselves, and few enough people serve on a board
+// that a synthesis could give one of them away.
 function buildInternalResponsesPayload(responses: VoiceAlignmentResponse[]) {
   return responses.map((response) =>
     compactRecord({
@@ -393,9 +450,8 @@ export async function getVoiceAlignmentSummary(
         .order("created_at", { ascending: false }),
       admin
         .from("voice_alignment_responses")
-        .select("*")
-        .eq("application_id", applicationId)
-        .order("submitted_at", { ascending: false }),
+        .select("request_id, request_type")
+        .eq("application_id", applicationId),
       admin
         .from("voice_alignment_summaries")
         .select("*")
@@ -404,9 +460,12 @@ export async function getVoiceAlignmentSummary(
     ]);
 
   const requestRows = (requests ?? []) as VoiceAlignmentRequest[];
-  const responseRows = (responses ?? []) as VoiceAlignmentResponse[];
-  const responseMap = new Map(
-    responseRows.map((response) => [response.request_id, response]),
+  const responseRows = (responses ?? []) as Pick<
+    VoiceAlignmentResponse,
+    "request_id" | "request_type"
+  >[];
+  const respondedRequests = new Set(
+    responseRows.map((response) => response.request_id),
   );
   const internalCount = responseRows.filter(
     (response) => response.request_type === "internal",
@@ -422,12 +481,12 @@ export async function getVoiceAlignmentSummary(
     externalCount,
     internalCount,
     invites: requestRows.map((request) => {
-      const response = responseMap.get(request.id) ?? null;
+      const responded = respondedRequests.has(request.id);
 
       return {
         ...request,
-        expired: !response && isInviteExpired(request.expires_at),
-        response,
+        expired: !responded && isInviteExpired(request.expires_at),
+        responded,
       };
     }),
     status: getVoiceAlignmentStatus(
@@ -435,6 +494,48 @@ export async function getVoiceAlignmentSummary(
       externalCount,
       requestRows.length,
     ),
+  };
+}
+
+/**
+ * Board members' answers, for reviewers to compare with the leadership's own.
+ * A member's answer may be about a leader who also works with SAVE, so it is
+ * returned only to someone clear of any conflict on this assessment; anyone
+ * else learns how many answered, and no more.
+ */
+export async function getBoardOversight(
+  applicationId: string,
+  userId: string | null,
+): Promise<BoardOversight> {
+  const admin = createAdminClient();
+  const [{ data, error }, clear] = await Promise.all([
+    admin
+      .from("voice_alignment_responses")
+      .select(
+        "id, respondent_name, role_relationship, board_oversight_rating, board_oversight_explanation, submitted_at",
+      )
+      .eq("application_id", applicationId)
+      .eq("is_board_member", true)
+      .order("submitted_at", { ascending: true }),
+    userId ? isClearOfConflict(admin, applicationId, userId) : false,
+  ]);
+
+  if (error) {
+    throw new Error("The board members' answers could not be read.");
+  }
+
+  return {
+    answerCount: data.length,
+    answers: clear
+      ? data.map((answer) => ({
+          explanation: answer.board_oversight_explanation ?? "",
+          id: answer.id,
+          name: answer.respondent_name,
+          rating: answer.board_oversight_rating ?? 0,
+          role: answer.role_relationship,
+          submittedAt: answer.submitted_at,
+        }))
+      : null,
   };
 }
 
@@ -571,6 +672,7 @@ export async function submitVoiceAlignmentResponse(
   }
 
   const parsed = result.data;
+  const boardMember = "isBoardMember" in parsed && parsed.isBoardMember;
 
   const payload = {
     additional_comments:
@@ -578,6 +680,12 @@ export async function submitVoiceAlignmentResponse(
         ? parsed.additionalComments?.trim() || null
         : null,
     application_id: invite.application.id,
+    board_oversight_explanation: boardMember
+      ? parsed.boardOversightExplanation?.trim() || null
+      : null,
+    board_oversight_rating: boardMember
+      ? (parsed.boardOversightRating ?? null)
+      : null,
     concerns: "concerns" in parsed ? parsed.concerns?.trim() || null : null,
     concerns_inconsistencies:
       "concernsInconsistencies" in parsed
@@ -586,6 +694,7 @@ export async function submitVoiceAlignmentResponse(
     growth_areas: "growthAreas" in parsed ? parsed.growthAreas : null,
     internal_culture:
       "internalCulture" in parsed ? parsed.internalCulture : null,
+    is_board_member: "isBoardMember" in parsed ? parsed.isBoardMember : null,
     leader_character:
       "leaderCharacter" in parsed ? parsed.leaderCharacter : null,
     org_leader_description:

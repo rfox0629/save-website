@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildVettingSections,
+  EARLIER_FORM_SECTION,
   getVettingSubmittedAt,
   selectVettingForApplication,
   type VettingSection,
 } from "@/lib/staff-vetting";
 import type { Database } from "@/lib/supabase/types";
+import { vettingStepTitles } from "@/lib/vetting";
 
 type VettingRow = Database["public"]["Tables"]["vetting_responses"]["Row"];
 
@@ -92,18 +94,38 @@ const valueOf = (sections: VettingSection[], title: string, label: string) =>
 const labelsOf = (sections: VettingSection[], title: string) =>
   find(sections, title)?.rows.map((entry) => entry.label) ?? [];
 
-describe("the eight application sections", () => {
-  it("keeps the order the ministry completed them in", () => {
+describe("the application sections", () => {
+  it("keeps the order of the form's steps, then any earlier answers", () => {
     expect(buildVettingSections(vetting).map((entry) => entry.title)).toEqual([
-      "Leadership Character",
-      "Doctrinal Depth",
-      "Governance",
-      "Financial Stewardship",
-      "Fruit & Effectiveness",
-      "External Relationships",
-      "Strategy",
-      "Documents & Attestation",
+      ...vettingStepTitles,
+      EARLIER_FORM_SECTION,
     ]);
+  });
+
+  it("keeps every answer to a question the form no longer asks", () => {
+    const rows = find(
+      buildVettingSections(vetting),
+      EARLIER_FORM_SECTION,
+    )?.rows;
+
+    expect(rows?.map(({ label, value }) => [label, value])).toEqual([
+      ["Doctrinal clarity self-score", "4 of 5"],
+      ["Executive salary benchmarking", "Significantly below peer benchmark"],
+      ["Cryptocurrency policy", "No"],
+      ["Three-year plan", "Expand to four additional cities."],
+      ["If funding were reduced", "We would reduce travel first."],
+      ["Strategic clarity self-score", "4 of 5"],
+    ]);
+  });
+
+  it("has no earlier-form section for the shorter form's own answers", () => {
+    const sections = buildVettingSections({
+      ...vetting,
+      exec_salary_benchmark: null,
+      raw_data: { ecfa_status: "never", form_version: "2027-shorter-v1" },
+    } as VettingRow);
+
+    expect(find(sections, EARLIER_FORM_SECTION)).toBeUndefined();
   });
 
   it("returns nothing when no application has been submitted", () => {
@@ -127,13 +149,6 @@ describe("ministry-facing meaning is preserved", () => {
     expect(
       valueOf(sections, "Financial Stewardship", "Reserve fund level"),
     ).toBe("No reserve fund");
-    expect(
-      valueOf(
-        sections,
-        "Financial Stewardship",
-        "Executive salary benchmarking",
-      ),
-    ).toBe("Significantly below peer benchmark");
   });
 
   it("renders scales, percentages and booleans readably", () => {
@@ -143,14 +158,14 @@ describe("ministry-facing meaning is preserved", () => {
       valueOf(
         sections,
         "Leadership Character",
-        "Board confrontation willingness",
+        "Board confrontation willingness (leadership-reported)",
       ),
     ).toBe("4 of 5");
     expect(valueOf(sections, "Financial Stewardship", "Program expenses")).toBe(
       "82%",
     );
     expect(valueOf(sections, "Governance", "Whistleblower policy")).toBe("No");
-    expect(valueOf(sections, "Fruit & Effectiveness", "Primary output")).toBe(
+    expect(valueOf(sections, "Fruit & Strategy", "Primary output")).toBe(
       "24 · disciples meeting weekly",
     );
   });
@@ -216,6 +231,52 @@ describe("conditional answers stay with their parent question", () => {
     expect(labelsOf(sections, "Doctrinal Depth")).not.toContain(
       "Marriage and sexuality statement",
     );
+  });
+
+  it.each([
+    ["current", "Current member", true],
+    ["former", "Former member", true],
+    ["never", "Never a member", false],
+  ])("shows an ECFA answer of %s as chosen", (status, label, asked) => {
+    const sections = buildVettingSections({
+      ...vetting,
+      raw_data: {
+        ...(vetting.raw_data as Record<string, unknown>),
+        ecfa_member: status === "current",
+        ecfa_status: status,
+      },
+    } as VettingRow);
+
+    expect(
+      valueOf(
+        sections,
+        "External Relationships",
+        "ECFA or equivalent membership",
+      ),
+    ).toBe(label);
+    for (const followUp of [
+      "Accountability body",
+      "Membership ever lapsed or revoked",
+    ]) {
+      expect(
+        labelsOf(sections, "External Relationships").includes(followUp),
+      ).toBe(asked);
+    }
+  });
+
+  it("never reads an earlier No to ECFA as never a member", () => {
+    const sections = buildVettingSections({
+      ...vetting,
+      raw_data: { ecfa_member: false },
+    } as VettingRow);
+
+    expect(
+      valueOf(
+        sections,
+        "External Relationships",
+        "ECFA or equivalent membership",
+      ),
+    ).toBe("No (earlier wording: does not say former or never)");
   });
 
   it("omits blank optional answers entirely", () => {

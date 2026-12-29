@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { VettingForm } from "@/components/forms/vetting-form";
 import { type VettingFormValues } from "@/lib/vetting";
 import { completeVettingAnswers } from "@/lib/vetting-answers.fixture";
+import { EMPTY_INQUIRY_CONTEXT } from "@/lib/vetting-inquiry-context";
 
 /**
  * A Complete Application step refused by Next used to show an error beside
@@ -43,6 +44,7 @@ function renderStep(
       currentViewMode="ministry"
       initialStep={initialStep}
       initialValues={{ ...completeVettingAnswers, ...initialValues }}
+      inquiryContext={EMPTY_INQUIRY_CONTEXT}
       organizationId="org-pilot"
       readOnly={false}
       submittedAt={null}
@@ -71,7 +73,7 @@ beforeEach(() => {
 describe("a refused step says everything that is wrong", () => {
   it("lists each problem and marks each field, not just the first", async () => {
     const user = userEvent.setup();
-    const { container } = renderStep(0, {
+    const { container } = renderStep(1, {
       leader_conversion_narrative: "",
       leadership_conflict_notes: "",
     });
@@ -97,7 +99,7 @@ describe("a refused step says everything that is wrong", () => {
 
   it("refuses an answer that only fails a rule joining two fields", async () => {
     const user = userEvent.setup();
-    const { container } = renderStep(3, {
+    const { container } = renderStep(4, {
       overhead_expense_pct: 30,
       program_expense_pct: 80,
     });
@@ -118,7 +120,7 @@ describe("a refused step says everything that is wrong", () => {
 
   it("explains a missing number in plain words", async () => {
     const user = userEvent.setup();
-    const { container } = renderStep(3, {});
+    const { container } = renderStep(4, {});
 
     await user.clear(field(container, "program_expense_pct"));
     await user.click(screen.getByRole("button", { name: "Next" }));
@@ -133,7 +135,7 @@ describe("a refused step says everything that is wrong", () => {
 
   it("takes the ministry to a field from the summary, and clears once fixed", async () => {
     const user = userEvent.setup();
-    const { container } = renderStep(0, {
+    const { container } = renderStep(1, {
       leader_conversion_narrative: "E2E fixture: called while serving abroad.",
       leadership_conflict_notes: "",
     });
@@ -153,5 +155,21 @@ describe("a refused step says everything that is wrong", () => {
     await waitFor(() => expect(saveVettingDraft).toHaveBeenCalledOnce());
     expect(screen.queryByRole("alert")).toBeNull();
     expect(notes.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("takes the ministry to a Yes/No question too", async () => {
+    const user = userEvent.setup();
+    renderStep(1, { compensation_set_by_board: undefined });
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Choose Yes or No." }),
+    );
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("group", {
+        name: "Is the lead leader's compensation set by the board without their vote?",
+      }),
+    );
   });
 });

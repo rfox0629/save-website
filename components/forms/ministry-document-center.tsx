@@ -28,6 +28,11 @@ const DOCUMENT_TYPE_OPTIONS = [
   "Board Minutes",
   "Doctrinal Statement",
   "Budget",
+  "Conflict-of-interest Policy",
+  "Whistleblower Policy",
+  "Compensation Analysis",
+  "Gift Acceptance Policy",
+  "Strategic Plan",
   "Third-party Evaluation",
   "Other",
 ] as const;

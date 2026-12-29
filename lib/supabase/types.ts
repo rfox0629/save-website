@@ -1540,11 +1540,14 @@ export type Database = {
         Row: {
           additional_comments: string | null;
           application_id: string;
+          board_oversight_explanation: string | null;
+          board_oversight_rating: number | null;
           concerns: string | null;
           concerns_inconsistencies: string | null;
           growth_areas: string | null;
           id: string;
           internal_culture: string | null;
+          is_board_member: boolean | null;
           leader_character: string | null;
           org_leader_description: string | null;
           org_strengths: string | null;
@@ -1563,11 +1566,14 @@ export type Database = {
         Insert: {
           additional_comments?: string | null;
           application_id: string;
+          board_oversight_explanation?: string | null;
+          board_oversight_rating?: number | null;
           concerns?: string | null;
           concerns_inconsistencies?: string | null;
           growth_areas?: string | null;
           id?: string;
           internal_culture?: string | null;
+          is_board_member?: boolean | null;
           leader_character?: string | null;
           org_leader_description?: string | null;
           org_strengths?: string | null;
@@ -1586,11 +1592,14 @@ export type Database = {
         Update: {
           additional_comments?: string | null;
           application_id?: string;
+          board_oversight_explanation?: string | null;
+          board_oversight_rating?: number | null;
           concerns?: string | null;
           concerns_inconsistencies?: string | null;
           growth_areas?: string | null;
           id?: string;
           internal_culture?: string | null;
+          is_board_member?: boolean | null;
           leader_character?: string | null;
           org_leader_description?: string | null;
           org_strengths?: string | null;

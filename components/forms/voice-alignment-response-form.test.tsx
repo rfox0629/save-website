@@ -73,3 +73,33 @@ describe.each([
     expect(body[field]).toBe("With some caution");
   });
 });
+
+describe("the board member question (M-6)", () => {
+  const RATING = /empowered to challenge leadership/;
+
+  it("asks for a rating and an explanation only of a board member", async () => {
+    const user = userEvent.setup();
+    renderForm("internal");
+    const board = screen.getByRole("group", {
+      name: "Do you serve on the organization’s board?",
+    });
+
+    expect(within(board).queryAllByRole("radio", { checked: true })).toEqual(
+      [],
+    );
+    expect(screen.queryByRole("group", { name: RATING })).toBeNull();
+
+    await user.click(within(board).getByRole("radio", { name: "Yes" }));
+    expect(screen.getByRole("group", { name: RATING })).toBeTruthy();
+    expect(screen.getByLabelText("Please explain your rating.")).toBeTruthy();
+
+    await user.click(within(board).getByRole("radio", { name: "No" }));
+    expect(screen.queryByRole("group", { name: RATING })).toBeNull();
+  });
+
+  it("is not asked of an external respondent", () => {
+    renderForm("external");
+
+    expect(screen.queryByText(/serve on the organization’s board/)).toBeNull();
+  });
+});

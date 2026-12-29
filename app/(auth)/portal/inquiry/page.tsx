@@ -10,6 +10,7 @@ export default async function InquiryPage() {
       applicationStatus={draft.applicationStatus}
       canPreview={draft.canPreview}
       currentViewMode={draft.currentViewMode}
+      earlierRiskWording={draft.earlierRiskWording}
       initialValues={draft.initialValues}
       readOnly={draft.readOnly}
       submittedAt={draft.submittedAt}

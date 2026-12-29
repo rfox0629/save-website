@@ -458,3 +458,76 @@ export function RelationalDiligenceExceptionForm({
     </div>
   );
 }
+
+/**
+ * Records a reviewer's answer to one of the relocated questions, as an
+ * internal note under that question's section. A later answer is added beside
+ * the earlier one, never over it.
+ */
+export function DiligenceAnswerForm({
+  applicationId,
+  question,
+  recorded,
+  section,
+}: {
+  applicationId: string;
+  question: string;
+  recorded: boolean;
+  section: string;
+}) {
+  const { error, pending, run } = useAction();
+  const [note, setNote] = useState("");
+  const [open, setOpen] = useState(false);
+
+  if (!open) {
+    return (
+      <Btn
+        aria-label={`${recorded ? "Update answer" : "Record answer"}: ${question}`}
+        className="mt-2"
+        onClick={() => setOpen(true)}
+        size="sm"
+        variant="ghost"
+      >
+        {recorded ? "Update answer" : "Record answer"}
+      </Btn>
+    );
+  }
+
+  return (
+    <div className="mt-2 max-w-prose">
+      <Field label="What you learned, and how">
+        <Textarea
+          onChange={(event) => setNote(event.target.value)}
+          rows={3}
+          value={note}
+        />
+      </Field>
+      <div className="mt-2 flex gap-2">
+        <Btn
+          disabled={pending || !note.trim()}
+          onClick={async () => {
+            const saved = await run(
+              () =>
+                postJson(`/api/applications/${applicationId}/notes`, {
+                  note,
+                  section,
+                }),
+              "Unable to save the answer.",
+            );
+            if (saved) {
+              setNote("");
+              setOpen(false);
+            }
+          }}
+          size="sm"
+        >
+          {pending ? "Saving…" : "Save answer"}
+        </Btn>
+        <Btn onClick={() => setOpen(false)} size="sm" variant="ghost">
+          Cancel
+        </Btn>
+      </div>
+      <ErrorText>{error}</ErrorText>
+    </div>
+  );
+}

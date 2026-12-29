@@ -4,6 +4,11 @@ import {
   type InquiryFormValues,
 } from "@/lib/inquiry";
 
+/** An explanation belongs to a Yes; changing the answer to No clears it. */
+function explanation(answer: boolean | undefined, details: string | undefined) {
+  return answer === true ? (details?.trim() ?? null) : null;
+}
+
 /** A number the ministry left blank is stored as unanswered, never as 0. */
 function enteredNumberOrNull(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -54,6 +59,18 @@ export function mapDraftToPersistence(values: Partial<InquiryFormValues>) {
         countries: values.countries,
         doctrinal_statement_public: values.doctrinal_statement_public,
         files_990: values.files_990,
+        financial_investigation_details: explanation(
+          values.financial_investigation,
+          values.financial_investigation_details,
+        ),
+        legal_action_details: explanation(
+          values.legal_action,
+          values.legal_action_details,
+        ),
+        moral_failure_details: explanation(
+          values.moral_failure,
+          values.moral_failure_details,
+        ),
         annual_interactions: enteredNumberOrNull(values.annual_interactions),
         licensing_body: values.licensing_body,
         media_presence_url: values.media_presence_url,
@@ -101,6 +118,10 @@ export function mapDraftToPersistence(values: Partial<InquiryFormValues>) {
   };
 }
 
+function rawText(value: unknown) {
+  return typeof value === "string" ? value : undefined;
+}
+
 /**
  * Reads the answers kept in `inquiry_responses.raw_data` back into form
  * values when a draft is reopened. Anything of an unexpected type is left
@@ -145,6 +166,11 @@ export function normalizeLoadedRawData(
       typeof rawData?.licensing_body === "string"
         ? rawData.licensing_body
         : undefined,
+    financial_investigation_details: rawText(
+      rawData?.financial_investigation_details,
+    ),
+    legal_action_details: rawText(rawData?.legal_action_details),
+    moral_failure_details: rawText(rawData?.moral_failure_details),
     referral_source_other:
       typeof rawData?.referral_source_other === "string"
         ? rawData.referral_source_other

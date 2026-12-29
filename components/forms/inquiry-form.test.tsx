@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InquiryForm } from "@/components/forms/inquiry-form";
 import type { InquiryFormValues } from "@/lib/inquiry";
+import { RISK_QUESTIONS } from "@/lib/risk-disclosures";
 
 // The mocks echo both arguments back so the parameters are genuinely used and
 // `mock.calls` stays typed for the assertions below.
@@ -38,6 +39,7 @@ vi.mock("sonner", () => ({
 
 function renderForm(
   overrides: {
+    earlierRiskWording?: boolean;
     initialValues?: Partial<InquiryFormValues>;
     readOnly?: boolean;
   } = {},
@@ -48,6 +50,7 @@ function renderForm(
       applicationStatus="inquiry_submitted"
       canPreview={false}
       currentViewMode="ministry"
+      earlierRiskWording={overrides.earlierRiskWording}
       initialValues={overrides.initialValues ?? {}}
       readOnly={overrides.readOnly ?? false}
       submittedAt={null}
@@ -199,5 +202,38 @@ describe("InquiryForm step 1 completion", () => {
     expect(screen.queryByText(/received undefined/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Invalid input:/i)).not.toBeInTheDocument();
     expect(saveInquiryDraft).not.toHaveBeenCalled();
+  });
+});
+
+describe("a submitted inquiry's risk answers (M-4)", () => {
+  const answers = {
+    financial_investigation: false,
+    legal_action: false,
+    moral_failure: false,
+  };
+
+  it("never shows an earlier answer under the five-year question", () => {
+    renderForm({
+      earlierRiskWording: true,
+      initialValues: answers,
+      readOnly: true,
+    });
+
+    for (const { label, question } of RISK_QUESTIONS) {
+      expect(screen.queryByText(question)).toBeNull();
+      expect(
+        screen.getByText(
+          `${label} (answered before this question named a time period)`,
+        ),
+      ).toBeTruthy();
+    }
+  });
+
+  it("shows the five-year question for an answer given to it", () => {
+    renderForm({ initialValues: answers, readOnly: true });
+
+    for (const { question } of RISK_QUESTIONS) {
+      expect(screen.getByText(question)).toBeTruthy();
+    }
   });
 });

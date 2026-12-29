@@ -8,6 +8,7 @@ import {
   useTransition,
   type ChangeEvent,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import {
   FormProvider,
@@ -32,15 +33,26 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import type { ViewMode } from "@/lib/view-mode-shared";
 import {
+  RISK_DETAILS_LABEL,
+  RISK_DETAILS_MAX_LENGTH,
+  RISK_HELP,
+  RISK_QUESTIONS,
+} from "@/lib/risk-disclosures";
+import {
+  doctrinalDepthSchema,
+  ECFA_STATUS_OPTIONS,
+  financialStewardshipSchema,
+  governanceSchema,
+  leadershipCharacterSchema,
   type VettingDocumentType,
   type VettingFieldError,
   validateVettingStep,
   vettingDefaultValues,
-  vettingDocumentTypes,
   vettingStepFields,
   vettingStepTitles,
   type VettingFormValues,
 } from "@/lib/vetting";
+import type { InquiryContext } from "@/lib/vetting-inquiry-context";
 
 type UploadedDoc = {
   fileName: string;
@@ -54,6 +66,8 @@ type VettingFormProps = {
   currentViewMode: ViewMode;
   initialStep?: number;
   initialValues: Partial<VettingFormValues>;
+  /** The ministry's own inquiry answers, shown for it to check and reuse. */
+  inquiryContext: InquiryContext;
   organizationId: string | null;
   readOnly: boolean;
   /** Set inside a Platform Preview: navigation stays in the preview. */
@@ -70,13 +84,50 @@ const DOCUMENT_LABELS: Record<VettingDocumentType, string> = {
   board_minutes: "Board meeting minutes (last 2 years)",
   budget: "Board-approved budget",
   bylaws: "Current bylaws",
+  compensation_analysis:
+    "Compensation analysis used to set the leader's pay (if you have one)",
+  conflict_of_interest_policy: "Your conflict-of-interest policy",
   doctrinal_statement: "Doctrinal statement (if not publicly available)",
   form_990: "Most recent Form 990 (if applicable)",
+  gift_acceptance_policy:
+    "Gift acceptance policy, including non-cash gifts (if you have one)",
+  strategic_plan: "Strategic or multi-year plan (if you have one)",
+  third_party_evaluation: "The independent evaluation",
+  whistleblower_policy: "Your whistleblower policy",
 };
 
+const CORE_DOCUMENTS = [
+  "form_990",
+  "audit_review",
+  "budget",
+  "bylaws",
+  "board_minutes",
+  "doctrinal_statement",
+] as const satisfies readonly VettingDocumentType[];
+
+/** Each document is asked for on the step whose answer it supports. */
 const STEP_DOCUMENT_FIELDS: Record<number, readonly VettingDocumentType[]> = {
-  7: vettingDocumentTypes,
+  3: ["conflict_of_interest_policy", "whistleblower_policy"],
+  4: ["compensation_analysis", "gift_acceptance_policy"],
+  5: ["third_party_evaluation", "strategic_plan"],
+  7: CORE_DOCUMENTS,
 };
+
+const DOCUMENT_HINT =
+  "PDF, up to 10MB. You can also add it later under Documents.";
+
+/** The choices the schema accepts, so the form can never offer another. */
+const LEADERSHIP = {
+  decision_making_model:
+    leadershipCharacterSchema.shape.decision_making_model.options,
+  leader_accountability:
+    leadershipCharacterSchema.shape.leader_accountability.options,
+  leader_marital_status:
+    leadershipCharacterSchema.shape.leader_marital_status.options,
+};
+
+const RESTRICTED_FUNDS_FOLLOW_UP =
+  "A SAVE reviewer will ask you about your answer on restricted funds.";
 
 const REFERENCE_ROWS = [1, 2, 3] as const;
 const PARTNER_ROWS = [1, 2] as const;
@@ -205,6 +256,7 @@ const TextInput = forwardRef<
   return (
     <>
       <input
+        id={props.name}
         {...props}
         {...errorProps(error, props["aria-describedby"])}
         ref={ref}
@@ -225,6 +277,7 @@ const SelectInput = forwardRef<
   return (
     <>
       <select
+        id={props.name}
         {...props}
         {...errorProps(error, props["aria-describedby"])}
         ref={ref}
@@ -240,6 +293,18 @@ const SelectInput = forwardRef<
   );
 });
 
+function Options({ values }: { values: readonly string[] }) {
+  return (
+    <>
+      {values.map((value) => (
+        <option key={value} value={value}>
+          {value}
+        </option>
+      ))}
+    </>
+  );
+}
+
 const TextArea = forwardRef<
   HTMLTextAreaElement,
   React.TextareaHTMLAttributes<HTMLTextAreaElement> & {
@@ -251,6 +316,7 @@ const TextArea = forwardRef<
   return (
     <>
       <textarea
+        id={props.name}
         {...props}
         {...errorProps(error, props["aria-describedby"])}
         ref={ref}
@@ -288,7 +354,9 @@ function RatingInput({
         {...errorProps(error, undefined)}
         aria-labelledby={labelledBy}
         className="grid grid-cols-5 gap-2 rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] p-1"
+        id={groupId(name)}
         role="group"
+        tabIndex={-1}
       >
         {[1, 2, 3, 4, 5].map((option) => (
           <button
@@ -319,7 +387,8 @@ function StepHeader({ currentStep }: { currentStep: number }) {
     <div className="rounded-[28px] border border-[#D8D1C3] bg-white px-6 py-5 shadow-[0_18px_40px_rgba(26,68,128,0.06)]">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <p className="text-sm font-semibold uppercase tracking-[0.3em] text-[#7088A5]">
-          Step {currentStep + 1} of 8. {vettingStepTitles[currentStep]}
+          Step {currentStep + 1} of {vettingStepTitles.length}.{" "}
+          {vettingStepTitles[currentStep]}
         </p>
         <p className="text-sm text-[#7088A5]">
           Draft saves on every Next click
@@ -335,36 +404,163 @@ function StepHeader({ currentStep }: { currentStep: number }) {
   );
 }
 
-function RadioGroup({
-  disabled = false,
-  labels = ["No", "Yes"],
-  onChange,
-  value,
+/** Fields answered Yes or No. */
+type YesNoField = {
+  [K in keyof VettingFormValues]-?: NonNullable<
+    VettingFormValues[K]
+  > extends boolean
+    ? K
+    : never;
+}[keyof VettingFormValues];
+
+/** Where a group of buttons is focused from the step's error summary. */
+function groupId(name: keyof VettingFormValues) {
+  return `${name}-group`;
+}
+
+/** One question across half the step's width, or all of it. */
+function Question({
+  children,
+  hint,
+  label,
+  name,
+  wide = false,
 }: {
-  disabled?: boolean;
-  labels?: [string, string];
-  onChange: (value: boolean) => void;
-  value?: boolean;
+  children: ReactNode;
+  hint?: string;
+  label: string;
+  name: keyof VettingFormValues;
+  wide?: boolean;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] p-1">
-      {[false, true].map((option, index) => (
+    <div className={`space-y-2 ${wide ? "md:col-span-2" : ""}`}>
+      <label className="text-sm font-medium" htmlFor={name}>
+        {label}
+      </label>
+      {hint ? <p className="text-xs leading-5 text-[#7088A5]">{hint}</p> : null}
+      {children}
+    </div>
+  );
+}
+
+/** A question answered Yes or No, with its own error beside it. */
+function YesNoQuestion({
+  children,
+  label,
+  name,
+  readOnly,
+  wide = false,
+}: {
+  /** Asked only after this answer, such as "please explain". */
+  children?: ReactNode;
+  label: string;
+  name: YesNoField;
+  readOnly: boolean;
+  wide?: boolean;
+}) {
+  const { setValue, watch } = useFormContext<VettingFormValues>();
+  const error = useFieldError(name);
+  const value = watch(name);
+
+  return (
+    <div className={`space-y-2 ${wide ? "md:col-span-2" : ""}`}>
+      <p className="text-sm font-medium" id={`${name}-label`}>
+        {label}
+      </p>
+      <div
+        {...errorProps(error, undefined)}
+        aria-labelledby={`${name}-label`}
+        className="grid grid-cols-2 gap-2 rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] p-1"
+        id={groupId(name)}
+        role="group"
+        tabIndex={-1}
+      >
+        {[false, true].map((option) => (
+          <button
+            aria-pressed={value === option}
+            className={`rounded-[14px] px-4 py-2 text-sm font-semibold transition ${
+              value === option
+                ? "bg-[#1A4480] text-white"
+                : "text-[#7088A5] hover:bg-[#F4EFE4]"
+            } ${readOnly ? "cursor-not-allowed opacity-70" : ""}`}
+            disabled={readOnly}
+            key={String(option)}
+            onClick={() => setValue(name, option)}
+            type="button"
+          >
+            {option ? "Yes" : "No"}
+          </button>
+        ))}
+      </div>
+      <FieldError id={error.errorId} message={error.message} />
+      {children}
+    </div>
+  );
+}
+
+/**
+ * What the ministry already said in its inquiry, beside the question it
+ * answers. It is shown, never filled in: it becomes an answer only when the
+ * ministry uses it, and can be edited afterwards.
+ */
+function FromInquiry({
+  children,
+  onUse,
+  useLabel = "Use this answer",
+}: {
+  children: ReactNode;
+  /** Left out once the question has an answer, so nothing is overwritten. */
+  onUse?: () => void;
+  useLabel?: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-[#C9BA98] bg-[#FFF8E8] px-4 py-3 text-sm leading-6 text-[#1A4480]">
+      <p className="break-words">
+        <span className="font-semibold">From your inquiry:</span> {children}
+      </p>
+      {onUse ? (
         <button
-          className={`rounded-[14px] px-4 py-2 text-sm font-semibold transition ${
-            value === option
-              ? "bg-[#1A4480] text-white"
-              : "text-[#7088A5] hover:bg-[#F4EFE4]"
-          } ${disabled ? "cursor-not-allowed opacity-70" : ""}`}
-          aria-pressed={value === option}
-          disabled={disabled}
-          key={String(option)}
-          onClick={() => onChange(option)}
+          className="mt-1 py-1 font-semibold underline underline-offset-4"
+          onClick={onUse}
           type="button"
         >
-          {labels[index]}
+          {useLabel}
         </button>
-      ))}
+      ) : null}
     </div>
+  );
+}
+
+/** Stored answers, listed for the ministry to read. */
+function AnswerList({
+  rows,
+  title,
+}: {
+  rows: { label: string; value: string }[];
+  title: string;
+}) {
+  return (
+    <details
+      className="rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3"
+      open
+    >
+      <summary className="cursor-pointer text-sm font-semibold text-[#1A4480]">
+        {title}
+      </summary>
+      <dl className="mt-2 divide-y divide-[#E8E0D3] text-sm leading-6">
+        {rows.map((row) => (
+          <div
+            className="grid gap-x-4 py-2 sm:grid-cols-[1fr_1.2fr]"
+            key={row.label}
+          >
+            <dt className="text-[#7088A5]">{row.label}</dt>
+            <dd className="min-w-0 whitespace-pre-line break-words text-[#1A4480]">
+              {row.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }
 
@@ -430,6 +626,7 @@ export function VettingForm({
   currentViewMode,
   initialStep = 0,
   initialValues,
+  inquiryContext,
   organizationId,
   previewNav,
   readOnly,
@@ -459,8 +656,20 @@ export function VettingForm({
   const familyOnBoard = form.watch("family_on_board");
   const recentDeficit = form.watch("recent_deficit");
   const negativePress = form.watch("negative_press");
-  const ecfaMember = form.watch("ecfa_member");
   const restrictedFundsMisused = form.watch("restricted_funds_misused");
+  const ecfaStatus = form.watch("ecfa_status");
+  const everEcfaMember = ecfaStatus === "current" || ecfaStatus === "former";
+  const { boardSize, fundingRationale, keyMetric, leadName, peopleReached } =
+    inquiryContext;
+  const outputUnanswered =
+    !Number.isFinite(form.watch("primary_output_count")) &&
+    !form.watch("primary_output_unit")?.trim();
+
+  const focusField = (field: VettingFieldError["field"]) => {
+    form.setFocus(field as FieldPath<VettingFormValues>);
+    // Yes/No and rating buttons are not registered inputs: focus the group.
+    document.getElementById(groupId(field))?.focus();
+  };
 
   useEffect(() => {
     if (!processingVisible || !applicationId) {
@@ -563,9 +772,9 @@ export function VettingForm({
     }
   };
 
-  // A document persists as soon as it is chosen. Step 8 has no Next button, so
-  // waiting for a step advance meant nothing on that step reached SAVE until
-  // final Submit, and a reload discarded it.
+  // A document persists as soon as it is chosen. The last step has no Next
+  // button, so waiting for a step advance meant nothing on that step reached
+  // SAVE until final Submit, and a reload discarded it.
   const updatePendingFile =
     (field: VettingDocumentType) => (event: ChangeEvent<HTMLInputElement>) => {
       const file = event.target.files?.[0] ?? null;
@@ -801,12 +1010,19 @@ export function VettingForm({
 
     return (
       <div className="space-y-2" key={field}>
-        <label className="text-sm font-medium text-[#1A4480]">
+        <label
+          className="text-sm font-medium text-[#1A4480]"
+          htmlFor={`document-${field}`}
+        >
           {DOCUMENT_LABELS[field]}
         </label>
+        {!readOnly ? (
+          <p className="text-xs leading-5 text-[#7088A5]">{DOCUMENT_HINT}</p>
+        ) : null}
         <TextInput
           accept="application/pdf"
           disabled={readOnly}
+          id={`document-${field}`}
           onChange={updatePendingFile(field)}
           type="file"
         />
@@ -824,6 +1040,12 @@ export function VettingForm({
       </div>
     );
   };
+
+  /** The document an answer asks for; one already sent is always shown. */
+  const renderDocumentWhen = (asked: unknown, field: VettingDocumentType) =>
+    asked === true || uploadedDocuments[field]
+      ? renderDocumentField(field)
+      : null;
 
   return (
     <main className="min-h-screen bg-[#F9F6F0] px-6 py-10 text-[#1A4480]">
@@ -858,8 +1080,7 @@ export function VettingForm({
 
             {restrictedFundsMisused ? (
               <div className="mt-6 rounded-2xl border border-[#D98C8C] bg-[#FFF1F1] px-4 py-3 text-sm text-[#9B2C2C]">
-                This will be reviewed carefully by our team. Please explain in
-                the notes field.
+                {RESTRICTED_FUNDS_FOLLOW_UP}
               </div>
             ) : null}
           </aside>
@@ -872,125 +1093,206 @@ export function VettingForm({
           >
             <div className="space-y-6">
               {(readOnly || currentStep === 0) && (
-                <div className="grid gap-5 md:grid-cols-2">
-                  <div className="rounded-[24px] border border-[#D8D1C3] bg-[#FFFDF8] px-5 py-4 md:col-span-2">
-                    <p className="text-sm font-semibold text-[#1A4480]">
+                <div className="space-y-6">
+                  <div className="space-y-2 rounded-[24px] border border-[#D8D1C3] bg-[#FFFDF8] px-5 py-4 text-sm leading-7 text-[#4F6357]">
+                    <p className="font-semibold text-[#1A4480]">
                       How SAVE uses your answers
                     </p>
-                    <p className="mt-2 text-sm leading-7 text-[#4F6357]">
+                    <p>
                       SAVE staff review everything you submit here. Your answers
                       inform SAVE&apos;s assessment across six categories and
-                      may identify areas for reviewer follow-up. SAVE also uses
-                      AI-assisted analysis to help summarize submitted materials
-                      for reviewers; an AI summary is not the assessment itself.
-                      SAVE may contact the references you provide and conducts
+                      may identify areas for reviewer follow-up. SAVE may
+                      contact the references you provide and conducts
                       independent checks using public information. Your
                       submitted information, findings, and reviewer notes remain
                       within the SAVE review process unless information is
                       included in an approved donor-facing SAVE Brief.
                     </p>
+                    <p>
+                      SAVE uses AI to help its staff summarize what you submit,
+                      read some of your documents and search public information.
+                      What AI produces is a working aid for staff. SAVE&apos;s
+                      reviewers, not AI, make every assessment decision.
+                    </p>
                   </div>
-                  <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-medium">
-                      Briefly describe the lead pastor or executive
-                      director&apos;s call to ministry
-                    </label>
+
+                  {inquiryContext.sections.length > 0 ? (
+                    <section className="space-y-3">
+                      <h2 className="text-lg font-semibold">
+                        What you told us in your inquiry
+                      </h2>
+                      <p className="text-sm leading-6 text-[#4F6357]">
+                        These answers carry over, so this application does not
+                        ask for them again. Your inquiry stays on record as you
+                        submitted it.
+                      </p>
+                      {inquiryContext.sections.map((section) => (
+                        <AnswerList
+                          key={section.title}
+                          rows={section.rows}
+                          title={section.title}
+                        />
+                      ))}
+                    </section>
+                  ) : null}
+
+                  <YesNoQuestion
+                    label="Are your inquiry answers still accurate?"
+                    name="inquiry_still_accurate"
+                    readOnly={readOnly}
+                  >
+                    {form.watch("inquiry_still_accurate") === false ? (
+                      <Question
+                        hint="Say which answer has changed and what it should be now. A SAVE reviewer reads this beside your inquiry."
+                        label="What has changed?"
+                        name="inquiry_changes"
+                      >
+                        <TextArea
+                          maxLength={1500}
+                          readOnly={readOnly}
+                          {...form.register("inquiry_changes")}
+                        />
+                      </Question>
+                    ) : null}
+                  </YesNoQuestion>
+
+                  {inquiryContext.riskReconfirmation ? (
+                    <section className="space-y-5 rounded-[24px] border border-[#D8D1C3] px-5 py-5">
+                      <div className="space-y-1">
+                        <h2 className="text-lg font-semibold">
+                          Three questions to answer again
+                        </h2>
+                        <p className="text-sm leading-6 text-[#4F6357]">
+                          Your inquiry asked these without naming a time period.
+                          Please answer them for the last five years. Your
+                          earlier answers stay on record as you gave them.{" "}
+                          {RISK_HELP}
+                        </p>
+                      </div>
+                      {RISK_QUESTIONS.map(
+                        ({ detailsField, field, question }) => {
+                          const recent = `recent_${field}` as const;
+                          const details = `recent_${detailsField}` as const;
+
+                          return (
+                            <YesNoQuestion
+                              key={field}
+                              label={question}
+                              name={recent}
+                              readOnly={readOnly}
+                            >
+                              {form.watch(recent) ? (
+                                <Question
+                                  label={RISK_DETAILS_LABEL}
+                                  name={details}
+                                >
+                                  <TextArea
+                                    maxLength={RISK_DETAILS_MAX_LENGTH}
+                                    readOnly={readOnly}
+                                    {...form.register(details)}
+                                  />
+                                </Question>
+                              ) : null}
+                            </YesNoQuestion>
+                          );
+                        },
+                      )}
+                    </section>
+                  ) : null}
+
+                  {inquiryContext.earlierAnswers.length > 0 ? (
+                    <section className="space-y-3">
+                      <p className="text-sm leading-6 text-[#4F6357]">
+                        This application no longer asks the questions below. The
+                        answers you gave stay on record for SAVE&apos;s
+                        reviewers.
+                      </p>
+                      <AnswerList
+                        rows={inquiryContext.earlierAnswers}
+                        title="Your earlier answers"
+                      />
+                    </section>
+                  ) : null}
+                </div>
+              )}
+
+              {(readOnly || currentStep === 1) && (
+                <div className="grid gap-5 md:grid-cols-2">
+                  <Question
+                    label="Briefly describe the lead pastor or executive director's call to ministry"
+                    name="leader_conversion_narrative"
+                    wide
+                  >
                     <TextArea
                       maxLength={750}
                       readOnly={readOnly}
                       {...form.register("leader_conversion_narrative")}
                     />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Leader Marital Status
-                    </label>
+                  </Question>
+                  <Question
+                    label="Leader Marital Status"
+                    name="leader_marital_status"
+                  >
                     <SelectInput
                       disabled={readOnly}
                       {...form.register("leader_marital_status")}
                     >
-                      {[
-                        "Married and stable",
-                        "Single",
-                        "Widowed",
-                        "Divorced, prior to ministry",
-                        "Divorced, during ministry",
-                      ].map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
+                      <Options values={LEADERSHIP.leader_marital_status} />
                     </SelectInput>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Leader Accountability
-                    </label>
+                  </Question>
+                  <Question
+                    label="Leader Accountability"
+                    name="leader_accountability"
+                  >
                     <SelectInput
                       disabled={readOnly}
                       {...form.register("leader_accountability")}
                     >
-                      {["Yes, formal structure", "Yes, informal", "No"].map(
-                        (option) => (
-                          <option key={option} value={option}>
-                            {option}
-                          </option>
-                        ),
-                      )}
+                      <Options values={LEADERSHIP.leader_accountability} />
                     </SelectInput>
-                  </div>
-                  <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-medium">
-                      Decision-Making Model
-                    </label>
+                  </Question>
+                  <Question
+                    label="Decision-Making Model"
+                    name="decision_making_model"
+                    wide
+                  >
                     <SelectInput
                       disabled={readOnly}
                       {...form.register("decision_making_model")}
                     >
-                      {[
-                        "Lead pastor unilaterally",
-                        "Lead pastor with staff input",
-                        "Board approval required",
-                        "Congregational vote",
-                        "Elder plurality",
-                      ].map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
+                      <Options values={LEADERSHIP.decision_making_model} />
                     </SelectInput>
-                  </div>
-                  <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-medium">
-                      Is the lead leader&apos;s compensation set by the board
-                      without their vote?
-                    </label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      onChange={(value) =>
-                        form.setValue("compensation_set_by_board", value)
-                      }
-                      value={form.watch("compensation_set_by_board")}
-                    />
-                  </div>
-                  <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-medium">
-                      Describe any significant leadership conflict in the last 3
-                      years and how it was resolved. If none, write
-                      &quot;None.&quot;
-                    </label>
+                  </Question>
+                  <YesNoQuestion
+                    label="Is the lead leader's compensation set by the board without their vote?"
+                    name="compensation_set_by_board"
+                    readOnly={readOnly}
+                    wide
+                  />
+                  <Question
+                    label={
+                      'Describe any significant leadership conflict in the last 3 years and how it was resolved. If none, write "None."'
+                    }
+                    name="leadership_conflict_notes"
+                    wide
+                  >
                     <TextArea
                       maxLength={750}
                       readOnly={readOnly}
                       {...form.register("leadership_conflict_notes")}
                     />
-                  </div>
+                  </Question>
                   <div className="space-y-2 md:col-span-2">
                     <p
                       className="text-sm font-medium"
                       id="board_confrontation_willingness-label"
                     >
                       Board confrontation willingness
+                    </p>
+                    <p className="text-xs leading-5 text-[#7088A5]">
+                      Your view as the ministry&apos;s leadership. SAVE asks
+                      board members about this separately and in confidence, as
+                      part of Voice Alignment.
                     </p>
                     <RatingInput
                       disabled={readOnly}
@@ -1001,7 +1303,7 @@ export function VettingForm({
                       }
                       value={form.watch("board_confrontation_willingness")}
                     />
-                    <div className="flex justify-between text-xs text-[#7088A5]">
+                    <div className="flex justify-between gap-4 text-xs text-[#7088A5]">
                       <span>1 = No mechanism exists</span>
                       <span>5 = Demonstrated history of accountability</span>
                     </div>
@@ -1009,104 +1311,71 @@ export function VettingForm({
                 </div>
               )}
 
-              {(readOnly || currentStep === 1) && (
+              {(readOnly || currentStep === 2) && (
                 <div className="grid gap-5 md:grid-cols-2">
-                  <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-medium">
-                      Are staff required to affirm your doctrinal statement
-                      annually?
-                    </label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      onChange={(value) =>
-                        form.setValue("doctrinal_affirmation_required", value)
-                      }
-                      value={form.watch("doctrinal_affirmation_required")}
-                    />
-                  </div>
-                  <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-medium">
-                      How is the gospel presented in your primary outreach?
-                    </label>
+                  <YesNoQuestion
+                    label="Are staff required to affirm your doctrinal statement annually?"
+                    name="doctrinal_affirmation_required"
+                    readOnly={readOnly}
+                    wide
+                  />
+                  <Question
+                    label="How is the gospel presented in your primary outreach?"
+                    name="gospel_presentation"
+                    wide
+                  >
                     <TextArea
                       maxLength={500}
                       readOnly={readOnly}
                       {...form.register("gospel_presentation")}
                     />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Syncretism Practice
-                    </label>
+                  </Question>
+                  <Question
+                    label="Syncretism Practice"
+                    name="syncretism_practice"
+                  >
                     <SelectInput
                       disabled={readOnly}
                       {...form.register("syncretism_practice")}
                     >
-                      {[
-                        "Never",
-                        "Occasionally for relational purposes",
-                        "Yes, as part of our model",
-                      ].map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
+                      <Options
+                        values={
+                          doctrinalDepthSchema.shape.syncretism_practice.options
+                        }
+                      />
                     </SelectInput>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Is your ministry&apos;s position on marriage and sexuality
-                      publicly stated?
-                    </label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      onChange={(value) =>
-                        form.setValue("marriage_sexuality_public", value)
-                      }
-                      value={form.watch("marriage_sexuality_public")}
-                    />
-                  </div>
+                  </Question>
+                  <YesNoQuestion
+                    label="Is your ministry's position on marriage and sexuality publicly stated?"
+                    name="marriage_sexuality_public"
+                    readOnly={readOnly}
+                  />
                   {(readOnly || marriageSexualityPublic) && (
-                    <div className="space-y-2 md:col-span-2">
-                      <label className="text-sm font-medium">
-                        Marriage and Sexuality URL
-                      </label>
+                    <Question
+                      label="Marriage and Sexuality URL"
+                      name="marriage_sexuality_url"
+                      wide
+                    >
                       <TextInput
                         readOnly={readOnly}
                         {...form.register("marriage_sexuality_url")}
                       />
-                    </div>
+                    </Question>
                   )}
-                  <div className="space-y-2 md:col-span-2">
-                    <p
-                      className="text-sm font-medium"
-                      id="doctrinal_clarity_self_score-label"
-                    >
-                      Doctrinal clarity self score
-                    </p>
-                    <RatingInput
-                      disabled={readOnly}
-                      labelledBy="doctrinal_clarity_self_score-label"
-                      name="doctrinal_clarity_self_score"
-                      onChange={(value) =>
-                        form.setValue("doctrinal_clarity_self_score", value)
-                      }
-                      value={form.watch("doctrinal_clarity_self_score")}
-                    />
-                    <div className="flex justify-between text-xs text-[#7088A5]">
-                      <span>1 = Not addressed publicly</span>
-                      <span>5 = Clearly stated everywhere</span>
-                    </div>
-                  </div>
                 </div>
               )}
 
-              {(readOnly || currentStep === 2) && (
+              {(readOnly || currentStep === 3) && (
                 <div className="grid gap-5 md:grid-cols-2">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      How many board members are independent?
-                    </label>
+                  {!readOnly && boardSize !== null ? (
+                    <div className="md:col-span-2">
+                      <FromInquiry>board size, {boardSize}.</FromInquiry>
+                    </div>
+                  ) : null}
+                  <Question
+                    label="How many board members are independent?"
+                    name="independent_board_count"
+                  >
                     <TextInput
                       readOnly={readOnly}
                       type="number"
@@ -1114,313 +1383,299 @@ export function VettingForm({
                         valueAsNumber: true,
                       })}
                     />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Board Meeting Frequency
-                    </label>
+                  </Question>
+                  <Question
+                    label="Board Meeting Frequency"
+                    name="board_meeting_frequency"
+                  >
                     <SelectInput
                       disabled={readOnly}
                       {...form.register("board_meeting_frequency")}
                     >
-                      {[
-                        "Monthly",
-                        "Quarterly",
-                        "Semi-annually",
-                        "Annually",
-                        "Irregularly",
-                      ].map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
+                      <Options
+                        values={
+                          governanceSchema.shape.board_meeting_frequency.options
+                        }
+                      />
                     </SelectInput>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Conflict of Interest Policy
-                    </label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      onChange={(value) =>
-                        form.setValue("conflict_of_interest_policy", value)
-                      }
-                      value={form.watch("conflict_of_interest_policy")}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Whistleblower Policy
-                    </label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      onChange={(value) =>
-                        form.setValue("whistleblower_policy", value)
-                      }
-                      value={form.watch("whistleblower_policy")}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Does the board conduct a formal annual review of the
-                      executive director?
-                    </label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      onChange={(value) =>
-                        form.setValue("annual_ed_review", value)
-                      }
-                      value={form.watch("annual_ed_review")}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Are any family members of the lead leader on the board?
-                    </label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      onChange={(value) =>
-                        form.setValue("family_on_board", value)
-                      }
-                      value={form.watch("family_on_board")}
-                    />
-                  </div>
+                  </Question>
+                  <YesNoQuestion
+                    label="Conflict of Interest Policy"
+                    name="conflict_of_interest_policy"
+                    readOnly={readOnly}
+                  >
+                    {renderDocumentWhen(
+                      form.watch("conflict_of_interest_policy"),
+                      "conflict_of_interest_policy",
+                    )}
+                  </YesNoQuestion>
+                  <YesNoQuestion
+                    label="Whistleblower Policy"
+                    name="whistleblower_policy"
+                    readOnly={readOnly}
+                  >
+                    {renderDocumentWhen(
+                      form.watch("whistleblower_policy"),
+                      "whistleblower_policy",
+                    )}
+                  </YesNoQuestion>
+                  <YesNoQuestion
+                    label="Does the board conduct a formal annual review of the executive director?"
+                    name="annual_ed_review"
+                    readOnly={readOnly}
+                  />
+                  <YesNoQuestion
+                    label="Are any family members of the lead leader on the board?"
+                    name="family_on_board"
+                    readOnly={readOnly}
+                  />
                   {(readOnly || familyOnBoard) && (
-                    <div className="space-y-2 md:col-span-2">
-                      <label className="text-sm font-medium">
-                        Family on Board Relationship
-                      </label>
+                    <Question
+                      label="Family on Board Relationship"
+                      name="family_on_board_relationship"
+                      wide
+                    >
                       <TextInput
                         readOnly={readOnly}
                         {...form.register("family_on_board_relationship")}
                       />
-                    </div>
+                    </Question>
                   )}
-                  <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-medium">
-                      Describe any board member turnover in the last 3 years and
-                      the reason. If none, write &quot;None.&quot;
-                    </label>
+                  <Question
+                    label="Board turnover in the last 3 years, and the reasons (optional)"
+                    name="board_turnover_notes"
+                    wide
+                  >
                     <TextArea
                       maxLength={500}
                       readOnly={readOnly}
                       {...form.register("board_turnover_notes")}
                     />
-                  </div>
-                </div>
-              )}
-
-              {(readOnly || currentStep === 3) && (
-                <div className="grid gap-5 md:grid-cols-2">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Program Expense Percentage
-                    </label>
-                    <TextInput
-                      readOnly={readOnly}
-                      type="number"
-                      {...form.register("program_expense_pct", {
-                        valueAsNumber: true,
-                      })}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Overhead Expense Percentage
-                    </label>
-                    <TextInput
-                      readOnly={readOnly}
-                      type="number"
-                      {...form.register("overhead_expense_pct", {
-                        valueAsNumber: true,
-                      })}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Reserve Fund Level
-                    </label>
-                    <SelectInput
-                      disabled={readOnly}
-                      {...form.register("reserve_fund_level")}
-                    >
-                      {[
-                        "No reserve fund",
-                        "Less than 3 months operating",
-                        "3–6 months",
-                        "6–12 months",
-                        "Over 12 months",
-                      ].map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
-                    </SelectInput>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Executive Salary Benchmark
-                    </label>
-                    <SelectInput
-                      disabled={readOnly}
-                      {...form.register("exec_salary_benchmark")}
-                    >
-                      {[
-                        "Significantly below peer benchmark",
-                        "At benchmark",
-                        "Above benchmark",
-                        "Unknown",
-                      ].map((option) => (
-                        <option key={option} value={option}>
-                          {option}
-                        </option>
-                      ))}
-                    </SelectInput>
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Has your organization operated at a deficit in the last 3
-                      years?
-                    </label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      onChange={(value) =>
-                        form.setValue("recent_deficit", value)
-                      }
-                      value={form.watch("recent_deficit")}
-                    />
-                  </div>
-                  {(readOnly || recentDeficit) && (
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">
-                        Deficit Explanation
-                      </label>
-                      <TextArea
-                        maxLength={250}
-                        readOnly={readOnly}
-                        {...form.register("deficit_explanation")}
-                      />
-                    </div>
-                  )}
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Are donor-restricted funds tracked separately?
-                    </label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      onChange={(value) =>
-                        form.setValue("restricted_funds_tracked", value)
-                      }
-                      value={form.watch("restricted_funds_tracked")}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Have restricted funds ever been used for another purpose?
-                    </label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      onChange={(value) =>
-                        form.setValue("restricted_funds_misused", value)
-                      }
-                      value={form.watch("restricted_funds_misused")}
-                    />
-                  </div>
-                  {restrictedFundsMisused ? (
-                    <div className="rounded-2xl border border-[#D98C8C] bg-[#FFF1F1] px-4 py-3 text-sm text-[#9B2C2C] md:col-span-2">
-                      This will be reviewed carefully by our team. Please
-                      explain in the notes field.
-                    </div>
-                  ) : null}
-                  <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-medium">
-                      Does your organization accept cryptocurrency or non-cash
-                      asset donations?
-                    </label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      onChange={(value) =>
-                        form.setValue("crypto_policy", value)
-                      }
-                      value={form.watch("crypto_policy")}
-                    />
-                  </div>
+                  </Question>
                 </div>
               )}
 
               {(readOnly || currentStep === 4) && (
                 <div className="grid gap-5 md:grid-cols-2">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Primary Output Count
-                    </label>
-                    <TextInput
-                      readOnly={readOnly}
-                      type="number"
-                      {...form.register("primary_output_count", {
-                        valueAsNumber: true,
-                      })}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Primary Output Unit
-                    </label>
-                    <TextInput
-                      readOnly={readOnly}
-                      {...form.register("primary_output_unit")}
-                      placeholder="e.g. people discipled"
-                    />
-                  </div>
-                  <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-medium">
-                      Describe your ministry&apos;s theory of change
-                    </label>
+                  <fieldset className="md:col-span-2">
+                    <legend className="text-sm font-medium">
+                      What share of your expenses goes to programs, and what
+                      share to overhead?
+                    </legend>
+                    <p className="mt-1 text-xs leading-5 text-[#7088A5]">
+                      Whole-number percentages that add up to 100 or less.
+                    </p>
+                    <div className="mt-3 grid gap-5 md:grid-cols-2">
+                      <Question label="Program (%)" name="program_expense_pct">
+                        <TextInput
+                          readOnly={readOnly}
+                          type="number"
+                          {...form.register("program_expense_pct", {
+                            valueAsNumber: true,
+                          })}
+                        />
+                      </Question>
+                      <Question
+                        label="Overhead (%)"
+                        name="overhead_expense_pct"
+                      >
+                        <TextInput
+                          readOnly={readOnly}
+                          type="number"
+                          {...form.register("overhead_expense_pct", {
+                            valueAsNumber: true,
+                          })}
+                        />
+                      </Question>
+                    </div>
+                  </fieldset>
+                  <Question
+                    label="Reserve Fund Level"
+                    name="reserve_fund_level"
+                    wide
+                  >
+                    <SelectInput
+                      disabled={readOnly}
+                      {...form.register("reserve_fund_level")}
+                    >
+                      <Options
+                        values={
+                          financialStewardshipSchema.shape.reserve_fund_level
+                            .options
+                        }
+                      />
+                    </SelectInput>
+                  </Question>
+                  <YesNoQuestion
+                    label="Has your organization operated at a deficit in the last 3 years?"
+                    name="recent_deficit"
+                    readOnly={readOnly}
+                    wide
+                  >
+                    {readOnly || recentDeficit ? (
+                      <Question
+                        label="Deficit Explanation"
+                        name="deficit_explanation"
+                      >
+                        <TextArea
+                          maxLength={250}
+                          readOnly={readOnly}
+                          {...form.register("deficit_explanation")}
+                        />
+                      </Question>
+                    ) : null}
+                  </YesNoQuestion>
+                  <YesNoQuestion
+                    label="Are donor-restricted funds tracked separately?"
+                    name="restricted_funds_tracked"
+                    readOnly={readOnly}
+                  />
+                  <YesNoQuestion
+                    label="Have restricted funds ever been used for another purpose?"
+                    name="restricted_funds_misused"
+                    readOnly={readOnly}
+                  />
+                  {restrictedFundsMisused ? (
+                    <div className="rounded-2xl border border-[#D98C8C] bg-[#FFF1F1] px-4 py-3 text-sm text-[#9B2C2C] md:col-span-2">
+                      {RESTRICTED_FUNDS_FOLLOW_UP}
+                    </div>
+                  ) : null}
+                  {renderDocumentWhen(!readOnly, "compensation_analysis")}
+                  {renderDocumentWhen(!readOnly, "gift_acceptance_policy")}
+                </div>
+              )}
+
+              {(readOnly || currentStep === 5) && (
+                <div className="grid gap-5 md:grid-cols-2">
+                  <fieldset className="space-y-3 md:col-span-2">
+                    <legend className="text-sm font-medium">
+                      What is your ministry&apos;s primary output: how many, and
+                      of what?
+                    </legend>
+                    {!readOnly && (peopleReached !== null || keyMetric) ? (
+                      <FromInquiry
+                        onUse={
+                          peopleReached !== null && outputUnanswered
+                            ? () => {
+                                form.setValue(
+                                  "primary_output_count",
+                                  peopleReached,
+                                );
+                                form.setValue(
+                                  "primary_output_unit",
+                                  "people reached",
+                                );
+                              }
+                            : undefined
+                        }
+                      >
+                        {[
+                          peopleReached !== null
+                            ? `${peopleReached.toLocaleString("en-US")} unique people reached in the last 12 months.`
+                            : null,
+                          keyMetric ? `Key metric: “${keyMetric}”.` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                      </FromInquiry>
+                    ) : null}
+                    <div className="grid gap-5 md:grid-cols-2">
+                      <Question label="How many" name="primary_output_count">
+                        <TextInput
+                          readOnly={readOnly}
+                          type="number"
+                          {...form.register("primary_output_count", {
+                            valueAsNumber: true,
+                          })}
+                        />
+                      </Question>
+                      <Question label="Of what" name="primary_output_unit">
+                        <TextInput
+                          readOnly={readOnly}
+                          {...form.register("primary_output_unit")}
+                          placeholder="e.g. people discipled"
+                        />
+                      </Question>
+                    </div>
+                  </fieldset>
+                  <Question
+                    label="Describe your ministry's theory of change"
+                    name="theory_of_change"
+                    wide
+                  >
                     <TextArea
                       maxLength={750}
                       readOnly={readOnly}
                       {...form.register("theory_of_change")}
                     />
-                  </div>
-                  <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-medium">
-                      How do you measure spiritual transformation?
-                    </label>
+                  </Question>
+                  <Question
+                    label="Your primary strategy, in your own words, if it adds to your answer above (optional)"
+                    name="strategy_description"
+                    wide
+                  >
+                    <TextArea
+                      maxLength={750}
+                      readOnly={readOnly}
+                      {...form.register("strategy_description")}
+                    />
+                  </Question>
+                  <Question
+                    label="How do you measure spiritual transformation?"
+                    name="spiritual_measurement_method"
+                    wide
+                  >
                     <TextArea
                       maxLength={500}
                       readOnly={readOnly}
                       {...form.register("spiritual_measurement_method")}
                     />
-                  </div>
-                  <div className="space-y-2 md:col-span-2">
-                    <label className="text-sm font-medium">
-                      Share one story of changed life or community impact
-                    </label>
+                  </Question>
+                  <Question
+                    label="Share one story of changed life or community impact (optional)"
+                    name="case_study_1"
+                    wide
+                  >
                     <TextArea
                       maxLength={1000}
                       readOnly={readOnly}
                       {...form.register("case_study_1")}
                     />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Has your ministry been evaluated by an independent third
-                      party?
-                    </label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      onChange={(value) =>
-                        form.setValue("third_party_evaluation", value)
-                      }
-                      value={form.watch("third_party_evaluation")}
-                    />
-                  </div>
+                    {form.watch("case_study_1")?.trim() ? (
+                      <CheckboxCard
+                        checked={Boolean(form.watch("case_study_consent"))}
+                        disabled={readOnly}
+                        label="I have permission to share this story with SAVE, including from anyone who could be recognized in it."
+                        name="case_study_consent"
+                        onToggle={() =>
+                          form.setValue(
+                            "case_study_consent",
+                            !form.watch("case_study_consent"),
+                          )
+                        }
+                      />
+                    ) : null}
+                  </Question>
+                  <YesNoQuestion
+                    label="Has your ministry been evaluated by an independent third party?"
+                    name="third_party_evaluation"
+                    readOnly={readOnly}
+                  >
+                    {renderDocumentWhen(
+                      form.watch("third_party_evaluation"),
+                      "third_party_evaluation",
+                    )}
+                  </YesNoQuestion>
                   <div className="space-y-2">
                     <p
                       className="text-sm font-medium"
                       id="fruit_self_score-label"
                     >
                       Fruit self score
+                    </p>
+                    <p className="text-xs leading-5 text-[#7088A5]">
+                      Your own view. SAVE treats it as self-reported context,
+                      never as a verified result.
                     </p>
                     <RatingInput
                       disabled={readOnly}
@@ -1431,15 +1686,43 @@ export function VettingForm({
                       }
                       value={form.watch("fruit_self_score")}
                     />
-                    <div className="flex justify-between text-xs text-[#7088A5]">
+                    <div className="flex justify-between gap-4 text-xs text-[#7088A5]">
                       <span>1 = Outputs unclear or untracked</span>
                       <span>5 = Documented and externally validated</span>
                     </div>
                   </div>
+                  <Question
+                    label="How would outside funding change your model?"
+                    name="funding_impact"
+                    wide
+                  >
+                    {!readOnly && fundingRationale ? (
+                      <FromInquiry
+                        onUse={
+                          form.watch("funding_impact")?.trim()
+                            ? undefined
+                            : () =>
+                                form.setValue(
+                                  "funding_impact",
+                                  fundingRationale,
+                                )
+                        }
+                        useLabel="Start from this answer"
+                      >
+                        “{fundingRationale}”
+                      </FromInquiry>
+                    ) : null}
+                    <TextArea
+                      maxLength={500}
+                      readOnly={readOnly}
+                      {...form.register("funding_impact")}
+                    />
+                  </Question>
+                  {renderDocumentWhen(!readOnly, "strategic_plan")}
                 </div>
               )}
 
-              {(readOnly || currentStep === 5) && (
+              {(readOnly || currentStep === 6) && (
                 <div className="space-y-6">
                   <div className="grid gap-4 md:grid-cols-2">
                     {REFERENCE_ROWS.map((index) => (
@@ -1451,21 +1734,25 @@ export function VettingForm({
                           Reference {index}
                         </p>
                         <TextInput
+                          aria-label={`Reference ${index} name`}
                           readOnly={readOnly}
                           {...form.register(`ref_${index}_name` as const)}
                           placeholder="Name"
                         />
                         <TextInput
+                          aria-label={`Reference ${index} role`}
                           readOnly={readOnly}
                           {...form.register(`ref_${index}_role` as const)}
                           placeholder="Role"
                         />
                         <TextInput
+                          aria-label={`Reference ${index} email`}
                           readOnly={readOnly}
                           {...form.register(`ref_${index}_email` as const)}
                           placeholder="Email"
                         />
                         <TextInput
+                          aria-label={`Reference ${index} relationship`}
                           readOnly={readOnly}
                           {...form.register(
                             `ref_${index}_relationship` as const,
@@ -1476,168 +1763,106 @@ export function VettingForm({
                     ))}
                   </div>
 
-                  <div className="grid gap-4 md:grid-cols-2">
-                    {PARTNER_ROWS.map((index) => (
-                      <div
-                        className="space-y-4 rounded-[24px] border border-[#D8D1C3] bg-[#FFFDF8] p-5"
-                        key={index}
-                      >
-                        <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#7088A5]">
-                          Church Partner {index}
-                        </p>
-                        <TextInput
-                          readOnly={readOnly}
-                          {...form.register(`partner_${index}_name` as const)}
-                          placeholder="Church name"
-                        />
-                        <TextInput
-                          readOnly={readOnly}
-                          {...form.register(`partner_${index}_pastor` as const)}
-                          placeholder="Pastor name"
-                        />
-                        <TextInput
-                          readOnly={readOnly}
-                          {...form.register(
-                            `partner_${index}_contact` as const,
-                          )}
-                          placeholder="Contact"
-                        />
+                  {inquiryContext.churchPartners ? (
+                    <section className="space-y-3">
+                      <p className="text-sm leading-6 text-[#4F6357]">
+                        Your inquiry lists church partners among your funding
+                        sources. You can name up to two (optional).
+                      </p>
+                      <div className="grid gap-4 md:grid-cols-2">
+                        {PARTNER_ROWS.map((index) => (
+                          <div
+                            className="space-y-4 rounded-[24px] border border-[#D8D1C3] bg-[#FFFDF8] p-5"
+                            key={index}
+                          >
+                            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-[#7088A5]">
+                              Church Partner {index}
+                            </p>
+                            <TextInput
+                              aria-label={`Church partner ${index} name`}
+                              readOnly={readOnly}
+                              {...form.register(
+                                `partner_${index}_name` as const,
+                              )}
+                              placeholder="Church name"
+                            />
+                            <TextInput
+                              aria-label={`Church partner ${index} pastor`}
+                              readOnly={readOnly}
+                              {...form.register(
+                                `partner_${index}_pastor` as const,
+                              )}
+                              placeholder="Pastor name"
+                            />
+                            <TextInput
+                              aria-label={`Church partner ${index} contact`}
+                              readOnly={readOnly}
+                              {...form.register(
+                                `partner_${index}_contact` as const,
+                              )}
+                              placeholder="Contact"
+                            />
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
+                    </section>
+                  ) : null}
 
                   <div className="grid gap-5 md:grid-cols-2">
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">
-                        Has your organization received significant negative
-                        press in the last 5 years?
-                      </label>
-                      <RadioGroup
+                    <YesNoQuestion
+                      label="Has your organization received significant negative press in the last 5 years?"
+                      name="negative_press"
+                      readOnly={readOnly}
+                      wide
+                    >
+                      {readOnly || negativePress ? (
+                        <Question
+                          label="Negative Press Notes"
+                          name="negative_press_notes"
+                        >
+                          <TextArea
+                            readOnly={readOnly}
+                            {...form.register("negative_press_notes")}
+                          />
+                        </Question>
+                      ) : null}
+                    </YesNoQuestion>
+                    <Question
+                      hint={
+                        inquiryContext.earlierEcfaNo
+                          ? `You answered No when this question offered only Yes and No.${readOnly ? "" : " Choose whether you were once a member or never were."}`
+                          : undefined
+                      }
+                      label="Are you a member of ECFA or an equivalent accountability body?"
+                      name="ecfa_status"
+                      wide
+                    >
+                      <SelectInput
                         disabled={readOnly}
-                        onChange={(value) =>
-                          form.setValue("negative_press", value)
-                        }
-                        value={form.watch("negative_press")}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">
-                        Are you a current member of ECFA or an equivalent
-                        accountability body?
-                      </label>
-                      <RadioGroup
-                        disabled={readOnly}
-                        onChange={(value) =>
-                          form.setValue("ecfa_member", value)
-                        }
-                        value={form.watch("ecfa_member")}
-                      />
-                    </div>
-                    {(readOnly || negativePress) && (
-                      <div className="space-y-2 md:col-span-2">
-                        <label className="text-sm font-medium">
-                          Negative Press Notes
-                        </label>
-                        <TextArea
-                          readOnly={readOnly}
-                          {...form.register("negative_press_notes")}
-                        />
-                      </div>
-                    )}
-                    {(readOnly || ecfaMember) && (
+                        {...form.register("ecfa_status")}
+                      >
+                        {ECFA_STATUS_OPTIONS.map(({ label, value }) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </SelectInput>
+                    </Question>
+                    {everEcfaMember ? (
                       <>
-                        <div className="space-y-2">
-                          <label className="text-sm font-medium">
-                            Which body?
-                          </label>
+                        <Question label="Which body?" name="ecfa_body">
                           <TextInput
                             readOnly={readOnly}
                             {...form.register("ecfa_body")}
                           />
-                        </div>
-                        <div className="space-y-2">
-                          <label className="text-sm font-medium">
-                            Has your membership ever lapsed or been revoked?
-                          </label>
-                          <RadioGroup
-                            disabled={readOnly}
-                            onChange={(value) =>
-                              form.setValue("ecfa_lapsed", value)
-                            }
-                            value={form.watch("ecfa_lapsed")}
-                          />
-                        </div>
+                        </Question>
+                        <YesNoQuestion
+                          label="Has your membership ever lapsed or been revoked?"
+                          name="ecfa_lapsed"
+                          readOnly={readOnly}
+                        />
                       </>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {(readOnly || currentStep === 6) && (
-                <div className="space-y-5">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Describe your ministry&apos;s primary strategy in your own
-                      words
-                    </label>
-                    <TextArea
-                      maxLength={750}
-                      readOnly={readOnly}
-                      {...form.register("strategy_description")}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Three Year Plan
-                    </label>
-                    <TextArea
-                      maxLength={500}
-                      readOnly={readOnly}
-                      {...form.register("three_year_plan")}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      How would outside funding change your model?
-                    </label>
-                    <TextArea
-                      maxLength={500}
-                      readOnly={readOnly}
-                      {...form.register("funding_impact")}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      What would you stop doing if funding were reduced by 50%?
-                    </label>
-                    <TextArea
-                      maxLength={500}
-                      readOnly={readOnly}
-                      {...form.register("funding_reduction_response")}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <p
-                      className="text-sm font-medium"
-                      id="strategic_clarity_self_score-label"
-                    >
-                      Strategic clarity self score
-                    </p>
-                    <RatingInput
-                      disabled={readOnly}
-                      labelledBy="strategic_clarity_self_score-label"
-                      name="strategic_clarity_self_score"
-                      onChange={(value) =>
-                        form.setValue("strategic_clarity_self_score", value)
-                      }
-                      value={form.watch("strategic_clarity_self_score")}
-                    />
-                    <div className="flex justify-between text-xs text-[#7088A5]">
-                      <span>1 = Reactive</span>
-                      <span>
-                        5 = Written plan, board-approved, reviewed annually
-                      </span>
-                    </div>
+                    ) : null}
                   </div>
                 </div>
               )}
@@ -1645,9 +1870,7 @@ export function VettingForm({
               {(readOnly || currentStep === 7) && (
                 <div className="space-y-6">
                   <div className="grid gap-5 md:grid-cols-2">
-                    {vettingDocumentTypes.map((field) =>
-                      renderDocumentField(field),
-                    )}
+                    {CORE_DOCUMENTS.map((field) => renderDocumentField(field))}
                   </div>
                   <div className="rounded-[24px] border border-[#D8D1C3] bg-[#FFFDF8] px-5 py-4">
                     <p className="text-sm leading-7 text-[#4F6357]">
@@ -1682,40 +1905,45 @@ export function VettingForm({
                         )
                       }
                     />
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">
-                        Signatory Name
-                      </label>
+                    {!readOnly &&
+                    leadName &&
+                    !form.watch("signatory_name")?.trim() ? (
+                      <div className="md:col-span-2">
+                        <FromInquiry
+                          onUse={() =>
+                            form.setValue("signatory_name", leadName)
+                          }
+                          useLabel="Sign with this name"
+                        >
+                          the lead leader is {leadName}. If someone else is
+                          signing, type their name below.
+                        </FromInquiry>
+                      </div>
+                    ) : null}
+                    <Question label="Signatory Name" name="signatory_name">
                       <TextInput
                         readOnly={readOnly}
                         {...form.register("signatory_name")}
                       />
-                    </div>
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">
-                        Signatory Title
-                      </label>
+                    </Question>
+                    <Question label="Signatory Title" name="signatory_title">
                       <TextInput
                         readOnly={readOnly}
                         {...form.register("signatory_title")}
                       />
-                    </div>
-                    <div className="space-y-2 md:col-span-2">
-                      <label className="text-sm font-medium">Signed At</label>
-                      <TextInput readOnly {...form.register("signed_at")} />
-                    </div>
+                    </Question>
+                    <p className="text-sm leading-6 text-[#4F6357] md:col-span-2">
+                      {readOnly
+                        ? `Signed on ${form.getValues("signed_at")}.`
+                        : "Your signature is dated the day you submit."}
+                    </p>
                   </div>
                 </div>
               )}
             </div>
 
             {!readOnly ? (
-              <StepErrorSummary
-                errors={stepErrors}
-                onSelect={(field) =>
-                  form.setFocus(field as FieldPath<VettingFormValues>)
-                }
-              />
+              <StepErrorSummary errors={stepErrors} onSelect={focusField} />
             ) : null}
 
             {globalError ? (
@@ -1761,7 +1989,9 @@ export function VettingForm({
                       disabled={isPending}
                       type="submit"
                     >
-                      {isPending ? "Submitting..." : "Submit Vetting"}
+                      {isPending
+                        ? "Submitting..."
+                        : "Submit Complete Application"}
                     </button>
                   </div>
                 )}

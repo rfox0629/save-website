@@ -1,21 +1,23 @@
 import { ViewModeSwitcher } from "@/components/app/view-mode-switcher";
 import { SignOutButton } from "@/components/auth/sign-out-button";
+import { BoardOversightCard } from "@/components/dashboard/board-oversight-card";
 import { StaffShell } from "@/components/dashboard/staff-shell";
 import { VoiceAlignmentManager } from "@/components/dashboard/voice-alignment-manager";
 import { Badge, Monogram, PageTitle } from "@/components/save/primitives";
 import { TopBar } from "@/components/save/shell";
 import { getApplicationDetail } from "@/lib/review";
-import { getRequestBaseUrl } from "@/lib/voice-alignment";
+import { getBoardOversight, getRequestBaseUrl } from "@/lib/voice-alignment";
 import { getViewerContext } from "@/lib/view-mode";
 
 /**
  * Voice alignment for one application, on the approved design.
  *
  * Access is gated by getApplicationDetail (admin/reviewer only). Responses are
- * confidential internal diligence: SAVE staff see them with the respondent
- * attached, which is what makes them usable as evidence. Nothing outside SAVE
- * ever attributes a finding back to the person who gave it — ministries,
- * donors and the public see only the unattributed synthesis.
+ * confidential internal diligence. Board members' answers are shown with the
+ * respondent attached, which is what makes them usable as evidence, and only
+ * to staff clear of any conflict on this assessment. Nothing outside SAVE ever
+ * attributes a finding back to the person who gave it — ministries, donors and
+ * the public see only the unattributed synthesis.
  */
 export default async function VoiceAlignmentPage({
   params,
@@ -26,6 +28,8 @@ export default async function VoiceAlignmentPage({
     getApplicationDetail(params.id),
     getViewerContext(),
   ]);
+  // After the staff check above, never beside it.
+  const oversight = await getBoardOversight(params.id, viewer.userId);
 
   return (
     <StaffShell
@@ -65,7 +69,13 @@ export default async function VoiceAlignmentPage({
         </div>
       </div>
 
-      <div className="mt-7">
+      <div className="mt-7 space-y-6">
+        <BoardOversightCard
+          leadershipRating={
+            data.vetting?.board_confrontation_willingness ?? null
+          }
+          oversight={oversight}
+        />
         <VoiceAlignmentManager
           applicationId={params.id}
           baseUrl={getRequestBaseUrl()}
