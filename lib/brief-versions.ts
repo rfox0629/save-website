@@ -149,7 +149,7 @@ export async function loadBriefDocumentContext(
       .maybeSingle(),
     admin
       .from("external_checks")
-      .select("checked_at, raw_result, source, status")
+      .select("checked_at, checked_by, raw_result, source, status")
       .eq("application_id", application.id)
       .order("checked_at", { ascending: false }),
     admin
@@ -175,9 +175,17 @@ export async function loadBriefDocumentContext(
   );
 
   return {
-    checks: (checks ?? []) as Array<
-      Pick<ExternalCheck, "checked_at" | "raw_result" | "source" | "status">
-    >,
+    checks: (
+      (checks ?? []) as Array<
+        Pick<
+          ExternalCheck,
+          "checked_at" | "checked_by" | "raw_result" | "source" | "status"
+        >
+      >
+    ).map(({ checked_by, ...check }) => ({
+      ...check,
+      recorded_by_reviewer: checked_by !== null,
+    })),
     diligence,
     organization: {
       focus: org.primary_focus ?? [],

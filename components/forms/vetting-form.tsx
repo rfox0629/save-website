@@ -53,6 +53,7 @@ import {
   vettingStepTitles,
   type VettingFormValues,
 } from "@/lib/vetting";
+import { localDate } from "@/lib/vetting-attestation";
 import type { InquiryContext } from "@/lib/vetting-inquiry-context";
 
 type UploadedDoc = {
@@ -666,6 +667,13 @@ export function VettingForm({
   const everEcfaMember = ecfaStatus === "current" || ecfaStatus === "former";
   const { boardSize, fundingRationale, keyMetric, leadName, peopleReached } =
     inquiryContext;
+  // Left out of an application submitted before these were asked again.
+  const asksRiskAgain =
+    inquiryContext.riskReconfirmation &&
+    (!readOnly ||
+      RISK_QUESTIONS.some(
+        ({ field }) => typeof form.watch(`recent_${field}`) === "boolean",
+      ));
   const outputUnanswered =
     !Number.isFinite(form.watch("primary_output_count")) &&
     !form.watch("primary_output_unit")?.trim();
@@ -919,7 +927,11 @@ export function VettingForm({
         return;
       }
 
-      const result = await submitVetting(values, applicationId);
+      // The signer's own date: in the evening, UTC is already tomorrow.
+      const result = await submitVetting(
+        { ...values, signed_at: localDate() },
+        applicationId,
+      );
 
       if (result.error) {
         setGlobalError(result.error);
@@ -1161,18 +1173,20 @@ export function VettingForm({
                     ) : null}
                   </YesNoQuestion>
 
-                  {inquiryContext.riskReconfirmation ? (
+                  {asksRiskAgain ? (
                     <section className="space-y-5 rounded-[24px] border border-[#D8D1C3] px-5 py-5">
                       <div className="space-y-1">
                         <h2 className="text-lg font-semibold">
-                          Three questions to answer again
+                          Three questions about the last five years
                         </h2>
-                        <p className="text-sm leading-6 text-[#4F6357]">
-                          Your inquiry asked these without naming a time period.
-                          Please answer them for the last five years. Your
-                          earlier answers stay on record as you gave them.{" "}
-                          {RISK_HELP}
-                        </p>
+                        {!readOnly ? (
+                          <p className="text-sm leading-6 text-[#4F6357]">
+                            Your inquiry asked these without naming a time
+                            period. Please answer them for the last five years.
+                            Your earlier answers stay on record as you gave
+                            them. {RISK_HELP}
+                          </p>
+                        ) : null}
                       </div>
                       {RISK_QUESTIONS.map(
                         ({ detailsField, field, question }) => {

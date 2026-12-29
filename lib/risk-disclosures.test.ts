@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { buildRiskAnswersPayload } from "@/lib/ai/reviewer-summary-payload";
 import {
   buildDisclosureFlags,
+  earlierRiskAnswers,
   hasEarlierRiskWording,
+  readRiskAnswer,
   RISK_HELP,
   RISK_QUESTIONS,
   RISK_WORDING_VERSION,
@@ -67,6 +69,48 @@ describe("which wording an answer was given under", () => {
       first,
     );
   });
+
+  it("lets the ministry take its confirmation back, and only then", () => {
+    const earlier = { ...NO, legal_action: true };
+    const confirmed = {
+      ...NO,
+      raw_data: { ...FIVE_YEARS, risk_answers_earlier_wording: earlier },
+    };
+
+    expect(
+      riskWordingForSave(confirmed, { ...NO, risk_answers_confirmed: false }),
+    ).toEqual({ risk_wording: null });
+    // Later pages of the form do not show the box, so they send no answer.
+    expect(riskWordingForSave(confirmed, NO)).toEqual(FIVE_YEARS);
+    // A first answer was never given under the earlier wording.
+    expect(
+      riskWordingForSave(
+        { ...NO, raw_data: FIVE_YEARS },
+        { ...NO, risk_answers_confirmed: false },
+      ),
+    ).toEqual(FIVE_YEARS);
+  });
+
+  it("reads a changed answer as one about five years, and keeps the first", () => {
+    const changed = {
+      ...NO,
+      raw_data: { risk_answers_earlier_wording: { ...NO, legal_action: true } },
+    };
+
+    expect(readRiskAnswer(changed, "legal_action")).toEqual({
+      earlier: true,
+      lastFiveYears: false,
+    });
+    // Untouched answers are still to the earlier question.
+    expect(readRiskAnswer(changed, "moral_failure")).toEqual({
+      earlier: false,
+      lastFiveYears: null,
+    });
+    expect(earlierRiskAnswers(changed)).toEqual([
+      "moral_failure",
+      "financial_investigation",
+    ]);
+  });
 });
 
 describe("flags for staff", () => {
@@ -102,11 +146,39 @@ describe("flags for staff", () => {
     expect(codes(earlier, {})).toEqual([
       "disclosed_legal_action_earlier_wording",
     ]);
-    // The five-year answers replace it, whichever way they go.
     expect(codes(earlier, { recent_legal_action: true })).toEqual([
       "disclosed_legal_action",
     ]);
-    expect(codes(earlier, { recent_legal_action: false })).toEqual([]);
+  });
+
+  it("still flags an earlier Yes once the ministry answers No for five years", () => {
+    const first = { ...NO, legal_action: true };
+    const changedInInquiry = {
+      ...NO,
+      raw_data: { risk_answers_earlier_wording: first },
+    };
+    const confirmedInInquiry = {
+      ...NO,
+      raw_data: { ...FIVE_YEARS, risk_answers_earlier_wording: first },
+    };
+
+    for (const flags of [
+      buildDisclosureFlags(changedInInquiry, {}),
+      buildDisclosureFlags(confirmedInInquiry, {}),
+      buildDisclosureFlags(
+        { ...first, raw_data: {} },
+        { recent_legal_action: false },
+      ),
+    ]) {
+      expect(flags).toHaveLength(1);
+      expect(flags[0]).toMatchObject({
+        flag_code: "disclosed_legal_action_earlier_wording",
+        severity: "medium",
+      });
+      expect(flags[0]!.description).toContain(
+        "since answered No for the last five years",
+      );
+    }
   });
 });
 
@@ -123,13 +195,21 @@ describe("what the AI summary is told", () => {
     });
 
     expect(payload).toMatchObject({
-      inquiry_answers: { legal_action: true },
-      inquiry_answers_cover: "no time period was named",
-      last_five_years_answers: { legal_action: false },
+      application_answers_last_five_years: { legal_action: false },
+      inquiry_answers_no_time_period_named: { legal_action: true },
     });
+    expect(payload).not.toHaveProperty("inquiry_answers_last_five_years");
     expect(JSON.stringify(payload)).not.toContain("private");
-    expect(
-      buildRiskAnswersPayload({ ...inquiry, raw_data: FIVE_YEARS }, null),
-    ).toMatchObject({ inquiry_answers_cover: "the last five years" });
+
+    const fiveYears = buildRiskAnswersPayload(
+      { ...inquiry, raw_data: FIVE_YEARS },
+      null,
+    );
+    expect(fiveYears).toMatchObject({
+      inquiry_answers_last_five_years: { legal_action: true },
+    });
+    expect(fiveYears).not.toHaveProperty(
+      "inquiry_answers_no_time_period_named",
+    );
   });
 });

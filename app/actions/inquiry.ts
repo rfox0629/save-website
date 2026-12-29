@@ -9,7 +9,8 @@ import {
 } from "@/lib/inquiry-persistence";
 import { recordDisclosureFlags } from "@/lib/record-disclosure-flags";
 import {
-  hasEarlierRiskWording,
+  earlierRiskAnswers,
+  type RiskField,
   riskWordingForSave,
 } from "@/lib/risk-disclosures";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -27,8 +28,8 @@ type InquiryLoadResult = {
   applicationId: string | null;
   applicationStatus: string | null;
   currentViewMode: ViewMode;
-  /** The stored risk answers were given before the question named a period. */
-  earlierRiskWording: boolean;
+  /** Risk questions answered only before they named a time period. */
+  earlierRiskAnswers: RiskField[];
   initialValues: Partial<InquiryFormValues>;
   readOnly: boolean;
   submittedAt: string | null;
@@ -71,7 +72,11 @@ const INQUIRY_LOCKED =
 async function resolveEditableInquiry(
   context: Awaited<ReturnType<typeof getMinistryContext>>,
   applicationId: string | null | undefined,
-): Promise<{ applicationId: string | null; error?: string }> {
+): Promise<{
+  applicationId: string | null;
+  error?: string;
+  reopened?: boolean;
+}> {
   const query = context.supabase
     .from("applications")
     .select("id, status")
@@ -107,7 +112,10 @@ async function resolveEditableInquiry(
     return { applicationId: resolved.id, error: INQUIRY_LOCKED };
   }
 
-  return { applicationId: resolved.id };
+  return {
+    applicationId: resolved.id,
+    reopened: resolved.status === "more_info_requested",
+  };
 }
 
 function asFormValue<T>(value: T | null | undefined): T | undefined {
@@ -141,7 +149,7 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
   const { canPreview, currentViewMode, organizationId, supabase } =
     await getMinistryContext();
 
-  const { data: application } = await supabase
+  const { data: application, error: applicationError } = await supabase
     .from("applications")
     .select("id, status")
     .eq("organization_id", organizationId)
@@ -153,7 +161,10 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
     "id" | "status"
   > | null;
 
-  const [{ data: organization }, { data: inquiry }] = await Promise.all([
+  const [
+    { data: organization, error: organizationError },
+    { data: inquiry, error: inquiryError },
+  ] = await Promise.all([
     supabase
       .from("organizations")
       .select(
@@ -169,8 +180,15 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
           )
           .eq("application_id", resolvedApplication.id)
           .maybeSingle()
-      : Promise.resolve({ data: null }),
+      : Promise.resolve({ data: null, error: null }),
   ]);
+  const unread = applicationError ?? organizationError ?? inquiryError;
+
+  // An empty form shown in place of the stored answers could be saved over
+  // them, so the page fails instead.
+  if (unread) {
+    throw new Error(`The inquiry could not be read: ${unread.message}`);
+  }
 
   const resolvedOrganization = organization as Pick<
     Organizations,
@@ -228,7 +246,7 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
     applicationStatus: resolvedApplication?.status ?? null,
     canPreview,
     currentViewMode,
-    earlierRiskWording: hasEarlierRiskWording(resolvedInquiry),
+    earlierRiskAnswers: earlierRiskAnswers(resolvedInquiry),
     initialValues: {
       annual_reach: resolvedInquiry?.annual_reach ?? undefined,
       annual_revenue_range: asFormValue(
@@ -389,7 +407,9 @@ export async function saveInquiryDraft(
     return { error: editable.error };
   }
 
-  const payload = mapDraftToPersistence(values);
+  const payload = mapDraftToPersistence(values, {
+    received: editable.reopened,
+  });
 
   let resolvedApplicationId = editable.applicationId;
 

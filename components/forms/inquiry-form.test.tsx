@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InquiryForm } from "@/components/forms/inquiry-form";
 import type { InquiryFormValues } from "@/lib/inquiry";
-import { RISK_QUESTIONS } from "@/lib/risk-disclosures";
+import { RISK_QUESTIONS, type RiskField } from "@/lib/risk-disclosures";
 
 // The mocks echo both arguments back so the parameters are genuinely used and
 // `mock.calls` stays typed for the assertions below.
@@ -39,7 +39,7 @@ vi.mock("sonner", () => ({
 
 function renderForm(
   overrides: {
-    earlierRiskWording?: boolean;
+    earlierRiskAnswers?: RiskField[];
     initialValues?: Partial<InquiryFormValues>;
     readOnly?: boolean;
   } = {},
@@ -50,7 +50,7 @@ function renderForm(
       applicationStatus="inquiry_submitted"
       canPreview={false}
       currentViewMode="ministry"
-      earlierRiskWording={overrides.earlierRiskWording}
+      earlierRiskAnswers={overrides.earlierRiskAnswers}
       initialValues={overrides.initialValues ?? {}}
       readOnly={overrides.readOnly ?? false}
       submittedAt={null}
@@ -227,18 +227,21 @@ describe("a submitted inquiry's risk answers (M-4)", () => {
 
   it("never shows an earlier answer under the five-year question", () => {
     renderForm({
-      earlierRiskWording: true,
+      earlierRiskAnswers: ["legal_action", "financial_investigation"],
       initialValues: answers,
       readOnly: true,
     });
 
-    for (const { label, question } of RISK_QUESTIONS) {
-      expect(screen.queryByText(question)).toBeNull();
-      expect(
-        screen.getByText(
-          `${label} (answered before this question named a time period)`,
-        ),
-      ).toBeTruthy();
+    for (const { field: answered, label, question } of RISK_QUESTIONS) {
+      const earlier = `${label} (answered before this question named a time period)`;
+      // Only the answer given to the five-year question stands under it.
+      const [shown, notShown] =
+        answered === "moral_failure"
+          ? [question, earlier]
+          : [earlier, question];
+
+      expect(screen.getByText(shown)).toBeTruthy();
+      expect(screen.queryByText(notShown)).toBeNull();
     }
   });
 

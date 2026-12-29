@@ -29,8 +29,11 @@
 -- columns). The code already deployed keeps working: it leaves them null and
 -- uses no staff session on this table.
 --
--- Rollback (discards board answers recorded since; deploy the previous app
--- code first):
+-- Rollback: usually not needed. Until a board member has answered, going back
+-- to the previous app code is enough, because it works with this migration in
+-- place. Once one has, that code would show the answers to all staff, so
+-- export them, run the statements below (they discard them) and only then
+-- deploy it:
 --   alter table public.voice_alignment_responses
 --     drop constraint if exists voice_alignment_responses_board_oversight_check,
 --     drop column if exists board_oversight_explanation,

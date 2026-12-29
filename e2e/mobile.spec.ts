@@ -13,6 +13,7 @@ import { adminClient } from "./support/env";
 import { BOARD_ANSWER } from "./support/fixtures";
 import { loadRunState, type Identity } from "./support/identities";
 import {
+  answerYesNo,
   declareNoConflict,
   signIn,
   signOut,
@@ -247,6 +248,12 @@ async function createMinistryWithEarlierDraft(runId: string) {
 }
 
 test.describe.serial("the whole journey on a phone", () => {
+  // A phone somewhere the date is not the date in UTC, whenever this runs.
+  test.use({
+    timezoneId:
+      new Date().getUTCHours() < 12 ? "Etc/GMT+12" : "Pacific/Kiritimati",
+  });
+
   let journey: Awaited<ReturnType<typeof createMinistryWithEarlierDraft>>;
 
   const inquiry = async () =>
@@ -333,12 +340,62 @@ test.describe.serial("the whole journey on a phone", () => {
     await look(page, "phone-inquiry-submitted");
   });
 
+  test("a changed answer never replaces what was disclosed first", async ({
+    page,
+  }) => {
+    const state = loadRunState();
+    const request = "E2E fixture: please say when this ended.";
+    await signIn(page, state.author, `/applications/${journey.applicationId}`);
+    const decision = page.locator("#decision");
+    await decision.getByRole("button", { name: "Request more information" }).click();
+    await decision
+      .getByLabel("What information SAVE needs")
+      .fill("E2E fixture: when the dispute ended.");
+    await decision.getByLabel(/What to show the ministry/).fill(request);
+    await expectNoSidewaysScroll(page);
+    await decision.getByRole("button", { name: "Send request" }).click();
+    await expect.poll(status, { timeout: 20_000 }).toBe("more_info_requested");
+    await signOut(page);
+
+    // The question the ministry now sees names five years, so No is its answer.
+    await signIn(page, journey.ministry, "/portal");
+    await expect(page.getByText(request)).toBeVisible();
+    await page.getByRole("link", { name: "Update your inquiry" }).click();
+    for (const step of [1, 2, 3, 4, 5]) {
+      await expect(page.getByText(new RegExp(`Step ${step} of 6`))).toBeVisible();
+      await page.getByRole("button", { name: "Next", exact: true }).click();
+    }
+    await answerYesNo(page, /any legal action in the last five years/, "No");
+    await look(page, "phone-inquiry-reopened");
+    await page.getByRole("button", { name: "Submit Inquiry" }).click();
+    await expect.poll(status, { timeout: 30_000 }).toBe("inquiry_submitted");
+
+    expect(await inquiry()).toMatchObject({
+      legal_action: false,
+      raw_data: {
+        legal_action_details: EARLIER_DISPUTE,
+        risk_answers_earlier_wording: { legal_action: true },
+      },
+    });
+    await page.goto("/portal/inquiry");
+    await expect(
+      page.getByText(/any legal action in the last five years\?/),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Moral failure (answered before this question named a time period)"),
+    ).toBeVisible();
+  });
+
   test("staff read and approve the inquiry", async ({ page }) => {
     const state = loadRunState();
     await signIn(page, state.author, `/applications/${journey.applicationId}`);
-    await expect(
-      page.getByText("Legal action (earlier wording, no time period)"),
-    ).toBeVisible();
+    for (const label of [
+      "Legal action (last five years)",
+      "Legal action (earlier wording, no time period)",
+      "Legal action: explanation given with an earlier Yes",
+    ]) {
+      await expect(page.getByText(label)).toBeVisible();
+    }
     await expect(page.getByText(EARLIER_DISPUTE)).toBeVisible();
     await expect(
       page.locator("#flags").getByText(/earlier wording that gave no time period/),
@@ -368,7 +425,7 @@ test.describe.serial("the whole journey on a phone", () => {
     // The five-year answers are kept beside the earlier ones, not over them.
     const { data: vetting } = await adminClient()
       .from("vetting_responses")
-      .select("raw_data")
+      .select("attestation_signed_at, raw_data")
       .eq("application_id", journey.applicationId)
       .single();
     expect(vetting?.raw_data).toMatchObject({
@@ -376,7 +433,13 @@ test.describe.serial("the whole journey on a phone", () => {
       recent_legal_action: false,
       recent_moral_failure: false,
     });
-    expect((await inquiry()).legal_action).toBe(true);
+    expect((await inquiry()).raw_data).toMatchObject({
+      risk_answers_earlier_wording: { legal_action: true },
+    });
+    // Signed on the signer's own date, not the date in UTC.
+    expect(vetting?.attestation_signed_at?.slice(0, 10)).toBe(
+      await page.evaluate(() => new Date().toLocaleDateString("sv-SE")),
+    );
 
     await expect
       .poll(status, { intervals: [2_000], timeout: 90_000 })

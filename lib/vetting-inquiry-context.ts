@@ -62,11 +62,11 @@ export function buildInquiryContext({
 
   return {
     boardSize: inquiry?.board_size ?? null,
-    churchPartners: Boolean(
-      inquiry?.funding_sources?.includes("Church partners") ||
-      raw.partner_1_name ||
-      raw.partner_2_name,
-    ),
+    churchPartners:
+      Boolean(inquiry?.funding_sources?.includes("Church partners")) ||
+      Object.entries(raw).some(
+        ([key, value]) => key.startsWith("partner_") && Boolean(value),
+      ),
     earlierAnswers: buildRetiredAnswers(vetting),
     earlierEcfaNo: raw.ecfa_member === false && !raw.ecfa_status,
     fundingRationale: inquiry?.funding_rationale ?? null,

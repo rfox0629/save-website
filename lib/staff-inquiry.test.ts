@@ -171,9 +171,34 @@ describe("submitted inquiry sections", () => {
 
     expect(value("Legal action (last five years)")).toBe("Yes");
     expect(value("Legal action: explanation")).toContain("zoning");
-    expect(value("Legal action, as first answered (earlier wording)")).toBe(
-      "No",
-    );
+    expect(value("Legal action (earlier wording, no time period)")).toBe("No");
+  });
+
+  it("still shows what was first disclosed once the ministry answers No", () => {
+    const sections = buildInquirySections(organization, {
+      ...inquiry,
+      legal_action: false,
+      raw_data: {
+        ...(inquiry.raw_data as Record<string, string>),
+        legal_action_details: "E2E fixture: a zoning dispute, settled.",
+        risk_answers_earlier_wording: {
+          financial_investigation: false,
+          legal_action: true,
+          moral_failure: false,
+        },
+      },
+    });
+    const value = (label: string) =>
+      valueOf(sections, "Discernment & Submit", label);
+
+    expect(value("Legal action (last five years)")).toBe("No");
+    expect(value("Legal action (earlier wording, no time period)")).toBe("Yes");
+    expect(
+      value("Legal action: explanation given with an earlier Yes"),
+    ).toContain("zoning");
+    // An answer the ministry left alone is not given a period it never had.
+    expect(value("Moral failure (last five years)")).toBeUndefined();
+    expect(value("Moral failure (earlier wording, no time period)")).toBe("No");
   });
 
   it("prefers the option the ministry chose over the coarser stored boolean", () => {

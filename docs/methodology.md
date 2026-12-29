@@ -112,6 +112,8 @@ period. Voice Alignment asks the board question above.
   stays there and staff still see it. The inquiry is never changed from the
   Complete Application: what the ministry says has changed is recorded beside
   it. A risk answer given before the five-year wording stays labelled as such.
+  When the ministry changes one, both answers stay on record, and an earlier
+  Yes is still flagged for staff.
 - **Nothing carried over is saved on the ministry's behalf.** A suggested
   answer is shown, can be edited, and is stored only once the ministry uses it.
 - **A former No on ECFA is not read as "never".** The ministry chooses, and an

@@ -27,6 +27,7 @@ import {
 import {
   buildAttestationColumns,
   readAttestation,
+  signatureDate,
 } from "@/lib/vetting-attestation";
 import {
   buildInquiryContext,
@@ -156,12 +157,7 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
     };
   }
 
-  const [
-    { data: vetting },
-    { data: documents },
-    { data: inquiry },
-    { data: organization },
-  ] = await Promise.all([
+  const reads = await Promise.all([
     supabase
       .from("vetting_responses")
       .select("*")
@@ -182,6 +178,20 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
       .eq("id", organizationId)
       .maybeSingle(),
   ]);
+  const unread = reads.find(({ error }) => error)?.error;
+
+  // An empty form shown in place of the stored answers could be saved over
+  // them, so the page fails instead.
+  if (unread) {
+    throw new Error(`The application could not be read: ${unread.message}`);
+  }
+
+  const [
+    { data: vetting },
+    { data: documents },
+    { data: inquiry },
+    { data: organization },
+  ] = reads;
   const inquiryContext = buildInquiryContext({
     inquiry: inquiry as InquiryResponse | null,
     organization: organization as Organizations | null,
@@ -656,7 +666,7 @@ export async function submitVetting(
       inquiry as InquiryResponse | null,
     ),
     // Signed on the day it is submitted, not the day the draft was started.
-    signed_at: new Date().toISOString().slice(0, 10),
+    signed_at: signatureDate(values.signed_at),
   });
 
   if (!parsed.success) {

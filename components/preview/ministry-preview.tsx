@@ -23,7 +23,7 @@ import {
   demonstrationBriefDocument,
   type PreviewSubject,
 } from "@/lib/preview-view-model";
-import { hasEarlierRiskWording } from "@/lib/risk-disclosures";
+import { earlierRiskAnswers } from "@/lib/risk-disclosures";
 import { vettingStepTitles } from "@/lib/vetting";
 
 export type MinistryPreviewView =
@@ -162,7 +162,7 @@ export function MinistryPreview({
         applicationStatus={preview.application?.status ?? null}
         canPreview={false}
         currentViewMode="ministry"
-        earlierRiskWording={hasEarlierRiskWording({
+        earlierRiskAnswers={earlierRiskAnswers({
           ...demo?.inquiry,
           raw_data: demo?.inquiry,
         })}

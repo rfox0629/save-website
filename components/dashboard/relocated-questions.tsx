@@ -23,7 +23,8 @@ export function RelocatedQuestions({
       </h3>
       <p className="mt-1 max-w-prose text-caption leading-relaxed text-ink-500">
         The application no longer asks these, so a reviewer finds out and
-        records each answer here. Answers stay inside SAVE and are not scored.
+        records each answer here, as a note for SAVE staff. The ministry does
+        not see it, and it is not scored.
       </p>
       <ul className="mt-4 space-y-5">
         {getRelocatedDiligence(notes, documents).map(

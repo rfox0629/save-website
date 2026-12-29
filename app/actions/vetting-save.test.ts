@@ -2,8 +2,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The shorter Complete Application (M-8): saving it never erases an earlier
- * answer, and the same answers earn exactly the score they earned before.
+ * The shorter Complete Application (M-8): opening and saving it, or the
+ * inquiry before it, never erases an earlier answer, and the same answers earn
+ * exactly the score they earned before.
  */
 
 type Row = Record<string, unknown>;
@@ -60,7 +61,12 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: () => client() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => client() }));
 vi.mock("@supabase/supabase-js", () => ({ createClient: () => client() }));
 
-import { saveVettingDraft, submitVetting } from "@/app/actions/vetting";
+import { loadInquiryDraft, saveInquiryDraft } from "@/app/actions/inquiry";
+import {
+  loadVettingDraft,
+  saveVettingDraft,
+  submitVetting,
+} from "@/app/actions/vetting";
 import { inquiryFormSchema } from "@/lib/inquiry";
 import { runScoringEngine } from "@/lib/scoring/engine";
 import {
@@ -193,6 +199,57 @@ describe("a save never erases an earlier answer", () => {
       "Your answers could not be saved. Please try again.",
     );
     expect(db.upserts).toHaveLength(0);
+  });
+});
+
+describe("a form never opens empty over answers it could not read", () => {
+  it.each([
+    { form: "inquiry", load: loadInquiryDraft, table: "applications" },
+    { form: "inquiry", load: loadInquiryDraft, table: "inquiry_responses" },
+    { form: "inquiry", load: loadInquiryDraft, table: "organizations" },
+    { form: "application", load: loadVettingDraft, table: "inquiry_responses" },
+    { form: "application", load: loadVettingDraft, table: "vetting_responses" },
+  ])("the $form fails when $table cannot be read", async ({ load, table }) => {
+    db.errors[table] = { message: "connection reset" };
+
+    await expect(load()).rejects.toThrow(/could not be read/);
+  });
+});
+
+describe("the inquiry's explanation of a Yes", () => {
+  const EXPLANATION = "E2E fixture: a zoning dispute, settled.";
+  const saveAsNo = async (status: string) => {
+    db.rows.applications = { id: "app-fixture", status };
+    db.rows.inquiry_responses = {
+      financial_investigation: false,
+      legal_action: true,
+      moral_failure: false,
+      raw_data: {
+        legal_action_details: EXPLANATION,
+        risk_wording: "last-five-years-v1",
+      },
+    };
+    const result = await saveInquiryDraft(
+      {
+        financial_investigation: false,
+        legal_action: false,
+        moral_failure: false,
+      },
+      "app-fixture",
+    );
+
+    expect(result.error).toBeUndefined();
+    return db.upserts.at(-1)?.raw_data as Row;
+  };
+
+  it("stays on record once SAVE has received it", async () => {
+    expect((await saveAsNo("more_info_requested")).legal_action_details).toBe(
+      EXPLANATION,
+    );
+  });
+
+  it("goes with the Yes while the inquiry is still a draft", async () => {
+    expect((await saveAsNo("draft")).legal_action_details).toBeNull();
   });
 });
 

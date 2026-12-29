@@ -3,12 +3,7 @@ import {
   REFERRAL_SOURCE_OTHER,
   RETIRED_INQUIRY_DEFAULTS,
 } from "@/lib/inquiry";
-import {
-  hasEarlierRiskWording,
-  hasFiveYearWording,
-  RISK_QUESTIONS,
-  toRawRecord,
-} from "@/lib/risk-disclosures";
+import { readRiskAnswer, RISK_QUESTIONS } from "@/lib/risk-disclosures";
 import type { Database, Organizations } from "@/lib/supabase/types";
 
 /**
@@ -219,29 +214,26 @@ export function getInquirySubmittedAt(
   return inquiry?.submitted_at ?? null;
 }
 
+/**
+ * Every risk answer on record, each under the period it covers. An explanation
+ * SAVE already received stays readable after the ministry answers No.
+ */
 function riskRows(inquiry: InquiryRow, raw: Record<string, unknown>) {
-  const period = hasFiveYearWording(raw)
-    ? " (last five years)"
-    : hasEarlierRiskWording(inquiry)
-      ? " (earlier wording, no time period)"
-      : "";
-  const earlier = toRawRecord(raw.risk_answers_earlier_wording);
+  return RISK_QUESTIONS.flatMap(({ detailsField, field, label }) => {
+    const { earlier, lastFiveYears } = readRiskAnswer(inquiry, field);
 
-  return RISK_QUESTIONS.flatMap(({ detailsField, field, label }) => [
-    row(`${label}${period}`, yesNo(inquiry[field])),
-    inquiry[field] === true
-      ? row(`${label}: explanation`, rawText(raw, detailsField), {
-          narrative: true,
-        })
-      : null,
-    // Confirmed for five years after an earlier answer: both stay on record.
-    hasFiveYearWording(raw) && typeof earlier[field] === "boolean"
-      ? row(
-          `${label}, as first answered (earlier wording)`,
-          yesNo(earlier[field] as boolean),
-        )
-      : null,
-  ]);
+    return [
+      row(`${label} (last five years)`, yesNo(lastFiveYears)),
+      row(`${label} (earlier wording, no time period)`, yesNo(earlier)),
+      row(
+        inquiry[field] === true
+          ? `${label}: explanation`
+          : `${label}: explanation given with an earlier Yes`,
+        rawText(raw, detailsField),
+        { narrative: true },
+      ),
+    ];
+  });
 }
 
 export function buildInquirySections(

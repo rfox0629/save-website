@@ -4,9 +4,21 @@ import {
   type InquiryFormValues,
 } from "@/lib/inquiry";
 
-/** An explanation belongs to a Yes; changing the answer to No clears it. */
-function explanation(answer: boolean | undefined, details: string | undefined) {
-  return answer === true ? (details?.trim() ?? null) : null;
+/**
+ * An explanation belongs to a Yes, so changing the answer to No clears it. One
+ * SAVE has already received is left as it is stored instead (`undefined` keeps
+ * the stored value): staff were asked to follow it up.
+ */
+function explanation(
+  answer: boolean | undefined,
+  details: string | undefined,
+  received: boolean,
+) {
+  if (answer === true) {
+    return details?.trim() ?? null;
+  }
+
+  return received ? undefined : null;
 }
 
 /** A number the ministry left blank is stored as unanswered, never as 0. */
@@ -18,8 +30,12 @@ function enteredNumberOrNull(value: number | null | undefined) {
  * Maps a draft to its rows. A draft is saved before it is complete, so any
  * answer may still be missing; a missing answer is stored as null (unanswered)
  * and never collapsed into a Yes, a No or an option the ministry did not pick.
+ * `received` says SAVE already has a submission and reopened it.
  */
-export function mapDraftToPersistence(values: Partial<InquiryFormValues>) {
+export function mapDraftToPersistence(
+  values: Partial<InquiryFormValues>,
+  { received = false }: { received?: boolean } = {},
+) {
   return {
     inquiryResponse: {
       annual_reach: enteredNumberOrNull(values.annual_reach),
@@ -62,14 +78,17 @@ export function mapDraftToPersistence(values: Partial<InquiryFormValues>) {
         financial_investigation_details: explanation(
           values.financial_investigation,
           values.financial_investigation_details,
+          received,
         ),
         legal_action_details: explanation(
           values.legal_action,
           values.legal_action_details,
+          received,
         ),
         moral_failure_details: explanation(
           values.moral_failure,
           values.moral_failure_details,
+          received,
         ),
         annual_interactions: enteredNumberOrNull(values.annual_interactions),
         licensing_body: values.licensing_body,

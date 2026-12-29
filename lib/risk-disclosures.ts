@@ -7,7 +7,8 @@ import { createFlag, type EngineRiskFlag } from "@/lib/scoring/types";
  * medium flag for staff; it deducts no points and disqualifies no one. They
  * used to give no period at all, so an answer saved under that wording is not
  * an answer to this one: it is kept exactly as given, labelled, and the
- * ministry answers again. Nothing here ever converts one into the other.
+ * ministry answers again. Nothing here ever converts one into the other, and
+ * an earlier Yes is flagged for staff whatever the ministry answers later.
  */
 
 export const RISK_QUESTIONS = [
@@ -65,44 +66,91 @@ export function toRawRecord(raw: unknown): RawData {
     : {};
 }
 
-export function hasFiveYearWording(raw: unknown) {
+function hasFiveYearWording(raw: unknown) {
   return toRawRecord(raw).risk_wording === RISK_WORDING_VERSION;
 }
 
-export function hasAnyRiskAnswer(answers: RiskAnswers | null | undefined) {
+function hasAnyRiskAnswer(answers: RiskAnswers | null | undefined) {
   return RISK_QUESTIONS.some(
     ({ field }) => typeof answers?.[field] === "boolean",
   );
 }
 
-/** True when the stored answers were given before the five-year wording. */
+/**
+ * One stored answer, split by the question it was given to. `null` means there
+ * is no answer of that kind.
+ */
+export type RiskAnswer = {
+  /** Given before the question named a time period. */
+  earlier: boolean | null;
+  lastFiveYears: boolean | null;
+};
+
+/**
+ * Reads one of the inquiry's risk answers. An earlier answer counts for the
+ * last five years only once the ministry confirms it. One the ministry changed
+ * was changed on the form that asks about five years, so the new answer is an
+ * answer to that question, and the first one stays on record beside it.
+ */
+export function readRiskAnswer(
+  inquiry: StoredInquiry | null | undefined,
+  field: RiskField,
+): RiskAnswer {
+  const raw = toRawRecord(inquiry?.raw_data);
+  const current = inquiry?.[field] ?? null;
+  const confirmed = hasFiveYearWording(raw);
+
+  if (!confirmed && !raw.risk_answers_earlier_wording) {
+    return { earlier: current, lastFiveYears: null };
+  }
+
+  const first = toRawRecord(raw.risk_answers_earlier_wording)[field];
+  const earlier = typeof first === "boolean" ? first : null;
+
+  return {
+    earlier,
+    lastFiveYears: confirmed || current !== earlier ? current : null,
+  };
+}
+
+/** The questions answered only before they named a time period. */
+export function earlierRiskAnswers(
+  stored: StoredInquiry | null | undefined,
+): RiskField[] {
+  return RISK_QUESTIONS.map(({ field }) => field).filter((field) => {
+    const { earlier, lastFiveYears } = readRiskAnswer(stored, field);
+
+    return earlier !== null && lastFiveYears === null;
+  });
+}
+
+/** True when a stored answer still has to be confirmed for five years. */
 export function hasEarlierRiskWording(
   stored: StoredInquiry | null | undefined,
 ) {
-  return (
-    Boolean(stored) &&
-    hasAnyRiskAnswer(stored) &&
-    !hasFiveYearWording(stored?.raw_data)
-  );
+  return earlierRiskAnswers(stored).length > 0;
 }
 
 /**
  * What an inquiry save records about the wording its risk answers were given
  * under. Decided from the stored row, never from the browser alone:
  *
- * - answers already on the five-year wording stay so;
  * - a first answer is, by definition, to the wording now shown;
  * - an answer saved under the earlier wording is copied aside once, as it was,
- *   and counts for five years only after the ministry confirms it.
+ *   and the ministry may confirm that its answers are right for five years;
+ * - that confirmation stands until the ministry takes it back.
  */
 export function riskWordingForSave(
   stored: StoredInquiry | null | undefined,
   values: RiskAnswers & { risk_answers_confirmed?: boolean },
 ): RawData {
   const raw = toRawRecord(stored?.raw_data);
+  const confirmed = values.risk_answers_confirmed;
 
   if (hasFiveYearWording(raw)) {
-    return { risk_wording: RISK_WORDING_VERSION };
+    return confirmed === false && raw.risk_answers_earlier_wording
+      ? { risk_wording: null }
+      : { risk_wording: RISK_WORDING_VERSION };
   }
 
   if (!hasAnyRiskAnswer(stored)) {
@@ -117,9 +165,7 @@ export function riskWordingForSave(
       Object.fromEntries(
         RISK_QUESTIONS.map(({ field }) => [field, stored?.[field] ?? null]),
       ),
-    ...(values.risk_answers_confirmed === true
-      ? { risk_wording: RISK_WORDING_VERSION }
-      : {}),
+    ...(confirmed === true ? { risk_wording: RISK_WORDING_VERSION } : {}),
   };
 }
 
@@ -166,23 +212,24 @@ export function riskAnswerIssues(
 }
 
 /**
- * The medium flags a ministry's own Yes answers raise. A five-year answer in
- * the Complete Application replaces an earlier-wording answer; until it is
- * given, an earlier Yes is flagged and says which wording it answered. The two
- * have codes of their own, so settling the earlier one never hides a later
- * five-year Yes. A flag points staff to the explanation, never repeats it.
+ * The medium flags a ministry's own Yes answers raise: one per question. A
+ * five-year Yes comes first. Otherwise a Yes to the earlier wording is flagged,
+ * even when the ministry has since answered No for five years, because what it
+ * disclosed may be older and still unresolved. The two have codes of their
+ * own, so settling the earlier one never hides a later five-year Yes. A flag
+ * points staff to the explanation, never repeats it.
  */
 export function buildDisclosureFlags(
   inquiry: StoredInquiry | null | undefined,
   vettingRaw: unknown,
 ): EngineRiskFlag[] {
   const vetting = toRawRecord(vettingRaw);
-  const fiveYear = hasFiveYearWording(inquiry?.raw_data);
 
   return RISK_QUESTIONS.flatMap(({ field, label }) => {
     const recent = vetting[`recent_${field}`];
+    const { earlier, lastFiveYears } = readRiskAnswer(inquiry, field);
 
-    if (recent === true || (fiveYear && inquiry?.[field] === true)) {
+    if (recent === true || lastFiveYears === true) {
       return [
         createFlag(
           "medium",
@@ -193,13 +240,18 @@ export function buildDisclosureFlags(
       ];
     }
 
-    if (typeof recent !== "boolean" && !fiveYear && inquiry?.[field] === true) {
+    if (earlier === true) {
+      const followUp =
+        recent === false || lastFiveYears === false
+          ? "It has since answered No for the last five years. Confirm when it happened and whether it is resolved."
+          : "Confirm when it happened.";
+
       return [
         createFlag(
           "medium",
           "disclosure",
           `disclosed_${field}_earlier_wording`,
-          `${label} was disclosed by the ministry under earlier wording that gave no time period. Confirm when it happened. No points are deducted.`,
+          `${label} was disclosed by the ministry under earlier wording that gave no time period. ${followUp} No points are deducted.`,
         ),
       ];
     }

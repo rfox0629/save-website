@@ -242,8 +242,13 @@ describe("answers carried over from the inquiry (M-8)", () => {
     expect(screen.queryByText(/in the last five years\?/)).toBeNull();
     unmount();
 
-    renderForm(context({ riskReconfirmation: true }));
+    const asked = renderForm(context({ riskReconfirmation: true }));
     expect(screen.getAllByText(/in the last five years\?/)).toHaveLength(3);
+    asked.unmount();
+
+    // One submitted before they were asked again has no answers to show.
+    renderForm({ ...context({ riskReconfirmation: true }), readOnly: true });
+    expect(screen.queryByText(/in the last five years\?/)).toBeNull();
   });
 
   it("offers a suggestion, and saves it only once the ministry uses it", async () => {

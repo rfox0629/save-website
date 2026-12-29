@@ -57,6 +57,7 @@ import {
   RISK_HELP,
   RISK_QUESTIONS,
   riskAnswerIssues,
+  type RiskField,
 } from "@/lib/risk-disclosures";
 import type { ViewMode } from "@/lib/view-mode-shared";
 
@@ -66,10 +67,10 @@ type InquiryFormProps = {
   canPreview: boolean;
   currentViewMode: ViewMode;
   /**
-   * The risk answers were given before the questions named a period. They are
-   * never shown as answers to the five-year question.
+   * Risk questions answered only before they named a time period. Those answers
+   * are never shown as answers to the five-year question.
    */
-  earlierRiskWording?: boolean;
+  earlierRiskAnswers?: RiskField[];
   initialValues: Partial<InquiryFormValues>;
   readOnly: boolean;
   /** Set inside a Platform Preview: navigation stays in the preview. */
@@ -301,7 +302,7 @@ export function InquiryForm({
   applicationId: initialApplicationId,
   canPreview,
   currentViewMode,
-  earlierRiskWording = false,
+  earlierRiskAnswers = [],
   initialValues,
   previewNav,
   readOnly,
@@ -325,7 +326,6 @@ export function InquiryForm({
   const doctrinalStatementPublic = form.watch("doctrinal_statement_public");
   const geographicScope = form.watch("geographic_scope");
   const referralSource = form.watch("referral_source");
-  const showsEarlierRiskWording = readOnly && earlierRiskWording;
 
   const validateStep = async () => {
     const fields = inquiryStepFields[currentStep];
@@ -1179,7 +1179,7 @@ export function InquiryForm({
                     </p>
                   ) : null}
 
-                  {!readOnly && earlierRiskWording ? (
+                  {!readOnly && earlierRiskAnswers.length > 0 ? (
                     <div className="space-y-3 rounded-2xl border border-[#C9BA98] bg-[#FFF8E8] px-4 py-3 text-sm leading-6 text-[#1A4480]">
                       <p>
                         You answered these three questions before they named a
@@ -1202,47 +1202,51 @@ export function InquiryForm({
                   ) : null}
 
                   {RISK_QUESTIONS.map(
-                    ({ detailsField, field, label, question }) => (
-                      <div className="space-y-2" key={field}>
-                        <label className="text-sm font-medium">
-                          {showsEarlierRiskWording
-                            ? `${label} ${RISK_EARLIER_WORDING}`
-                            : question}
-                        </label>
-                        <RadioGroup
-                          disabled={readOnly}
-                          labels={["No", "Yes"]}
-                          onChange={(value) => form.setValue(field, value)}
-                          value={form.watch(field)}
-                        />
-                        <FieldError
-                          message={form.formState.errors[field]?.message}
-                        />
-                        {form.watch(field) &&
-                        (!showsEarlierRiskWording ||
-                          form.watch(detailsField)) ? (
-                          <div className="space-y-2 pt-1">
-                            <label
-                              className="text-sm font-medium"
-                              htmlFor={detailsField}
-                            >
-                              {RISK_DETAILS_LABEL}
-                            </label>
-                            <TextArea
-                              id={detailsField}
-                              maxLength={RISK_DETAILS_MAX_LENGTH}
-                              readOnly={readOnly}
-                              {...form.register(detailsField)}
-                            />
-                            <FieldError
-                              message={
-                                form.formState.errors[detailsField]?.message
-                              }
-                            />
-                          </div>
-                        ) : null}
-                      </div>
-                    ),
+                    ({ detailsField, field, label, question }) => {
+                      const earlier =
+                        readOnly && earlierRiskAnswers.includes(field);
+
+                      return (
+                        <div className="space-y-2" key={field}>
+                          <label className="text-sm font-medium">
+                            {earlier
+                              ? `${label} ${RISK_EARLIER_WORDING}`
+                              : question}
+                          </label>
+                          <RadioGroup
+                            disabled={readOnly}
+                            labels={["No", "Yes"]}
+                            onChange={(value) => form.setValue(field, value)}
+                            value={form.watch(field)}
+                          />
+                          <FieldError
+                            message={form.formState.errors[field]?.message}
+                          />
+                          {form.watch(field) &&
+                          (!earlier || form.watch(detailsField)) ? (
+                            <div className="space-y-2 pt-1">
+                              <label
+                                className="text-sm font-medium"
+                                htmlFor={detailsField}
+                              >
+                                {RISK_DETAILS_LABEL}
+                              </label>
+                              <TextArea
+                                id={detailsField}
+                                maxLength={RISK_DETAILS_MAX_LENGTH}
+                                readOnly={readOnly}
+                                {...form.register(detailsField)}
+                              />
+                              <FieldError
+                                message={
+                                  form.formState.errors[detailsField]?.message
+                                }
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    },
                   )}
 
                   <div className="space-y-2">
