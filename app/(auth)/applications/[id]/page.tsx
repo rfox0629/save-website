@@ -56,6 +56,7 @@ import { InquiryDecisionActions } from "@/components/dashboard/inquiry-actions";
 import { parseReviewerSummary } from "@/lib/ai/reviewerSummary";
 import { isEvaluationStalled } from "@/lib/evaluation-run";
 import { isInquiryStageStatus } from "@/lib/inquiry-workflow";
+import { scoreTone } from "@/lib/recommendation-thresholds";
 import {
   answersMatchingRetiredDefaults,
   buildInquirySections,
@@ -144,10 +145,10 @@ function checkTone(status: string): BadgeTone {
   return "neutral";
 }
 
+/** A category's share of its maximum, coloured on the published bands (M-2). */
 function meterTone(pct: number) {
-  if (pct >= 85) return "sage" as const;
-  if (pct >= 70) return "brass" as const;
-  return "clay" as const;
+  const tone = scoreTone(pct);
+  return tone === "risk" || tone === "neutral" ? ("clay" as const) : tone;
 }
 
 function isAiSummaryOutdated(
@@ -585,7 +586,7 @@ export default async function ApplicationWorkspacePage({
                           value={`${data.scoreSummary.total} / ${data.scoreSummary.max}`}
                         />
                         <DataRow
-                          label="Recommendation"
+                          label="Score indicates"
                           value={data.scoreRecommendation}
                         />
                         <DataRow
@@ -908,9 +909,9 @@ export default async function ApplicationWorkspacePage({
                 </Callout>
               ) : (
                 <Callout title="No in-person time recorded yet" tone="clay">
-                  The top trust tier requires an onsite visit or a shared meal
-                  with this leadership, or an exception documented by a SAVE
-                  administrator.
+                  Strongly Recommended requires an onsite visit or a shared
+                  meal with this leadership, or an exception documented by a
+                  SAVE administrator.
                 </Callout>
               )}
             </CardBody>

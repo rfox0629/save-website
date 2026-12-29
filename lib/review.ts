@@ -10,6 +10,11 @@ import {
 import { buildStatusUpdate } from "@/lib/cycle-year";
 import { requireClearDeclaration } from "@/lib/declarations";
 import { isEvaluationStalled } from "@/lib/evaluation-run";
+import {
+  SCORE_RANGE_FILTERS,
+  scoreIndicatedLevel,
+  scoreTone,
+} from "@/lib/recommendation-thresholds";
 import { CATEGORY_MAX_POINTS, parseScoreOverride } from "@/lib/score-override";
 import {
   assertInquirySubmitted,
@@ -229,23 +234,15 @@ function matchesScoreRange(score: number | null, range?: string) {
   }
 
   if (range === "unscored") {
-    return score === null;
+    return scoreIndicatedLevel(score) === null;
   }
 
-  if (score === null) {
-    return false;
-  }
-
-  if (range === "80_plus") {
-    return score >= 80;
-  }
-
-  if (range === "60_79") {
-    return score >= 60 && score < 80;
-  }
-
-  if (range === "below_60") {
-    return score < 60;
+  // One bucket per level, from the single threshold module (decision M-2).
+  if (range in SCORE_RANGE_FILTERS) {
+    return (
+      scoreIndicatedLevel(score) ===
+      SCORE_RANGE_FILTERS[range as keyof typeof SCORE_RANGE_FILTERS]
+    );
   }
 
   return true;
@@ -298,19 +295,18 @@ export function getStatusPillClass(status: string) {
 }
 
 export function getScoreTone(score: number | null) {
-  if (score === null) {
-    return "text-slate-300";
+  switch (scoreTone(score)) {
+    case "sage":
+      return "text-blue-300";
+    case "brass":
+      return "text-sky-300";
+    case "clay":
+      return "text-amber-300";
+    case "risk":
+      return "text-rose-300";
+    default:
+      return "text-slate-300";
   }
-
-  if (score >= 80) {
-    return "text-blue-300";
-  }
-
-  if (score >= 60) {
-    return "text-amber-300";
-  }
-
-  return "text-rose-300";
 }
 
 export function getSeverityClass(severity: FlagSeverity) {
@@ -329,6 +325,11 @@ export function getSeverityClass(severity: FlagSeverity) {
   return "border-slate-300/20 bg-slate-300/10 text-slate-200";
 }
 
+/**
+ * What the score alone indicates, for staff. It is never an official
+ * recommendation: that is the level in the independently approved SAVE Brief
+ * (decisions M-1, M-2). A hard stop is a staff flag the reviewer must address.
+ */
 export function getRecommendationLevel(score: Score | null) {
   if (!score) {
     return "Not scored";
@@ -338,15 +339,7 @@ export function getRecommendationLevel(score: Score | null) {
     return "Hard stop";
   }
 
-  if ((score.total_score ?? 0) >= 80) {
-    return "Recommend";
-  }
-
-  if ((score.total_score ?? 0) >= 65) {
-    return "Proceed with caution";
-  }
-
-  return "Decline";
+  return scoreIndicatedLevel(score.total_score) ?? "Not scored";
 }
 
 async function getCurrentProfile() {
@@ -1114,8 +1107,8 @@ export async function overrideCategoryScore(params: {
   // Withdraw any approval FIRST, atomically with its history event. If that
   // fails, the change below is not made; if the change then fails, the Brief
   // is merely withdrawn, which is the safe side.
-  // A score override moves the composite and therefore the donor-facing tier,
-  // so it is a material donor-facing change: any standing second-reviewer
+  // A score override moves the composite, which informs the recommendation
+  // level, so it is a material change: any standing second-reviewer
   // approval is revoked and must be sought again.
   await revokeBriefApprovalForMaterialChange(
     params.applicationId,

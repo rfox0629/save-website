@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { getCurrentUserRole } from "@/lib/auth";
+import { SCORE_BANDS } from "@/lib/recommendation-thresholds";
 
 function HeroWheatBackground() {
   return (
@@ -512,12 +513,10 @@ export default async function PublicHomePage() {
         </div>
 
         <div className="mt-9 flex flex-wrap gap-6">
-          {[
-            ["#3B7AC2", "85–100 Strongly recommended"],
-            ["#7FB3E8", "70–84 Recommended"],
-            ["#D4A520", "55–69 Conditional"],
-            ["#C0392B", "Below 55 Not recommended"],
-          ].map(([color, label]) => (
+          {SCORE_BANDS.map(({ level, range }, index) => [
+            ["#3B7AC2", "#7FB3E8", "#D4A520", "#C0392B"][index],
+            `${range}: ${level}`,
+          ]).map(([color, label]) => (
             <div
               className="flex items-center gap-2 text-[13px] text-[rgba(255,255,255,0.7)]"
               key={label}

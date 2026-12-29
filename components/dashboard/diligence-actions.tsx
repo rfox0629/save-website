@@ -389,7 +389,7 @@ export function RecordEngagementForm({
 
 /**
  * The documented exception to the in-person requirement (decision B4).
- * Admin-only, and always displayed next to the tier it affects — an exception
+ * Admin-only, and always displayed next to the recommendation it affects — an exception
  * that nobody can see would defeat the point of requiring one.
  */
 export function RelationalDiligenceExceptionForm({
@@ -405,12 +405,12 @@ export function RelationalDiligenceExceptionForm({
   return (
     <div>
       <Field
-        help="Recorded against the assessment and shown wherever the tier is shown."
+        help="Recorded against the assessment and shown wherever the recommendation is shown."
         label="Documented exception"
       >
         <Textarea
           onChange={(event) => setReason(event.target.value)}
-          placeholder="Why SAVE is willing to reach the top tier without in-person time."
+          placeholder="Why SAVE is willing to allow Strongly Recommended without in-person time."
           rows={3}
           value={reason}
         />

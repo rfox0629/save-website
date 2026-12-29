@@ -16,7 +16,7 @@ import type { DonorBrief } from "@/lib/supabase/types";
  * and whether it is included). Material underlying findings are the external
  * checks and score (a vetting run), resolved risk flags, external check
  * entries, the relational-diligence record, and a change in the Voice
- * Alignment status (it moves the tier). Staff-only material, such as the AI
+ * Alignment status. Staff-only material, such as the AI
  * reviewer summary, internal notes, assignment and status, does NOT withdraw
  * approval.
  *
