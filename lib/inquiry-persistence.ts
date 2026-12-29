@@ -98,11 +98,14 @@ export function mapDraftToPersistence(values: Partial<InquiryFormValues>) {
       geographic_scope: values.geographic_scope
         ? [values.geographic_scope]
         : [],
-      countries:
-        values.geographic_scope === "International" ||
-        values.geographic_scope === "Multi-national"
-          ? (values.countries ?? [])
-          : [],
+      // Other countries go with a wider scope only. "United States" holds at
+      // any scope, so saving a draft never blanks it.
+      countries: (values.countries ?? []).filter(
+        (country) =>
+          country === "United States" ||
+          values.geographic_scope === "International" ||
+          values.geographic_scope === "Multi-national",
+      ),
       legal_name: values.legal_name,
       primary_focus: (values.primary_focus ?? []).map((focus) =>
         focus === "Relief & development"

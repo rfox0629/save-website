@@ -371,6 +371,25 @@ describe("saving a draft", () => {
     expect(organization.year_founded).toBeNull();
   });
 
+  it("keeps a stored United States at any scope, and other countries only for wider work", () => {
+    const saved = (
+      geographic_scope: InquiryFormValues["geographic_scope"],
+      countries: InquiryFormValues["countries"],
+    ) =>
+      mapDraftToPersistence({ countries, geographic_scope }).organization
+        .countries;
+
+    expect(saved("National", ["United States"])).toEqual(["United States"]);
+    expect(saved("Local", ["United States", "Kenya"])).toEqual([
+      "United States",
+    ]);
+    expect(saved("International", ["United States", "Kenya"])).toEqual([
+      "United States",
+      "Kenya",
+    ]);
+    expect(mapDraftToPersistence({}).organization.countries).toEqual([]);
+  });
+
   it("stores chosen answers as chosen and marks the explicit-answer form", () => {
     const { inquiryResponse } = mapDraftToPersistence({
       ...chosen,
