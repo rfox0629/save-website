@@ -11,6 +11,7 @@ import { useForm, type FieldPath, type FieldValues } from "react-hook-form";
 import { toast } from "sonner";
 
 import { saveInquiryDraft, submitInquiry } from "@/app/actions/inquiry";
+import { useClearErrorOnChange } from "@/components/forms/use-clear-error-on-change";
 import {
   MinistryNav,
   type MinistryNavPreview,
@@ -55,6 +56,7 @@ import {
   RISK_EARLIER_WORDING,
   RISK_HELP,
   RISK_QUESTIONS,
+  riskAnswerIssues,
 } from "@/lib/risk-disclosures";
 import type { ViewMode } from "@/lib/view-mode-shared";
 
@@ -317,6 +319,7 @@ export function InquiryForm({
   const form = useForm<InquiryFormValues>({
     defaultValues: mergeDefaults(initialValues),
   });
+  useClearErrorOnChange(form);
 
   const ordinationStatus = form.watch("ordination_status");
   const doctrinalStatementPublic = form.watch("doctrinal_statement_public");
@@ -335,12 +338,22 @@ export function InquiryForm({
     );
 
     const result = schema.safeParse(stepValues);
+    // The schema reports a Yes without its explanation only once every other
+    // answer is in; read separately, it is shown together with the rest.
+    const unexplained = riskAnswerIssues(stepValues, { required: false });
 
-    if (result.success) {
+    if (result.success && unexplained.length === 0) {
       return true;
     }
 
-    result.error.issues.forEach((issue) => {
+    unexplained.forEach(({ field, message }) => {
+      form.setError(field as FieldPath<InquiryFormValues>, {
+        message,
+        type: "manual",
+      });
+    });
+
+    result.error?.issues.forEach((issue) => {
       const path = issue.path[0];
 
       if (typeof path === "string") {

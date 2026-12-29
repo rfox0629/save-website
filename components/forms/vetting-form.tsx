@@ -20,6 +20,7 @@ import {
 import { toast } from "sonner";
 
 import { saveVettingDraft, submitVetting } from "@/app/actions/vetting";
+import { useClearErrorOnChange } from "@/components/forms/use-clear-error-on-change";
 import {
   MinistryNav,
   type MinistryNavPreview,
@@ -202,7 +203,8 @@ function ProvidedForm({
 
 /**
  * Everything wrong on the current step, in one place, announced when it
- * appears. Each entry moves focus to its field.
+ * appears. Each entry moves focus to its field, and leaves the list once that
+ * answer changes, which is not announced while the ministry is typing.
  */
 function StepErrorSummary({
   errors,
@@ -217,6 +219,8 @@ function StepErrorSummary({
 
   return (
     <div
+      aria-atomic={false}
+      aria-relevant="additions"
       className="mt-6 rounded-2xl border border-[#D98C8C] bg-[#FFF1F1] px-4 py-3 text-sm text-[#9B2C2C]"
       role="alert"
     >
@@ -651,6 +655,7 @@ export function VettingForm({
   const form = useForm<VettingFormValues>({
     defaultValues: mergeDefaults(initialValues),
   });
+  useClearErrorOnChange(form);
 
   const marriageSexualityPublic = form.watch("marriage_sexuality_public");
   const familyOnBoard = form.watch("family_on_board");
@@ -1943,7 +1948,13 @@ export function VettingForm({
             </div>
 
             {!readOnly ? (
-              <StepErrorSummary errors={stepErrors} onSelect={focusField} />
+              <StepErrorSummary
+                errors={stepErrors.filter(
+                  ({ field }) =>
+                    form.getFieldState(field, form.formState).error,
+                )}
+                onSelect={focusField}
+              />
             ) : null}
 
             {globalError ? (

@@ -203,6 +203,19 @@ describe("InquiryForm step 1 completion", () => {
     expect(screen.queryByText(/Invalid input:/i)).not.toBeInTheDocument();
     expect(saveInquiryDraft).not.toHaveBeenCalled();
   });
+
+  it("drops a message when its answer changes, before the next check", async () => {
+    const user = userEvent.setup();
+    renderForm({ initialValues: { legal_name: undefined } });
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText(/Legal name is required/i)).toBeVisible();
+
+    await user.type(field("legal_name"), "E2E fixture ministry");
+    expect(
+      screen.queryByText(/Legal name is required/i),
+    ).not.toBeInTheDocument();
+  });
 });
 
 describe("a submitted inquiry's risk answers (M-4)", () => {

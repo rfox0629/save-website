@@ -157,6 +157,36 @@ describe("a refused step says everything that is wrong", () => {
     expect(notes.getAttribute("aria-invalid")).toBeNull();
   });
 
+  it("drops a message when its answer changes, before the next check", async () => {
+    const user = userEvent.setup();
+    const { container } = renderStep(1, {
+      compensation_set_by_board: undefined,
+      leadership_conflict_notes: "",
+    });
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    const summary = await screen.findByRole("alert");
+    expect(within(summary).getByText(/2 answers on this step/)).toBeTruthy();
+
+    const notes = field(container, "leadership_conflict_notes");
+    await user.type(notes, "None.");
+    expect(notes.getAttribute("aria-invalid")).toBeNull();
+    expect(within(summary).getByText(/One answer on this step/)).toBeTruthy();
+    expect(within(summary).getByText("Choose Yes or No.")).toBeTruthy();
+
+    // A Yes/No answer is set by a button, not typed.
+    await user.click(
+      within(
+        screen.getByRole("group", {
+          name: "Is the lead leader's compensation set by the board without their vote?",
+        }),
+      ).getByRole("button", { name: "Yes" }),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Choose Yes or No.")).toBeNull();
+    expect(saveVettingDraft).not.toHaveBeenCalled();
+  });
+
   it("takes the ministry to a Yes/No question too", async () => {
     const user = userEvent.setup();
     renderStep(1, { compensation_set_by_board: undefined });
