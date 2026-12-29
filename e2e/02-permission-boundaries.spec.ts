@@ -206,6 +206,79 @@ test.describe("permission boundaries", () => {
     expect(count ?? 0).toBe(0);
   });
 
+  test("no session reads or changes an individual Voice Alignment response", async () => {
+    // Board members answer in confidence (M-6). SAVE's server decides who
+    // reads an answer, so the table is closed to every session, staff included.
+    const state = loadRunState();
+    const admin = adminClient();
+    const respondent = {
+      application_id: state.applicationId!,
+      organization_id: state.organizationId!,
+      request_type: "internal",
+      respondent_email: `e2e-board-${state.runId}@example.test`,
+      respondent_name: "E2E fixture board member",
+    };
+    const { data: invite } = await admin
+      .from("voice_alignment_requests")
+      .insert(respondent)
+      .select("id")
+      .single();
+    const answer = {
+      ...respondent,
+      board_oversight_explanation: "E2E fixture: we are rarely asked.",
+      board_oversight_rating: 2,
+      is_board_member: true,
+      request_id: invite!.id,
+    };
+
+    try {
+      // The database keeps a board answer to a board member, and whole.
+      for (const [reason, change] of Object.entries({
+        "a rating from someone not on the board": { is_board_member: false },
+        "a rating outside 1 to 5": { board_oversight_rating: 6 },
+        "a rating without an explanation": { board_oversight_explanation: " " },
+        "a board member without a rating": { board_oversight_rating: null },
+        "a board answer from outside the ministry": { request_type: "external" },
+      })) {
+        const refused = await admin
+          .from("voice_alignment_responses")
+          .insert({ ...answer, ...change });
+        expect(refused.error?.message, reason).toMatch(/board_oversight_check/);
+      }
+
+      const { data: stored, error } = await admin
+        .from("voice_alignment_responses")
+        .insert(answer)
+        .select("id")
+        .single();
+      expect(error).toBeNull();
+
+      for (const who of [state.author, state.reviewer, state.ministry, state.donor]) {
+        const session = await signedInClient(who.email, who.password);
+        const table = () => session.from("voice_alignment_responses");
+        const read = await table().select("id").eq("id", stored!.id);
+        expect(read.data ?? [], `${who.displayName} read it`).toHaveLength(0);
+        const changed = await table()
+          .update({ board_oversight_rating: 5 })
+          .eq("id", stored!.id)
+          .select("id");
+        expect(changed.data ?? [], `${who.displayName} changed it`).toHaveLength(0);
+        const removed = await table().delete().eq("id", stored!.id).select("id");
+        expect(removed.data ?? [], `${who.displayName} removed it`).toHaveLength(0);
+      }
+
+      const { data: kept } = await admin
+        .from("voice_alignment_responses")
+        .select("board_oversight_rating")
+        .eq("id", stored!.id)
+        .single();
+      expect(kept?.board_oversight_rating).toBe(2);
+    } finally {
+      // Its response goes with it, so stage 4 counts only its own invitations.
+      await admin.from("voice_alignment_requests").delete().eq("id", invite!.id);
+    }
+  });
+
   test("a Voice Alignment link stops working when it expires", async ({
     page,
     request,

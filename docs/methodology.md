@@ -19,20 +19,20 @@ Approved by the founder on December 11, 2026, unless noted otherwise.
 | # | Decision | Implemented |
 |---|---|---|
 | P-1 | Positioning as above | Phase 1b: public copy, `/methodology` |
-| P-2 | AI assists; qualified humans decide. AI output is labelled and is never an approval, an official recommendation or a publication | Phase 1b labels; Phase 3 reviewer confirmation of the Voice Alignment status |
+| P-2 | AI assists; qualified humans decide. AI output is labelled and is never an approval, an official recommendation or a publication | Phase 1b labels; Phase 2: the Complete Application and the SAVE Brief say where AI helps and that reviewers decide; Phase 3 reviewer confirmation of the Voice Alignment status |
 | P-3 | Publish the methodology, scoring framework, levels, process, approval rules, reassessment and limitations; keep evidence confidential | Phase 1b: `/methodology` |
 | M-1 | Four levels only: Strongly Recommended, Recommended, Recommended with Conditions, Not Recommended. The SAVE tier is retired from donor views | Phase 1a (PR #71) |
 | M-2 | One threshold implementation: 85–100, 70 to below 85, 55 to below 70, below 55. A score informs and never replaces judgement; a departure from the score-indicated level is justified and independently approved | Phase 1a: `lib/recommendation-thresholds.ts`; Phase 3: departures |
 | M-3 | Donors see approved content only | PRs #67–#69 |
 | M-12 | Hybrid access: an approved public summary without an account, the full Brief for registered donors | Phase 4 |
 | M-5 | Valid 12 months, then 90 days marked Review Due, then withdrawn until reassessed and approved. Material adverse findings trigger an early review | Phase 4 |
-| M-4 | Risk questions cover the last five years. Yes needs an explanation and creates a medium staff flag; no deduction, no automatic disqualification | Phase 2 |
-| M-6 | Leadership and board members answer B-7 independently; board answers come through Voice Alignment and are compared by the reviewer; no penalty | Phase 2 |
-| M-7 | Remove B-12 and B-46; keep B-33 as self-reported context | Phase 2 |
-| F-1, F-2 | Credentials and Form 990 filing type are descriptive, with no effect on the score | Phase 2 |
-| M-8 | A shorter Complete Application, from a full crosswalk of the existing questions | Phase 2, after the founder reviews the crosswalk |
-| M-10 | Add "Missionary Sending and Support" as a focus (descriptive) | Phase 2 |
-| F-3 | ECFA: current, former or never a member; ask about a lapse only for current and former members | Phase 2 |
+| M-4 | Risk questions cover the last five years. Yes needs an explanation and creates a medium staff flag; no deduction, no automatic disqualification | Phase 2: `lib/risk-disclosures.ts`, `lib/record-disclosure-flags.ts` |
+| M-6 | Leadership and board members answer B-7 independently; board answers come through Voice Alignment and are compared by the reviewer; no penalty | Phase 2: `getBoardOversight` in `lib/voice-alignment.ts`, `components/dashboard/board-oversight-card.tsx` |
+| M-7 | Remove B-12 and B-46; keep B-33 as self-reported context | Phase 2: `RETIRED_VETTING_QUESTIONS` in `lib/vetting.ts` |
+| F-1, F-2 | Credentials and Form 990 filing type are descriptive, with no effect on the score | No change needed: `lib/scoring` reads neither answer |
+| M-8 | A shorter Complete Application, from a full crosswalk of the existing questions (below) | Phase 2: `lib/vetting.ts`, `components/forms/vetting-form.tsx` |
+| M-10 | Add "Missionary Sending and Support" as a focus (descriptive) | Phase 2: `lib/inquiry.ts` |
+| F-3 | ECFA: current, former or never a member; ask about a lapse only for current and former members | Phase 2: `ecfa_status` in `lib/vetting.ts` |
 | M-11 | Uploads close at the decision; an authorised reviewer may reopen them, with an audited reason | Phase 3 |
 | M-9 | Five stages, used everywhere (below) | Phase 1b: `lib/assessment-stages.ts` |
 | E-1 | Four evidence classes: self-reported, documented, Voice Alignment, reviewer finding | Phase 1b: `lib/evidence-classes.ts` |
@@ -74,13 +74,56 @@ level is the one in the approved SAVE Brief.
 
 ## Application crosswalk (M-8)
 
-The crosswalk covers all 86 existing questions. For each, it records whether
-the question is retained, pre-filled, combined, conditional, removed from the
-active form, moved to Voice Alignment or collected through supporting
-evidence, with its scoring dependency, evidence requirement and historical
-handling. It is with the founder for review and is added here with the Phase 2
-change. All 35 scored inputs are kept, and historical answers are preserved as
-given.
+Approved by the founder on December 29, 2026. It covers all 86 questions asked
+before Phase 2: A-1 to A-37 in the Initial Inquiry and B-1 to B-49 in the
+Complete Application. Every question not listed here is asked as before.
+
+| Question | Now |
+|---|---|
+| A-9 Primary focus | Gains "Missionary Sending and Support"; existing selections are unchanged |
+| A-31 to A-33 Legal action, moral failure, financial investigation | Ask about the last five years, or anything older still unresolved; a Yes needs an explanation |
+| B-7 Board's willingness to challenge the leader | Still asked of leadership and scored as before; board members answer a matching question in Voice Alignment, which is not scored |
+| B-12, B-46 Self-ratings of doctrine and strategy | No longer asked |
+| B-16 Board turnover | Optional, in the board step |
+| B-20, B-21 Program and overhead shares | One question with two answers |
+| B-23 Executive salary benchmark | An optional compensation analysis, and a question the reviewer records |
+| B-27 Non-cash gifts | An optional gift acceptance policy, and a question the reviewer records |
+| B-28 Primary output, B-44 Effect of outside funding, B-49 Signatory name | Shown with the inquiry's answer, used only if the ministry chooses to |
+| B-29, B-42 Theory of change and primary strategy | One question; the strategy is an optional addition |
+| B-33 Spiritual fruit self-rating | Labelled as the ministry's own view, never a verified result; scored as before |
+| B-34 ECFA membership | Current, former or never a member |
+| B-35 ECFA lapse | Asked only of current and former members |
+| B-40, B-41 Church partners | Asked only when churches fund the ministry |
+| B-43 Three-year plan | An optional strategic plan, and a question the reviewer records |
+| B-45 Funding reduction | A question the reviewer records, during time with leadership |
+
+Three questions are new. The Complete Application opens with the inquiry's
+answers and asks whether they are still accurate. It asks the three risk
+questions again when the inquiry answered them before they named a time
+period. Voice Alignment asks the board question above.
+
+### Rules this change keeps
+
+- **All 35 scored inputs are still asked, with the same weights.**
+  `app/actions/vetting-save.test.ts` lists each one, and checks that the
+  earlier and the shorter form give the same score for the same answers.
+- **Answers are never erased or rewritten.** Saving merges over the stored
+  record (`mergeStoredAnswers`), so an answer to a question no longer asked
+  stays there and staff still see it. The inquiry is never changed from the
+  Complete Application: what the ministry says has changed is recorded beside
+  it. A risk answer given before the five-year wording stays labelled as such.
+- **Nothing carried over is saved on the ministry's behalf.** A suggested
+  answer is shown, can be edited, and is stored only once the ministry uses it.
+- **A former No on ECFA is not read as "never".** The ministry chooses, and an
+  unanswered question is never treated as a finding.
+- **Relocated questions stay in the assessment.** `lib/relocated-diligence.ts`
+  lists the four a reviewer now records. The assessment page shows each as
+  recorded or not, with any document received, and the decision panel names
+  those still open. They inform the reviewer; they do not block a decision.
+- **Board answers stay confidential.** Only staff with a clear
+  conflict-of-interest declaration on that assessment see an individual
+  answer; everyone else on staff sees how many were received. They are not
+  scored, sent to AI, or shown to the ministry or donors.
 
 ## Published ahead of enforcement
 

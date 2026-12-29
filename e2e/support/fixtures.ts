@@ -1,4 +1,15 @@
 /**
+ * Confidential text the journey enters. Later specs check that none of it
+ * reaches the ministry's findings, a donor or the public.
+ */
+export const DISCLOSED_LEGAL_ACTION =
+  "E2E fixture: a zoning dispute in 2024, settled without payment.";
+export const BOARD_ANSWER =
+  "E2E fixture: our questions about the budget are rarely welcomed.";
+export const DILIGENCE_ANSWER =
+  "E2E fixture: new cities would pause first; training would continue.";
+
+/**
  * A minimal, valid one-page PDF. Its content is irrelevant: document analysis
  * goes to the OpenAI stand-in, which answers with a labelled fixture.
  */

@@ -1,16 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { adminClient } from "./support/env";
+import { BOARD_ANSWER, DILIGENCE_ANSWER } from "./support/fixtures";
 import { loadRunState } from "./support/identities";
 import { signIn, signOut } from "./support/ui";
+import { respond, type Kind } from "./support/voice-alignment";
 
 /**
  * Stage 4 — Voice Alignment (3 internal and 2 external confidential
  * responses, then a synthesis), a recorded in-person engagement with the
  * leadership, and findings plus a roadmap shared with the ministry.
  */
-
-type Kind = "internal" | "external";
 
 async function createInvite(page: Page, kind: Kind, n: number, runId: string) {
   // The block holding this card's heading and button, but not the other card.
@@ -36,44 +36,6 @@ async function createInvite(page: Page, kind: Kind, n: number, runId: string) {
   ).toBeVisible({ timeout: 20_000 });
 }
 
-async function respond(page: Page, token: string, kind: Kind) {
-  await page.goto(`/voice-alignment/${token}`);
-  await page
-    .getByLabel(kind === "internal" ? /role or relationship/i : /your relationship to the organization/i)
-    .fill(kind === "internal" ? "Staff member" : "Local pastor");
-  await page
-    .getByLabel(kind === "internal" ? /How long you.ve been involved/ : /How long you.ve known or observed them/)
-    .fill("Four years");
-
-  if (kind === "internal") {
-    await page.getByLabel(/leader.s character/).fill("E2E fixture: humble, consistent, and accountable.");
-    await page.getByLabel(/do especially well/).fill("E2E fixture: patient one-to-one discipleship.");
-    await page.getByLabel(/opportunities for growth/).fill("E2E fixture: written policies for volunteers.");
-    await page.getByLabel(/internal culture/).fill("E2E fixture: prayerful and open to correction.");
-    await page
-      .getByRole("group", { name: /trust this leader with greater responsibility/ })
-      .getByRole("radio", { name: "Yes" })
-      .check();
-  } else {
-    await page
-      .getByLabel(/describe this organization or its leadership/)
-      .fill("E2E fixture: a steady presence in the neighbourhood.");
-    await page.getByLabel(/stands out most positively/).fill("E2E fixture: follow-through on commitments.");
-    await page
-      .getByLabel(/concerns or inconsistencies/)
-      .fill("E2E fixture: none observed in four years.");
-    await page
-      .getByRole("group", { name: /recommend this organization for support/ })
-      .getByRole("radio", { name: "Yes" })
-      .check();
-  }
-
-  await page.getByRole("button", { name: "Share Your Perspective" }).click();
-  await expect(page.getByText("Thank you for sharing your perspective.")).toBeVisible({
-    timeout: 20_000,
-  });
-}
-
 test.describe.serial("Voice Alignment, time with leadership, findings", () => {
   test("staff invite five references and each responds confidentially", async ({
     page,
@@ -93,8 +55,11 @@ test.describe.serial("Voice Alignment, time with leadership, findings", () => {
 
     // Respondents are not SAVE users: answer with no session at all.
     await signOut(page);
+    const boardMember = requests!.find((request) => request.request_type === "internal");
     for (const request of requests ?? []) {
-      await respond(page, request.invite_token, request.request_type as Kind);
+      await respond(page, request.invite_token, request.request_type as Kind, {
+        onBoard: request === boardMember,
+      });
     }
 
     // A used link cannot be answered twice.
@@ -106,6 +71,56 @@ test.describe.serial("Voice Alignment, time with leadership, findings", () => {
       .select("status")
       .eq("application_id", state.applicationId!);
     expect((responded ?? []).every((row) => row.status === "responded")).toBe(true);
+
+    const { data: oversight } = await admin
+      .from("voice_alignment_responses")
+      .select("board_oversight_explanation, board_oversight_rating, is_board_member")
+      .eq("application_id", state.applicationId!)
+      .eq("request_type", "internal")
+      .order("board_oversight_rating", { nullsFirst: false });
+    expect(oversight).toEqual([
+      {
+        board_oversight_explanation: BOARD_ANSWER,
+        board_oversight_rating: 2,
+        is_board_member: true,
+      },
+      ...[1, 2].map(() => ({
+        board_oversight_explanation: null,
+        board_oversight_rating: null,
+        is_board_member: false,
+      })),
+    ]);
+  });
+
+  test("staff compare leadership's view of the board with the members' own (M-6)", async ({
+    page,
+  }) => {
+    const state = loadRunState();
+    const path = `/applications/${state.applicationId}/voice-alignment`;
+
+    // The assessment lead declared no conflict, so the answers are shown.
+    await signIn(page, state.author, path);
+    await expect(page.getByText("4 of 5")).toBeVisible();
+    await expect(page.getByText("1, average 2.0 of 5")).toBeVisible();
+    await expect(page.getByText(BOARD_ANSWER)).toBeVisible();
+    await signOut(page);
+
+    // A reviewer who has declared nothing yet sees that someone answered, and
+    // the whole server response holds no more than that.
+    await signIn(page, state.reviewer, path);
+    await expect(page.getByText("Individual answers are protected")).toBeVisible();
+    await expect(page.getByText("4 of 5")).toBeVisible();
+    const html = await (await page.request.get(path)).text();
+    expect(html).not.toContain(BOARD_ANSWER);
+    expect(html).not.toMatch(/average 2\.0/);
+
+    // The ministry has no way in at all.
+    await signOut(page);
+    await signIn(page, state.ministry, "/portal");
+    for (const address of [path, "/portal", "/portal/findings", "/portal/application"]) {
+      const response = await page.request.get(address);
+      expect(await response.text(), address).not.toContain(BOARD_ANSWER);
+    }
   });
 
   test("staff generate the Voice Alignment synthesis", async ({ page }) => {
@@ -155,6 +170,45 @@ test.describe.serial("Voice Alignment, time with leadership, findings", () => {
       .toBe(1);
   });
 
+  test("a reviewer answers what the application no longer asks (M-8)", async ({ page }) => {
+    const state = loadRunState();
+    await signIn(page, state.author, `/applications/${state.applicationId}`);
+    const question = "What would the ministry stop doing if funding fell by half?";
+    const item = (text: string) =>
+      page.locator("#diligence li").filter({ has: page.getByText(text, { exact: true }) });
+    const reminder = (count: number) =>
+      page.locator("#decision").getByText(`${count} diligence questions not yet recorded`);
+
+    // All four are open, and the plan the ministry uploaded is pointed out.
+    await expect(reminder(4)).toBeVisible();
+    await expect(item(question).getByText("Not yet recorded")).toBeVisible();
+    await expect(
+      item("What is the ministry's plan for the next three years?").getByText("Document received"),
+    ).toBeVisible();
+    await expect(page.locator("#diligence").getByText("Document received")).toHaveCount(1);
+
+    await page.getByRole("button", { name: `Record answer: ${question}` }).click();
+    await item(question).getByLabel("What you learned, and how").fill(DILIGENCE_ANSWER);
+    await item(question).getByRole("button", { name: "Save answer" }).click();
+    await expect(item(question).getByText("Recorded", { exact: true })).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(item(question).getByText(DILIGENCE_ANSWER)).toBeVisible();
+    await expect(item(question).getByText(/E2E Brief Author/)).toBeVisible();
+    await expect(reminder(3)).toBeVisible();
+
+    const { data: note } = await adminClient()
+      .from("reviewer_notes")
+      .select("note, reviewer_actor_name")
+      .eq("application_id", state.applicationId!)
+      .eq("section", "Diligence question: Funding reduction")
+      .single();
+    expect(note).toEqual({
+      note: DILIGENCE_ANSWER,
+      reviewer_actor_name: "E2E Brief Author",
+    });
+  });
+
   test("findings stay internal until shared, then the ministry reads them", async ({
     page,
   }) => {
@@ -198,6 +252,13 @@ test.describe.serial("Voice Alignment, time with leadership, findings", () => {
     await expect(page.getByText("What your reviewer has concluded.")).toBeVisible();
     await expect(page.getByText("E2E finding: governance is sound but undocumented.")).toBeVisible();
     await expect(page.getByText("E2E: adopt a written conflict-of-interest policy")).toBeVisible();
-    await expect(page.getByText("E2E internal note: do not show the ministry.")).toHaveCount(0);
+    const html = await (await page.request.get("/portal/findings")).text();
+    for (const internal of [
+      "E2E internal note: do not show the ministry.",
+      DILIGENCE_ANSWER,
+      BOARD_ANSWER,
+    ]) {
+      expect(html).not.toContain(internal);
+    }
   });
 });

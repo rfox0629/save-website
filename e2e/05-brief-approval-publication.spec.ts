@@ -10,8 +10,21 @@ import {
   signedInClient,
   supabaseUrl,
 } from "./support/env";
+import {
+  APPROVAL_BANNER,
+  approveAsSecondReviewer,
+  listInLibrary,
+  publish,
+  recordApproval,
+} from "./support/brief";
 import { loadRunState, updateRunState } from "./support/identities";
-import { resetMockOpenAI, setMockAlignmentStatus } from "./support/fixtures";
+import {
+  BOARD_ANSWER,
+  DILIGENCE_ANSWER,
+  DISCLOSED_LEGAL_ACTION,
+  resetMockOpenAI,
+  setMockAlignmentStatus,
+} from "./support/fixtures";
 import {
   declareConflict,
   declareNoConflict,
@@ -55,9 +68,6 @@ const CAUTION_TEXT = "E2E: small independent board";
 const VA_STATEMENT =
   "E2E fixture: staff and people outside the ministry describe the same faithful ministry.";
 
-const BANNER =
-  "You are approving exactly what donors will see. Anything in the grey area is for staff only.";
-
 /** The approved snapshot a published Brief is rendered from (F-7). */
 async function approvedSnapshot(applicationId: string) {
   const current = await brief(applicationId);
@@ -79,37 +89,6 @@ async function events(briefId: string) {
   return data ?? [];
 }
 
-/** The second reviewer approves on the Brief review screen. */
-async function approveAsSecondReviewer(page: Page, applicationId: string) {
-  await page.goto(`/applications/${applicationId}/brief/review`);
-  await expect(page.getByText(BANNER)).toBeVisible();
-  await declareNoConflict(page, "second_reviewer");
-  const concerns = page.locator("[data-concerns-addressed]");
-  if (await concerns.count()) {
-    // Unchecked by default; the caution covers it.
-    await expect(concerns).not.toBeChecked();
-    await concerns.check();
-  }
-  await page.getByRole("button", { name: "Approve this Brief" }).click();
-  await expect(
-    page.getByText("A second reviewer approved this exact Brief."),
-  ).toBeVisible({
-    timeout: 20_000,
-  });
-}
-
-/** The assessment lead publishes from the Brief editor. */
-async function publish(page: Page, applicationId: string) {
-  await page.goto(`/applications/${applicationId}/brief`);
-  const button = page.getByRole("button", { name: "Publish to donors" });
-  await expect(button).toBeDisabled();
-  await declareNoConflict(page, "assessment_lead");
-  await button.click();
-  await expect(page.getByText("Donor brief published.")).toBeVisible({
-    timeout: 20_000,
-  });
-}
-
 /**
  * Text only the AI reviewer summary and the AI reputation search contain (see
  * e2e/support/mock-openai.mjs). None of it is approved Brief content, so none
@@ -123,8 +102,14 @@ const AI_ONLY_TEXT = [
   "No concerns found.",
 ];
 
-/** Raw check codes and staff notes, which a donor never reads (N21). */
+/**
+ * Raw check codes, staff notes, a disclosed risk, a board member's answer and
+ * a reviewer's diligence answer, none of which a donor reads (N21, M-4, M-6).
+ */
 const INTERNAL_CHECK_TEXT = [
+  BOARD_ANSWER,
+  DILIGENCE_ANSWER,
+  DISCLOSED_LEGAL_ACTION,
   "not_configured",
   "NOT_CONFIGURED",
   "not_applicable",
@@ -319,7 +304,7 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     );
 
     // The reviewer sees exactly the donor Brief, inside the staff frame.
-    await expect(page.getByText(BANNER)).toBeVisible();
+    await expect(page.getByText(APPROVAL_BANNER)).toBeVisible();
     const frame = page.locator("[data-staff-frame]");
     await expect(frame.locator("[data-save-brief]")).toContainText(
       COMMENDATION_TEXT,
@@ -408,22 +393,7 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
   test("an administrator records the formal decision", async ({ page }) => {
     const state = loadRunState();
     await signIn(page, state.author, `/applications/${state.applicationId}`);
-    const decision = page.locator("#decision");
-    await decision.getByLabel("SAVE decision").selectOption("approved");
-    await decision
-      .getByLabel("Decision notes for the ministry")
-      .fill("E2E fixture: approved after independent review.");
-    const record = decision.getByRole("button", {
-      name: "Record SAVE decision",
-    });
-    await expect(record).toBeDisabled();
-    await declareNoConflict(decision, "assessment_lead");
-    await record.click();
-    await expect(
-      page.getByText(/SAVE decision recorded: Approved/),
-    ).toBeVisible({
-      timeout: 20_000,
-    });
+    await recordApproval(page);
 
     const { data: application } = await adminClient()
       .from("applications")
@@ -455,13 +425,7 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     expect((await brief(state.applicationId!))?.published).toBe(true);
 
     // List the ministry in the donor library.
-    await page.goto(`/applications/${state.applicationId}`);
-    await page.getByRole("button", { name: "List in library" }).click();
-    await expect(
-      page.getByRole("button", { name: "Remove from library" }),
-    ).toBeVisible({
-      timeout: 20_000,
-    });
+    await listInLibrary(page, state.applicationId!);
     await signOut(page);
 
     const response = await page.goto(`/donors/${state.briefSlug}`);
