@@ -6,6 +6,7 @@ import {
   vettingStepFields,
   type VettingFormValues,
 } from "@/lib/vetting";
+import { RISK_DETAILS_MISSING } from "@/lib/risk-disclosures";
 import { completeVettingAnswers } from "@/lib/vetting-answers.fixture";
 
 /**
@@ -15,11 +16,13 @@ import { completeVettingAnswers } from "@/lib/vetting-answers.fixture";
  * answer that Submit then refused with a single message.
  */
 
-const LEADERSHIP = 0;
-const DOCTRINE = 1;
-const GOVERNANCE = 2;
-const FINANCES = 3;
-const EXTERNAL = 5;
+const INQUIRY = 0;
+const LEADERSHIP = 1;
+const DOCTRINE = 2;
+const GOVERNANCE = 3;
+const FINANCES = 4;
+const FRUIT = 5;
+const EXTERNAL = 6;
 
 function values(overrides: Partial<VettingFormValues> = {}) {
   return { ...completeVettingAnswers, ...overrides };
@@ -89,9 +92,33 @@ describe("validateVettingStep", () => {
     ],
     [
       EXTERNAL,
-      { ecfa_body: "", ecfa_member: true },
+      { ecfa_body: "", ecfa_status: "current" },
       "ecfa_body",
       "Specify the accountability body.",
+    ],
+    [
+      FRUIT,
+      { case_study_consent: false },
+      "case_study_consent",
+      "Confirm that you have permission to share this story.",
+    ],
+    [
+      INQUIRY,
+      { inquiry_changes: " ", inquiry_still_accurate: false },
+      "inquiry_changes",
+      "Say what has changed since your inquiry.",
+    ],
+    [
+      INQUIRY,
+      {
+        recent_financial_investigation: false,
+        recent_legal_action: true,
+        recent_legal_action_details: "",
+        recent_moral_failure: false,
+        risk_reconfirmation_required: true,
+      },
+      "recent_legal_action_details",
+      RISK_DETAILS_MISSING,
     ],
   ] as const)(
     "applies the rule joining two answers on step %i (%s)",
@@ -154,5 +181,34 @@ describe("validateVettingStep", () => {
     expect(new Set(fromSteps.map((error) => error.field))).toEqual(
       new Set(fromSchema),
     );
+  });
+
+  it("asks the five-year risk questions only when the inquiry needs it", () => {
+    const answers = values({ recent_legal_action: undefined });
+
+    expect(validateVettingStep(INQUIRY, answers)).toEqual([]);
+    expect(
+      validateVettingStep(INQUIRY, {
+        ...answers,
+        risk_reconfirmation_required: true,
+      }).map((error) => error.field),
+    ).toEqual([
+      "recent_legal_action",
+      "recent_moral_failure",
+      "recent_financial_investigation",
+    ]);
+  });
+
+  it("leaves the optional notes and story blank without a complaint", () => {
+    expect(
+      vettingFormSchema.safeParse(
+        values({
+          board_turnover_notes: "",
+          case_study_1: "",
+          case_study_consent: undefined,
+          strategy_description: "",
+        }),
+      ).success,
+    ).toBe(true);
   });
 });

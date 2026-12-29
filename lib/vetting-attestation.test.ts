@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildAttestationColumns,
   readAttestation,
+  signatureDate,
 } from "@/lib/vetting-attestation";
 
 const signed = {
@@ -55,6 +56,22 @@ describe("the signed attestation reaches its own columns", () => {
       "attestation_title",
       "attests_information_is_true",
     ]);
+  });
+});
+
+describe("the date a signature is given", () => {
+  // Already March 2 in UTC, and still the evening of March 1 in the Americas.
+  const now = new Date("2026-03-02T02:30:00Z");
+
+  it("is the signer's own date", () => {
+    expect(signatureDate("2026-03-01", now)).toBe("2026-03-01");
+    expect(signatureDate("2026-03-02", now)).toBe("2026-03-02");
+  });
+
+  it("is never a day that is not today somewhere", () => {
+    for (const reported of ["2026-02-28", "2026-02-31", "2026-03-03", "", 5]) {
+      expect(signatureDate(reported, now)).toBe("2026-03-02");
+    }
   });
 });
 

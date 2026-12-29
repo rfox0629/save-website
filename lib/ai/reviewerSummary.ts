@@ -5,6 +5,7 @@ import { z } from "zod";
 import { completeJson, extractJsonObject } from "@/lib/ai/openai";
 import {
   assembleReviewerSummaryPayload,
+  buildRiskAnswersPayload,
   buildTimeWithLeadershipPayload,
   buildVoiceAlignmentPayload,
   compactRecord,
@@ -74,7 +75,10 @@ function buildOrganizationPayload(organization: Organizations) {
   });
 }
 
-function buildInquiryPayload(inquiry: InquiryResponse | null) {
+function buildInquiryPayload(
+  inquiry: InquiryResponse | null,
+  vetting: VettingResponse | null,
+) {
   if (!inquiry) {
     return null;
   }
@@ -107,9 +111,7 @@ function buildInquiryPayload(inquiry: InquiryResponse | null) {
         ? (inquiry.raw_data as Record<string, unknown>).files_990
         : inquiry.files_990,
     has_references: inquiry.has_references,
-    legal_action: inquiry.legal_action,
-    moral_failure: inquiry.moral_failure,
-    financial_investigation: inquiry.financial_investigation,
+    risk_answers: buildRiskAnswersPayload(inquiry, vetting?.raw_data),
   });
 }
 
@@ -358,7 +360,7 @@ export async function generateReviewerSummary(applicationId: string) {
     externalChecks: buildChecksPayload(checks),
     ministrySubmitted: compactRecord({
       organization: buildOrganizationPayload(resolvedApplication.organizations),
-      inquiry: buildInquiryPayload(inquiry),
+      inquiry: buildInquiryPayload(inquiry, vetting),
       complete_application: buildVettingPayload(vetting),
     }),
     reviewerNotes:

@@ -67,6 +67,8 @@ type CheckSentences = {
 /** The four checks, in a fixed order, each with fixed sentences. */
 const DONOR_CHECKS: Array<{
   label: string;
+  /** Used once a reviewer has recorded the result: it is theirs, not AI's. */
+  reviewerSentences?: CheckSentences;
   sentences: CheckSentences;
   source: string;
 }> = [
@@ -118,7 +120,7 @@ const DONOR_CHECKS: Array<{
   },
   {
     label: "Public reports",
-    sentences: {
+    reviewerSentences: {
       flag: [
         "Potential concern",
         "A public search found reports SAVE reviewed; see Areas for donor awareness.",
@@ -126,6 +128,16 @@ const DONOR_CHECKS: Array<{
       pass: [
         "No findings",
         "A search of public news sources found no adverse reports.",
+      ],
+    },
+    sentences: {
+      flag: [
+        "Potential concern",
+        "An AI-assisted public search found reports SAVE reviewed; see Areas for donor awareness.",
+      ],
+      pass: [
+        "No findings",
+        "An AI-assisted search of public news sources found no adverse reports.",
       ],
     },
     source: "news_search",
@@ -159,10 +171,14 @@ function checkWasNotRun(check: Pick<ExternalCheck, "raw_result">) {
  * `checks` must be newest first: the latest check for each source is used.
  */
 export function getDonorCheckRows(
-  checks: Array<Pick<ExternalCheck, "raw_result" | "source" | "status">>,
+  checks: Array<Omit<BriefCheck, "checked_at">>,
 ): DonorCheckRow[] {
-  return DONOR_CHECKS.map(({ label, sentences, source }) => {
+  return DONOR_CHECKS.map(({ label, reviewerSentences, source, ...entry }) => {
     const check = checks.find((item) => item.source === source);
+    const sentences =
+      check?.recorded_by_reviewer && reviewerSentences
+        ? reviewerSentences
+        : entry.sentences;
     let outcome: [DonorCheckResult, string] | undefined;
 
     if (check && !checkWasNotRun(check)) {
@@ -260,11 +276,17 @@ export type BriefDocumentContent = {
   voice_alignment_statement: string | null;
 };
 
+export type BriefCheck = Pick<
+  ExternalCheck,
+  "checked_at" | "raw_result" | "source" | "status"
+> & {
+  /** False while the result is still the automated check's own. */
+  recorded_by_reviewer: boolean;
+};
+
 /** What SAVE's record supplies around the author's words. */
 export type BriefDocumentContext = {
-  checks: Array<
-    Pick<ExternalCheck, "checked_at" | "raw_result" | "source" | "status">
-  >;
+  checks: BriefCheck[];
   diligence: BriefDiligenceItem[] | null;
   organization: {
     focus: string[];

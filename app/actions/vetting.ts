@@ -6,14 +6,20 @@ import { redirect } from "next/navigation";
 import { RUN_START_ATTEMPTS, startEvaluationRun } from "@/lib/evaluation-run";
 import { vettingRunToken } from "@/lib/internal-token";
 import { createClient } from "@/lib/supabase/server";
+import { hasEarlierRiskWording } from "@/lib/risk-disclosures";
 import type {
   Applications,
   Document as DocumentRow,
+  InquiryResponse,
+  Organizations,
   VettingResponse,
 } from "@/lib/supabase/types";
 import { getViewerContext } from "@/lib/view-mode";
 import type { ViewMode } from "@/lib/view-mode-shared";
 import {
+  APPLICATION_FORM_VERSION,
+  mergeStoredAnswers,
+  readEcfaStatus,
   VETTING_EXPLICIT_ANSWERS_MARKER,
   vettingFormSchema,
   type VettingFormValues,
@@ -21,7 +27,13 @@ import {
 import {
   buildAttestationColumns,
   readAttestation,
+  signatureDate,
 } from "@/lib/vetting-attestation";
+import {
+  buildInquiryContext,
+  EMPTY_INQUIRY_CONTEXT,
+  type InquiryContext,
+} from "@/lib/vetting-inquiry-context";
 
 type VettingLoadResult = {
   applicationId: string | null;
@@ -29,6 +41,8 @@ type VettingLoadResult = {
   canPreview: boolean;
   currentViewMode: ViewMode;
   initialValues: Partial<VettingFormValues>;
+  /** The ministry's own inquiry answers, for it to review and correct. */
+  inquiryContext: InquiryContext;
   organizationId: string | null;
   readOnly: boolean;
   submittedAt: string | null;
@@ -135,6 +149,7 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
       canPreview,
       currentViewMode,
       initialValues: {},
+      inquiryContext: EMPTY_INQUIRY_CONTEXT,
       organizationId,
       readOnly: false,
       submittedAt: null,
@@ -142,7 +157,7 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
     };
   }
 
-  const [{ data: vetting }, { data: documents }] = await Promise.all([
+  const reads = await Promise.all([
     supabase
       .from("vetting_responses")
       .select("*")
@@ -152,7 +167,36 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
       .from("documents")
       .select("document_type, file_name, storage_path")
       .eq("application_id", applicationId),
+    supabase
+      .from("inquiry_responses")
+      .select("*")
+      .eq("application_id", applicationId)
+      .maybeSingle(),
+    supabase
+      .from("organizations")
+      .select("*")
+      .eq("id", organizationId)
+      .maybeSingle(),
   ]);
+  const unread = reads.find(({ error }) => error)?.error;
+
+  // An empty form shown in place of the stored answers could be saved over
+  // them, so the page fails instead.
+  if (unread) {
+    throw new Error(`The application could not be read: ${unread.message}`);
+  }
+
+  const [
+    { data: vetting },
+    { data: documents },
+    { data: inquiry },
+    { data: organization },
+  ] = reads;
+  const inquiryContext = buildInquiryContext({
+    inquiry: inquiry as InquiryResponse | null,
+    organization: organization as Organizations | null,
+    vetting: vetting as VettingResponse | null,
+  });
 
   const resolvedVetting = vetting as VettingResponse | null;
   const rawData =
@@ -201,11 +245,13 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
         rawData.board_turnover_notes as string | undefined,
       ),
       case_study_1: asFormValue(rawData.case_study_1 as string | undefined),
+      case_study_consent: asFormValue(
+        rawData.case_study_consent as boolean | undefined,
+      ),
       compensation_set_by_board:
         resolvedVetting?.compensation_set_by_board ?? undefined,
       conflict_of_interest_policy:
         resolvedVetting?.conflict_of_interest_policy ?? undefined,
-      crypto_policy: asFormValue(rawData.crypto_policy as boolean | undefined),
       decision_making_model: asFormValue(
         resolvedVetting?.decision_making_model === "Lead pastor with staff"
           ? ("Lead pastor with staff input" as VettingFormValues["decision_making_model"])
@@ -220,20 +266,9 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
       doctrinal_affirmation_required: asFormValue(
         rawData.doctrinal_affirmation_required as boolean | undefined,
       ),
-      doctrinal_clarity_self_score: asFormValue(
-        rawData.doctrinal_clarity_self_score as number | undefined,
-      ),
       ecfa_body: asFormValue(rawData.ecfa_body as string | undefined),
       ecfa_lapsed: asFormValue(rawData.ecfa_lapsed as boolean | undefined),
-      ecfa_member: asFormValue(rawData.ecfa_member as boolean | undefined),
-      exec_salary_benchmark: asFormValue(
-        (resolvedVetting?.exec_salary_benchmark === "Significantly below"
-          ? "Significantly below peer benchmark"
-          : resolvedVetting?.exec_salary_benchmark) as
-          | VettingFormValues["exec_salary_benchmark"]
-          | null
-          | undefined,
-      ),
+      ecfa_status: readEcfaStatus(rawData),
       family_on_board: resolvedVetting?.family_on_board ?? undefined,
       family_on_board_relationship: asFormValue(
         rawData.family_on_board_relationship as string | undefined,
@@ -242,14 +277,17 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
         rawData.fruit_self_score as number | undefined,
       ),
       funding_impact: asFormValue(rawData.funding_impact as string | undefined),
-      funding_reduction_response: asFormValue(
-        rawData.funding_reduction_response as string | undefined,
-      ),
       gospel_presentation: asFormValue(
         rawData.gospel_presentation as string | undefined,
       ),
       independent_board_count:
         resolvedVetting?.independent_board_count ?? undefined,
+      inquiry_changes: asFormValue(
+        rawData.inquiry_changes as string | undefined,
+      ),
+      inquiry_still_accurate: asFormValue(
+        rawData.inquiry_still_accurate as boolean | undefined,
+      ),
       leader_accountability: asFormValue(
         (resolvedVetting?.leader_accountability === "Yes formal"
           ? "Yes, formal structure"
@@ -312,6 +350,27 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
       ),
       program_expense_pct: resolvedVetting?.program_expense_pct ?? undefined,
       recent_deficit: resolvedVetting?.recent_deficit ?? undefined,
+      recent_financial_investigation: asFormValue(
+        rawData.recent_financial_investigation as boolean | undefined,
+      ),
+      recent_financial_investigation_details: asFormValue(
+        rawData.recent_financial_investigation_details as string | undefined,
+      ),
+      recent_legal_action: asFormValue(
+        rawData.recent_legal_action as boolean | undefined,
+      ),
+      recent_legal_action_details: asFormValue(
+        rawData.recent_legal_action_details as string | undefined,
+      ),
+      recent_moral_failure: asFormValue(
+        rawData.recent_moral_failure as boolean | undefined,
+      ),
+      recent_moral_failure_details: asFormValue(
+        rawData.recent_moral_failure_details as string | undefined,
+      ),
+      risk_reconfirmation_required: hasEarlierRiskWording(
+        inquiry as InquiryResponse | null,
+      ),
       ref_1_email: asFormValue(rawData.ref_1_email as string | undefined),
       ref_1_name: asFormValue(rawData.ref_1_name as string | undefined),
       ref_1_relationship: asFormValue(
@@ -350,9 +409,6 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
       signatory_name: readAttestation(resolvedVetting, rawData).signatory_name,
       signatory_title: readAttestation(resolvedVetting, rawData)
         .signatory_title,
-      strategic_clarity_self_score: asFormValue(
-        rawData.strategic_clarity_self_score as number | undefined,
-      ),
       strategy_description: asFormValue(
         rawData.strategy_description as string | undefined,
       ),
@@ -367,14 +423,12 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
       third_party_evaluation: asFormValue(
         rawData.third_party_evaluation as boolean | undefined,
       ),
-      three_year_plan: asFormValue(
-        rawData.three_year_plan as string | undefined,
-      ),
       spiritual_measurement_method: asFormValue(
         rawData.spiritual_measurement_method as string | undefined,
       ),
       whistleblower_policy: resolvedVetting?.whistleblower_policy ?? undefined,
     },
+    inquiryContext,
     organizationId,
     readOnly: isReadOnlyStatus(
       applicationStatus,
@@ -402,10 +456,6 @@ function mapVettingToPersistence(values: VettingFormValues) {
         values.decision_making_model === "Lead pastor with staff input"
           ? "Lead pastor with staff"
           : values.decision_making_model,
-      exec_salary_benchmark:
-        values.exec_salary_benchmark === "Significantly below peer benchmark"
-          ? "Significantly below"
-          : values.exec_salary_benchmark,
       family_on_board: values.family_on_board,
       independent_board_count: values.independent_board_count,
       leader_accountability:
@@ -439,22 +489,28 @@ function mapVettingToPersistence(values: VettingFormValues) {
     rawData: {
       // Saved by the form that requires every answer to be chosen.
       answer_form: VETTING_EXPLICIT_ANSWERS_MARKER,
+      form_version: APPLICATION_FORM_VERSION,
       attestation_complete: values.attestation_complete,
       attestation_research: values.attestation_research,
       board_turnover_notes: values.board_turnover_notes,
       case_study_1: values.case_study_1,
-      crypto_policy: values.crypto_policy,
+      case_study_consent: values.case_study_consent,
       deficit_explanation: values.deficit_explanation,
       doctrinal_affirmation_required: values.doctrinal_affirmation_required,
-      doctrinal_clarity_self_score: values.doctrinal_clarity_self_score,
       ecfa_body: values.ecfa_body,
       ecfa_lapsed: values.ecfa_lapsed,
-      ecfa_member: values.ecfa_member,
+      // Scoring reads membership as Yes or No: a current member scores as
+      // one, a former or never member does not, exactly as before.
+      ecfa_member: values.ecfa_status
+        ? values.ecfa_status === "current"
+        : undefined,
+      ecfa_status: values.ecfa_status || undefined,
       family_on_board_relationship: values.family_on_board_relationship,
       fruit_self_score: values.fruit_self_score,
       funding_impact: values.funding_impact,
-      funding_reduction_response: values.funding_reduction_response,
       gospel_presentation: values.gospel_presentation,
+      inquiry_changes: values.inquiry_changes,
+      inquiry_still_accurate: values.inquiry_still_accurate,
       marriage_sexuality_public: values.marriage_sexuality_public,
       marriage_sexuality_url: values.marriage_sexuality_url,
       negative_press: values.negative_press,
@@ -467,6 +523,13 @@ function mapVettingToPersistence(values: VettingFormValues) {
       partner_2_pastor: values.partner_2_pastor,
       primary_output_count: values.primary_output_count,
       primary_output_unit: values.primary_output_unit,
+      recent_financial_investigation: values.recent_financial_investigation,
+      recent_financial_investigation_details:
+        values.recent_financial_investigation_details,
+      recent_legal_action: values.recent_legal_action,
+      recent_legal_action_details: values.recent_legal_action_details,
+      recent_moral_failure: values.recent_moral_failure,
+      recent_moral_failure_details: values.recent_moral_failure_details,
       ref_1_email: values.ref_1_email,
       ref_1_name: values.ref_1_name,
       ref_1_relationship: values.ref_1_relationship,
@@ -482,12 +545,10 @@ function mapVettingToPersistence(values: VettingFormValues) {
       signed_at: values.signed_at,
       signatory_name: values.signatory_name,
       signatory_title: values.signatory_title,
-      strategic_clarity_self_score: values.strategic_clarity_self_score,
       strategy_description: values.strategy_description,
       syncretism_practice: values.syncretism_practice,
       theory_of_change: values.theory_of_change,
       third_party_evaluation: values.third_party_evaluation,
-      three_year_plan: values.three_year_plan,
       spiritual_measurement_method: values.spiritual_measurement_method,
     },
   };
@@ -527,13 +588,24 @@ export async function saveVettingDraft(
     };
   }
 
-  const { data: existing } = await context.supabase
+  const { data: existing, error: existingError } = await context.supabase
     .from("vetting_responses")
-    .select("submitted_at")
+    .select("submitted_at, raw_data")
     .eq("application_id", resolvedApplicationId)
     .maybeSingle();
 
-  if ((existing as { submitted_at: string | null } | null)?.submitted_at) {
+  // Without the stored answers a save could not keep the ones this form no
+  // longer asks, so it is refused rather than risk erasing them.
+  if (existingError) {
+    return { error: "Your answers could not be saved. Please try again." };
+  }
+
+  const stored = existing as Pick<
+    VettingResponse,
+    "raw_data" | "submitted_at"
+  > | null;
+
+  if (stored?.submitted_at) {
     return {
       error:
         "Your Complete Application has been submitted and can no longer be edited.",
@@ -547,7 +619,10 @@ export async function saveVettingDraft(
     {
       ...payload.direct,
       application_id: resolvedApplicationId,
-      raw_data: payload.rawData,
+      raw_data: mergeStoredAnswers(
+        stored?.raw_data,
+        payload.rawData,
+      ) as VettingResponse["raw_data"],
       submitted_at: null,
     },
     {
@@ -566,7 +641,33 @@ export async function submitVetting(
   values: VettingFormValues,
   applicationId?: string | null,
 ): Promise<VettingDraftResult> {
-  const parsed = vettingFormSchema.safeParse(values);
+  const submitting = await getMinistryApplicationContext();
+
+  if (!submitting.applicationId) {
+    return { error: "No application is available for submission." };
+  }
+
+  const { data: inquiry, error: inquiryError } = await submitting.supabase
+    .from("inquiry_responses")
+    .select("legal_action, moral_failure, financial_investigation, raw_data")
+    .eq("application_id", submitting.applicationId)
+    .maybeSingle();
+
+  if (inquiryError) {
+    return {
+      error: "Your application could not be submitted. Please try again.",
+    };
+  }
+
+  const parsed = vettingFormSchema.safeParse({
+    ...values,
+    // Decided from the stored inquiry, never from what the browser sent.
+    risk_reconfirmation_required: hasEarlierRiskWording(
+      inquiry as InquiryResponse | null,
+    ),
+    // Signed on the day it is submitted, not the day the draft was started.
+    signed_at: signatureDate(values.signed_at),
+  });
 
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message };

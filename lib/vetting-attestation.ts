@@ -40,6 +40,26 @@ function rawString(
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+/** Today's date on the signer's own clock, as YYYY-MM-DD. */
+export function localDate(now = new Date()): string {
+  return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+}
+
+/**
+ * The date a signature is given: the signer's own calendar date, as the form
+ * reports it, provided it is today's date somewhere in the world. Anything
+ * else falls back to today in UTC, so a signature is never backdated.
+ */
+export function signatureDate(reported: unknown, now = new Date()): string {
+  const dateAt = (utcOffset: number) =>
+    new Date(now.getTime() + utcOffset * 3_600_000).toISOString().slice(0, 10);
+  const todaySomewhere = [dateAt(-12), dateAt(0), dateAt(14)];
+
+  return todaySomewhere.find((date) => date === reported) ?? dateAt(0);
+}
+
 /** A calendar date from the form becomes a timestamp for the column. */
 function toTimestamp(signedAt: string): string | null {
   if (!signedAt) return null;

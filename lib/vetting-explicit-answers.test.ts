@@ -5,6 +5,7 @@ import type { Database } from "@/lib/supabase/types";
 import {
   RETIRED_VETTING_DEFAULTS,
   VETTING_EXPLICIT_ANSWERS_MARKER,
+  RETIRED_VETTING_QUESTIONS,
   validateVettingStep,
   vettingDefaultValues,
   vettingFormSchema,
@@ -39,7 +40,10 @@ describe("Complete Application defaults", () => {
       const refused = new Set(errors.map((error) => error.field));
 
       for (const field of fields) {
-        if (field in RETIRED_VETTING_DEFAULTS && field !== "ecfa_lapsed") {
+        if (
+          field in RETIRED_VETTING_DEFAULTS &&
+          !["board_turnover_notes", "ecfa_lapsed"].includes(field)
+        ) {
           expect(refused.has(field), `step ${step + 1}: ${field}`).toBe(true);
         }
       }
@@ -47,7 +51,7 @@ describe("Complete Application defaults", () => {
   });
 
   it("asks in plain words, never in Zod's", () => {
-    const errors = validateVettingStep(0, vettingDefaultValues);
+    const errors = validateVettingStep(1, vettingDefaultValues);
     const message = (field: string) =>
       errors.find((error) => error.field === field)?.message;
 
@@ -60,7 +64,7 @@ describe("Complete Application defaults", () => {
 
   it("keeps a blank or null number unanswered rather than reading it as 0", () => {
     for (const blank of ["", null]) {
-      const errors = validateVettingStep(2, {
+      const errors = validateVettingStep(3, {
         ...completeVettingAnswers,
         independent_board_count: blank as unknown as number,
       });
@@ -71,31 +75,34 @@ describe("Complete Application defaults", () => {
     }
 
     expect(
-      validateVettingStep(2, {
+      validateVettingStep(3, {
         ...completeVettingAnswers,
         independent_board_count: 0,
       }),
     ).toEqual([]);
   });
 
-  it("asks whether ECFA membership lapsed only of members", () => {
-    const external = 5;
-
-    expect(
-      validateVettingStep(external, {
-        ...completeVettingAnswers,
-        ecfa_lapsed: undefined,
-        ecfa_member: false,
-      }),
-    ).toEqual([]);
-    expect(
+  it("asks whether membership lapsed only of current and former members", () => {
+    const external = 6;
+    const errors = (ecfa_status: "current" | "former" | "never") =>
       validateVettingStep(external, {
         ...completeVettingAnswers,
         ecfa_body: "Test accountability body",
         ecfa_lapsed: undefined,
-        ecfa_member: true,
-      }).map((error) => error.field),
-    ).toEqual(["ecfa_lapsed"]);
+        ecfa_status,
+      }).map((error) => error.field);
+
+    expect(errors("never")).toEqual([]);
+    expect(errors("current")).toEqual(["ecfa_lapsed"]);
+    expect(errors("former")).toEqual(["ecfa_lapsed"]);
+  });
+
+  it("no longer asks the questions the crosswalk retired", () => {
+    const asked = vettingStepFields.flat() as readonly string[];
+
+    for (const question of RETIRED_VETTING_QUESTIONS) {
+      expect(asked).not.toContain(question);
+    }
   });
 
   it("accepts a complete set of chosen answers", () => {
@@ -146,7 +153,7 @@ describe("vettingAnswersMatchingRetiredDefaults", () => {
       "Marital status",
       "Accountability structure",
       "Reserve fund level",
-      "Fruit self-score",
+      "Fruit self-score (self-reported context)",
       "Negative press",
     ]);
   });

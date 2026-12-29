@@ -57,6 +57,7 @@ export default async function ApplicationPage() {
       currentViewMode={draft.currentViewMode}
       initialStep={resolveResumeStep(draft.initialValues)}
       initialValues={draft.initialValues}
+      inquiryContext={draft.inquiryContext}
       organizationId={draft.organizationId}
       readOnly={draft.readOnly}
       submittedAt={draft.submittedAt}

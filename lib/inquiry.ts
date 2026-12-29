@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { RISK_QUESTIONS, riskAnswerIssues } from "@/lib/risk-disclosures";
 import { isWebUrl } from "@/lib/web-url";
 
 export const US_STATES = [
@@ -104,6 +105,7 @@ export const PRIMARY_FOCUS_OPTIONS = [
   "Relief & development",
   "Theological training",
   "Media & publishing",
+  "Missionary Sending and Support",
   "Other",
 ] as const;
 
@@ -398,21 +400,40 @@ export const discernmentSchema = z.object({
     message:
       "You must acknowledge that SAVE will conduct research and contact references.",
   }),
-  financial_investigation: yesNo(
-    "Answer the financial investigation question.",
-  ),
+  financial_investigation: yesNo(RISK_QUESTIONS[2].missing),
+  financial_investigation_details: z.string().trim().optional(),
   funding_rationale: z
     .string()
     .min(10, "Explain your funding rationale.")
     .max(500, "Keep this under 500 characters."),
-  legal_action: yesNo("Answer the legal action question."),
-  moral_failure: yesNo("Answer the moral failure question."),
+  legal_action: yesNo(RISK_QUESTIONS[0].missing),
+  legal_action_details: z.string().trim().optional(),
+  moral_failure: yesNo(RISK_QUESTIONS[1].missing),
+  moral_failure_details: z.string().trim().optional(),
   referral_source: z.enum(REFERRAL_SOURCE_OPTIONS, {
     error: "Select a referral source.",
   }),
   // Asked only when the referral source is "Other"; stored in raw_data.
   referral_source_other: z.string().trim().optional(),
+  // Offered only when a draft holds answers to the earlier, undated wording.
+  // Left unticked, they stay earlier answers and the Complete Application asks
+  // again: see lib/risk-disclosures.ts.
+  risk_answers_confirmed: z.boolean().optional(),
 });
+
+/** A Yes needs an explanation (M-4). */
+function refineRiskAnswers(
+  values: Record<string, unknown>,
+  context: z.RefinementCtx,
+) {
+  for (const issue of riskAnswerIssues(values, { required: false })) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: issue.message,
+      path: [issue.field],
+    });
+  }
+}
 
 /**
  * The "Other — please describe" answer: required, and kept to a sensible
@@ -486,6 +507,7 @@ export const inquiryFormSchema = organizationIdentitySchema
     }
 
     refineReferralSourceOther(values, context);
+    refineRiskAnswers(values, context);
 
     if (
       values.doctrinal_statement_public &&
@@ -519,12 +541,15 @@ export const inquiryDefaultValues: Partial<InquiryFormValues> = {
   dba_name: "",
   doctrinal_statement_url: "",
   ein: "",
+  financial_investigation_details: "",
   funding_rationale: "",
   funding_sources: [],
   key_metric: "",
   lead_name: "",
+  legal_action_details: "",
   legal_name: "",
   media_presence_url: "",
+  moral_failure_details: "",
   licensing_body: "",
   ordaining_body: "",
   primary_focus: [],
@@ -612,9 +637,9 @@ const leadershipStepSchema = leadershipSchema.superRefine((values, context) => {
  * The discernment step, with the "Other — please describe" answer required at
  * the step itself when the referral source is "Other".
  */
-const discernmentStepSchema = discernmentSchema.superRefine(
-  refineReferralSourceOther,
-);
+const discernmentStepSchema = discernmentSchema
+  .superRefine(refineReferralSourceOther)
+  .superRefine(refineRiskAnswers);
 
 export const inquiryStepSchemas = [
   organizationIdentitySchema,
@@ -672,8 +697,12 @@ export const inquiryStepFields = [
   ],
   [
     "legal_action",
+    "legal_action_details",
     "moral_failure",
+    "moral_failure_details",
     "financial_investigation",
+    "financial_investigation_details",
+    "risk_answers_confirmed",
     "funding_rationale",
     "referral_source",
     "referral_source_other",

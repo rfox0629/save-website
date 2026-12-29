@@ -11,6 +11,7 @@ import { useForm, type FieldPath, type FieldValues } from "react-hook-form";
 import { toast } from "sonner";
 
 import { saveInquiryDraft, submitInquiry } from "@/app/actions/inquiry";
+import { useClearErrorOnChange } from "@/components/forms/use-clear-error-on-change";
 import {
   MinistryNav,
   type MinistryNavPreview,
@@ -49,6 +50,15 @@ import {
   inquiryStepTitles,
   type InquiryFormValues,
 } from "@/lib/inquiry";
+import {
+  RISK_DETAILS_LABEL,
+  RISK_DETAILS_MAX_LENGTH,
+  RISK_EARLIER_WORDING,
+  RISK_HELP,
+  RISK_QUESTIONS,
+  riskAnswerIssues,
+  type RiskField,
+} from "@/lib/risk-disclosures";
 import type { ViewMode } from "@/lib/view-mode-shared";
 
 type InquiryFormProps = {
@@ -56,6 +66,11 @@ type InquiryFormProps = {
   applicationStatus: string | null;
   canPreview: boolean;
   currentViewMode: ViewMode;
+  /**
+   * Risk questions answered only before they named a time period. Those answers
+   * are never shown as answers to the five-year question.
+   */
+  earlierRiskAnswers?: RiskField[];
   initialValues: Partial<InquiryFormValues>;
   readOnly: boolean;
   /** Set inside a Platform Preview: navigation stays in the preview. */
@@ -71,10 +86,13 @@ type InquiryFormProps = {
 /** Field labels used to turn type errors into something a ministry can act on. */
 const FIELD_LABELS: Partial<Record<keyof InquiryFormValues, string>> = {
   ein: "EIN",
+  financial_investigation_details: "Financial investigation explanation",
   key_metric: "Key metric",
   lead_name: "Lead name",
+  legal_action_details: "Legal action explanation",
   legal_name: "Legal name",
   licensing_body: "Licensing body",
+  moral_failure_details: "Moral failure explanation",
   ordaining_body: "Ordaining body",
   referral_source_other: "Other — please describe",
   year_founded: "Year founded",
@@ -284,6 +302,7 @@ export function InquiryForm({
   applicationId: initialApplicationId,
   canPreview,
   currentViewMode,
+  earlierRiskAnswers = [],
   initialValues,
   previewNav,
   readOnly,
@@ -301,16 +320,12 @@ export function InquiryForm({
   const form = useForm<InquiryFormValues>({
     defaultValues: mergeDefaults(initialValues),
   });
+  useClearErrorOnChange(form);
 
   const ordinationStatus = form.watch("ordination_status");
   const doctrinalStatementPublic = form.watch("doctrinal_statement_public");
   const geographicScope = form.watch("geographic_scope");
-  const legalAction = form.watch("legal_action");
-  const moralFailure = form.watch("moral_failure");
-  const financialInvestigation = form.watch("financial_investigation");
   const referralSource = form.watch("referral_source");
-
-  const isDisqualified = Boolean(moralFailure || financialInvestigation);
 
   const validateStep = async () => {
     const fields = inquiryStepFields[currentStep];
@@ -323,12 +338,22 @@ export function InquiryForm({
     );
 
     const result = schema.safeParse(stepValues);
+    // The schema reports a Yes without its explanation only once every other
+    // answer is in; read separately, it is shown together with the rest.
+    const unexplained = riskAnswerIssues(stepValues, { required: false });
 
-    if (result.success) {
+    if (result.success && unexplained.length === 0) {
       return true;
     }
 
-    result.error.issues.forEach((issue) => {
+    unexplained.forEach(({ field, message }) => {
+      form.setError(field as FieldPath<InquiryFormValues>, {
+        message,
+        type: "manual",
+      });
+    });
+
+    result.error?.issues.forEach((issue) => {
       const path = issue.path[0];
 
       if (typeof path === "string") {
@@ -389,13 +414,6 @@ export function InquiryForm({
       const isValid = await validateStep();
 
       if (!isValid) {
-        return;
-      }
-
-      if (values.moral_failure || values.financial_investigation) {
-        setGlobalError(
-          "Based on your response, this application cannot move forward at this time.",
-        );
         return;
       }
 
@@ -484,19 +502,6 @@ export function InquiryForm({
                 SAVE reviews ministry leadership, theology, governance, and
                 stewardship before advancing an application.
               </p>
-
-              {legalAction ? (
-                <div className="mt-4 rounded-2xl border border-[#D8A85A] bg-[#FFF4DD] px-4 py-3 text-[#7B5B19]">
-                  This will be reviewed by our team.
-                </div>
-              ) : null}
-
-              {isDisqualified ? (
-                <div className="mt-4 rounded-2xl border border-[#D98C8C] bg-[#FFF1F1] px-4 py-3 text-[#9B2C2C]">
-                  Based on your response, this application cannot move forward
-                  at this time.
-                </div>
-              ) : null}
             </div>
           </aside>
 
@@ -1168,65 +1173,81 @@ export function InquiryForm({
 
               {(readOnly || currentStep === 5) && (
                 <div className="space-y-6">
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Legal Action</label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      labels={["No", "Yes"]}
-                      onChange={(value) => form.setValue("legal_action", value)}
-                      value={form.watch("legal_action")}
-                    />
-                    <FieldError
-                      message={form.formState.errors.legal_action?.message}
-                    />
-                  </div>
+                  {!readOnly ? (
+                    <p className="text-sm leading-6 text-[#4F6357]">
+                      {RISK_HELP}
+                    </p>
+                  ) : null}
 
-                  {legalAction ? (
-                    <div className="rounded-2xl border border-[#D8A85A] bg-[#FFF4DD] px-4 py-3 text-sm text-[#7B5B19]">
-                      This will be reviewed by our team.
+                  {!readOnly && earlierRiskAnswers.length > 0 ? (
+                    <div className="space-y-3 rounded-2xl border border-[#C9BA98] bg-[#FFF8E8] px-4 py-3 text-sm leading-6 text-[#1A4480]">
+                      <p>
+                        You answered these three questions before they named a
+                        time period. Your answers are shown as you gave them;
+                        change any that is not right for the last five years. If
+                        you leave the box below unticked, the Complete
+                        Application will ask you to confirm them.
+                      </p>
+                      <CheckboxCard
+                        checked={Boolean(form.watch("risk_answers_confirmed"))}
+                        label="These three answers are right for the last five years."
+                        onToggle={() =>
+                          form.setValue(
+                            "risk_answers_confirmed",
+                            !form.watch("risk_answers_confirmed"),
+                          )
+                        }
+                      />
                     </div>
                   ) : null}
 
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">Moral Failure</label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      labels={["No", "Yes"]}
-                      onChange={(value) =>
-                        form.setValue("moral_failure", value)
-                      }
-                      value={form.watch("moral_failure")}
-                    />
-                    <FieldError
-                      message={form.formState.errors.moral_failure?.message}
-                    />
-                  </div>
+                  {RISK_QUESTIONS.map(
+                    ({ detailsField, field, label, question }) => {
+                      const earlier =
+                        readOnly && earlierRiskAnswers.includes(field);
 
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">
-                      Financial Investigation
-                    </label>
-                    <RadioGroup
-                      disabled={readOnly}
-                      labels={["No", "Yes"]}
-                      onChange={(value) =>
-                        form.setValue("financial_investigation", value)
-                      }
-                      value={form.watch("financial_investigation")}
-                    />
-                    <FieldError
-                      message={
-                        form.formState.errors.financial_investigation?.message
-                      }
-                    />
-                  </div>
-
-                  {isDisqualified ? (
-                    <div className="rounded-2xl border border-[#D98C8C] bg-[#FFF1F1] px-4 py-3 text-sm text-[#9B2C2C]">
-                      Based on your response, this application cannot move
-                      forward at this time.
-                    </div>
-                  ) : null}
+                      return (
+                        <div className="space-y-2" key={field}>
+                          <label className="text-sm font-medium">
+                            {earlier
+                              ? `${label} ${RISK_EARLIER_WORDING}`
+                              : question}
+                          </label>
+                          <RadioGroup
+                            disabled={readOnly}
+                            labels={["No", "Yes"]}
+                            onChange={(value) => form.setValue(field, value)}
+                            value={form.watch(field)}
+                          />
+                          <FieldError
+                            message={form.formState.errors[field]?.message}
+                          />
+                          {form.watch(field) &&
+                          (!earlier || form.watch(detailsField)) ? (
+                            <div className="space-y-2 pt-1">
+                              <label
+                                className="text-sm font-medium"
+                                htmlFor={detailsField}
+                              >
+                                {RISK_DETAILS_LABEL}
+                              </label>
+                              <TextArea
+                                id={detailsField}
+                                maxLength={RISK_DETAILS_MAX_LENGTH}
+                                readOnly={readOnly}
+                                {...form.register(detailsField)}
+                              />
+                              <FieldError
+                                message={
+                                  form.formState.errors[detailsField]?.message
+                                }
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      );
+                    },
+                  )}
 
                   <div className="space-y-2">
                     <label className="text-sm font-medium">
@@ -1351,7 +1372,7 @@ export function InquiryForm({
                 ) : (
                   <button
                     className="rounded-2xl bg-[#1A4480] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#2A5FA0] disabled:cursor-not-allowed disabled:opacity-70"
-                    disabled={isPending || isDisqualified}
+                    disabled={isPending}
                     type="submit"
                   >
                     {isPending ? "Submitting..." : "Submit Inquiry"}

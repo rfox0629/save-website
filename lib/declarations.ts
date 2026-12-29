@@ -66,6 +66,29 @@ async function hasClearDeclaration(
 }
 
 /**
+ * Whether this person may read evidence SAVE keeps from anyone with a tie to
+ * the ministry: they have declared on this assessment, and never a conflict.
+ * No declaration, or a record that cannot be read, is a no.
+ */
+export async function isClearOfConflict(
+  admin: AdminClient,
+  applicationId: string,
+  userId: string,
+) {
+  const { data, error } = await admin
+    .from("assessment_declarations")
+    .select("has_disqualifying_conflict")
+    .eq("application_id", applicationId)
+    .eq("declarant_id", userId);
+
+  return (
+    !error &&
+    data.length > 0 &&
+    data.every((declaration) => !declaration.has_disqualifying_conflict)
+  );
+}
+
+/**
  * Records a conflict-of-interest declaration and decides whether the person
  * may act. Call it before the action changes anything.
  *

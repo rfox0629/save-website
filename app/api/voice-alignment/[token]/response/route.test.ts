@@ -66,6 +66,7 @@ import { POST } from "./route";
 const VALID_INTERNAL_ANSWERS = {
   growthAreas: "E2E fixture: written policies for volunteers.",
   internalCulture: "E2E fixture: prayerful and open to correction.",
+  isBoardMember: false,
   leaderCharacter: "E2E fixture: humble, consistent and accountable.",
   orgStrengths: "E2E fixture: patient one-to-one discipleship.",
   relationship: "Staff member",
@@ -160,5 +161,72 @@ describe("POST /api/voice-alignment/[token]/response", () => {
       error: "Leader character feedback is required.",
     });
     expect(db.inserts).toHaveLength(0);
+  });
+
+  describe("the board member question (M-6)", () => {
+    const BOARD_ANSWERS = {
+      ...VALID_INTERNAL_ANSWERS,
+      boardOversightExplanation: "E2E fixture: we questioned a budget line.",
+      boardOversightRating: 4,
+      isBoardMember: true,
+    };
+
+    beforeEach(() => {
+      db.request = invitation(new Date(Date.now() + 86_400_000).toISOString());
+    });
+
+    it("stores a board member's rating and explanation", async () => {
+      expect((await respond(BOARD_ANSWERS)).status).toBe(200);
+      expect(db.inserts[0]?.row).toMatchObject({
+        board_oversight_explanation: BOARD_ANSWERS.boardOversightExplanation,
+        board_oversight_rating: 4,
+        is_board_member: true,
+      });
+    });
+
+    it.each([
+      ["rating", { boardOversightRating: null }, /Rate how empowered/],
+      ["explanation", { boardOversightExplanation: " " }, /Explain your board/],
+      ["answer about the board", { isBoardMember: null }, /serve on the/],
+    ])(
+      "asks a board member for the missing %s",
+      async (_case, gap, message) => {
+        const response = await respond({ ...BOARD_ANSWERS, ...gap });
+
+        expect(response.status).toBe(400);
+        expect((await response.json()).error).toMatch(message);
+        expect(db.inserts).toHaveLength(0);
+      },
+    );
+
+    it("keeps no board answer from someone who does not serve on it", async () => {
+      expect(
+        (await respond({ ...BOARD_ANSWERS, isBoardMember: false })).status,
+      ).toBe(200);
+      expect(db.inserts[0]?.row).toMatchObject({
+        board_oversight_explanation: null,
+        board_oversight_rating: null,
+        is_board_member: false,
+      });
+    });
+
+    it("is not asked of an external respondent", async () => {
+      db.request = { ...db.request, request_type: "external" };
+
+      const response = await respond({
+        ...BOARD_ANSWERS,
+        concernsInconsistencies: "E2E fixture: none in four years.",
+        orgLeaderDescription: "E2E fixture: a steady presence.",
+        positiveObservations: "E2E fixture: keeps its commitments.",
+        supportRecommendation: "Yes",
+      });
+
+      expect(response.status).toBe(200);
+      expect(db.inserts[0]?.row).toMatchObject({
+        board_oversight_explanation: null,
+        board_oversight_rating: null,
+        is_board_member: null,
+      });
+    });
   });
 });

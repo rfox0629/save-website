@@ -115,6 +115,28 @@ const chosen: InquiryFormValues = {
   years_in_role: 1,
 };
 
+describe("a Yes to a risk question (M-4)", () => {
+  it.each(["legal_action", "moral_failure", "financial_investigation"])(
+    "needs an explanation for %s, and is then accepted like any other answer",
+    (field) => {
+      const details = `${field}_details`;
+
+      expect(
+        inquiryFormSchema
+          .safeParse({ ...chosen, [field]: true, [details]: " " })
+          .error?.issues.map((issue) => issue.path[0]),
+      ).toEqual([details]);
+      expect(
+        inquiryFormSchema.safeParse({
+          ...chosen,
+          [field]: true,
+          [details]: "E2E fixture: what happened, and how it was settled.",
+        }).success,
+      ).toBe(true);
+    },
+  );
+});
+
 describe("a new inquiry pre-selects nothing", () => {
   it.each([...DOCTRINAL, ...COMPLIANCE, ...RISK, ...LEADERSHIP_AND_REACH])(
     "has no default for %s",
@@ -349,6 +371,25 @@ describe("saving a draft", () => {
     expect(organization.year_founded).toBeNull();
   });
 
+  it("keeps a stored United States at any scope, and other countries only for wider work", () => {
+    const saved = (
+      geographic_scope: InquiryFormValues["geographic_scope"],
+      countries: InquiryFormValues["countries"],
+    ) =>
+      mapDraftToPersistence({ countries, geographic_scope }).organization
+        .countries;
+
+    expect(saved("National", ["United States"])).toEqual(["United States"]);
+    expect(saved("Local", ["United States", "Kenya"])).toEqual([
+      "United States",
+    ]);
+    expect(saved("International", ["United States", "Kenya"])).toEqual([
+      "United States",
+      "Kenya",
+    ]);
+    expect(mapDraftToPersistence({}).organization.countries).toEqual([]);
+  });
+
   it("stores chosen answers as chosen and marks the explicit-answer form", () => {
     const { inquiryResponse } = mapDraftToPersistence({
       ...chosen,
@@ -418,7 +459,7 @@ describe("inquiries saved before explicit answers were required", () => {
       "Legal action",
       "Moral failure",
       "Financial investigation",
-      "How they heard about SAVE",
+      "Heard about SAVE through",
     ]);
   });
 

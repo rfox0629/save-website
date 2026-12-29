@@ -1,12 +1,15 @@
+import { RISK_QUESTIONS } from "@/lib/risk-disclosures";
 import type { Database } from "@/lib/supabase/types";
 import {
+  ECFA_STATUS_OPTIONS,
   RETIRED_VETTING_DEFAULTS,
   VETTING_EXPLICIT_ANSWERS_MARKER,
 } from "@/lib/vetting";
 
 /**
- * Projects the ministry's submitted Complete Application into the eight
- * sections it was completed in, for read-only review by SAVE staff.
+ * Projects the ministry's submitted Complete Application into the sections it
+ * was completed in, for read-only review by SAVE staff. Answers to questions
+ * the shorter form no longer asks stay readable in a section of their own.
  *
  * This is ministry-submitted evidence and nothing else. No score, no risk
  * interpretation, no AI synthesis and no reviewer judgement enters this
@@ -28,6 +31,9 @@ export type VettingSectionRow = {
   label: string;
   value: string;
 };
+
+/** Holds answers to questions the shorter form no longer asks. */
+export const EARLIER_FORM_SECTION = "Answers from the earlier form";
 
 export type VettingSection = {
   rows: VettingSectionRow[];
@@ -154,6 +160,53 @@ export function getVettingSubmittedAt(
   return vetting?.submitted_at ?? null;
 }
 
+/** Current, former or never; an answer from before the three-way choice stays
+ * the Yes or No it was, and says so. */
+function ecfaMembership(raw: Record<string, unknown>): string | undefined {
+  const status = ECFA_STATUS_OPTIONS.find(
+    (option) => option.value === raw.ecfa_status,
+  );
+
+  if (status) return status.label;
+  if (raw.ecfa_member === true) return "Yes (earlier wording)";
+  if (raw.ecfa_member === false) {
+    return "No (earlier wording: does not say former or never)";
+  }
+
+  return undefined;
+}
+
+/**
+ * Answers to questions the shorter form no longer asks (M-7, M-8), exactly as
+ * given. Empty for an application answered only on the shorter form.
+ */
+export function buildRetiredAnswers(
+  vetting: VettingRow | null | undefined,
+): VettingSectionRow[] {
+  if (!vetting) {
+    return [];
+  }
+
+  const raw = rawRecord(vetting.raw_data);
+
+  return [
+    row(
+      "Doctrinal clarity self-score",
+      scale(raw.doctrinal_clarity_self_score),
+    ),
+    row("Executive salary benchmarking", choice(vetting.exec_salary_benchmark)),
+    row("Cryptocurrency policy", yesNo(raw.crypto_policy)),
+    row("Three-year plan", text(raw.three_year_plan), { narrative: true }),
+    row("If funding were reduced", text(raw.funding_reduction_response), {
+      narrative: true,
+    }),
+    row(
+      "Strategic clarity self-score",
+      scale(raw.strategic_clarity_self_score),
+    ),
+  ].filter((entry): entry is VettingSectionRow => entry !== null);
+}
+
 export function buildVettingSections(
   vetting: VettingRow | null | undefined,
 ): VettingSection[] {
@@ -166,9 +219,32 @@ export function buildVettingSections(
   const familyOnBoard = vetting.family_on_board;
   const recentDeficit = vetting.recent_deficit;
   const negativePress = raw.negative_press;
-  const ecfaMember = raw.ecfa_member;
+  const ecfaStatus = raw.ecfa_status;
+  const everEcfaMember =
+    ecfaStatus === "current" ||
+    ecfaStatus === "former" ||
+    (!ecfaStatus && raw.ecfa_member === true);
+  const retiredAnswers = buildRetiredAnswers(vetting);
 
   return [
+    section("Confirm Your Inquiry", [
+      row("Inquiry answers still accurate", yesNo(raw.inquiry_still_accurate)),
+      raw.inquiry_still_accurate === false
+        ? row("What has changed since the inquiry", text(raw.inquiry_changes), {
+            narrative: true,
+          })
+        : null,
+      // Asked only when the inquiry answered under the earlier wording.
+      ...RISK_QUESTIONS.flatMap(({ detailsField, field, label }) => [
+        row(`${label}, last five years`, yesNo(raw[`recent_${field}`])),
+        raw[`recent_${field}`] === true
+          ? row(`${label}: explanation`, text(raw[`recent_${detailsField}`]), {
+              narrative: true,
+            })
+          : null,
+      ]),
+    ]),
+
     section("Leadership Character", [
       row("Call to ministry", text(vetting.leader_conversion_narrative), {
         narrative: true,
@@ -188,7 +264,7 @@ export function buildVettingSections(
         },
       ),
       row(
-        "Board confrontation willingness",
+        "Board confrontation willingness (leadership-reported)",
         scale(vetting.board_confrontation_willingness),
       ),
     ]),
@@ -213,10 +289,6 @@ export function buildVettingSections(
             text(raw.marriage_sexuality_url),
           )
         : null,
-      row(
-        "Doctrinal clarity self-score",
-        scale(raw.doctrinal_clarity_self_score),
-      ),
     ]),
 
     section("Governance", [
@@ -242,10 +314,6 @@ export function buildVettingSections(
       row("Program expenses", percent(vetting.program_expense_pct)),
       row("Overhead expenses", percent(vetting.overhead_expense_pct)),
       row("Reserve fund level", choice(vetting.reserve_fund_level)),
-      row(
-        "Executive salary benchmarking",
-        choice(vetting.exec_salary_benchmark),
-      ),
       row("Recent deficit", yesNo(recentDeficit)),
       // Conditional: only asked when a deficit was disclosed.
       recentDeficit === true
@@ -255,15 +323,17 @@ export function buildVettingSections(
         : null,
       row("Restricted funds tracked", yesNo(vetting.restricted_funds_tracked)),
       row("Restricted funds misused", yesNo(vetting.restricted_funds_misused)),
-      row("Cryptocurrency policy", yesNo(raw.crypto_policy)),
     ]),
 
-    section("Fruit & Effectiveness", [
+    section("Fruit & Strategy", [
       contactRow("Primary output", [
         count(raw.primary_output_count),
         text(raw.primary_output_unit),
       ]),
       row("Theory of change", text(raw.theory_of_change), { narrative: true }),
+      row("Primary strategy", text(raw.strategy_description), {
+        narrative: true,
+      }),
       row(
         "How spiritual transformation is measured",
         text(raw.spiritual_measurement_method),
@@ -271,7 +341,11 @@ export function buildVettingSections(
       ),
       row("Case study", text(raw.case_study_1), { narrative: true }),
       row("Third-party evaluation", yesNo(raw.third_party_evaluation)),
-      row("Fruit self-score", scale(raw.fruit_self_score)),
+      row(
+        "Fruit self-score (self-reported context)",
+        scale(raw.fruit_self_score),
+      ),
+      row("Funding impact", text(raw.funding_impact), { narrative: true }),
     ]),
 
     section("External Relationships", [
@@ -310,25 +384,13 @@ export function buildVettingSections(
             narrative: true,
           })
         : null,
-      row("ECFA member", yesNo(ecfaMember)),
-      // Conditional: only asked of an accountability-body member.
-      ecfaMember === true
-        ? row("Accountability body", text(raw.ecfa_body))
-        : null,
-      row("ECFA membership lapsed", yesNo(raw.ecfa_lapsed)),
-    ]),
-
-    section("Strategy", [
-      row("Strategy", text(raw.strategy_description), { narrative: true }),
-      row("Three-year plan", text(raw.three_year_plan), { narrative: true }),
-      row("Funding impact", text(raw.funding_impact), { narrative: true }),
-      row("If funding were reduced", text(raw.funding_reduction_response), {
-        narrative: true,
-      }),
-      row(
-        "Strategic clarity self-score",
-        scale(raw.strategic_clarity_self_score),
-      ),
+      row("ECFA or equivalent membership", ecfaMembership(raw)),
+      // Conditional: only asked of a current or former member. The earlier
+      // form stored the lapse answer for everyone, so it stays shown there.
+      everEcfaMember ? row("Accountability body", text(raw.ecfa_body)) : null,
+      ecfaStatus === "never"
+        ? null
+        : row("Membership ever lapsed or revoked", yesNo(raw.ecfa_lapsed)),
     ]),
 
     section("Documents & Attestation", [
@@ -356,6 +418,10 @@ export function buildVettingSections(
         ),
       ),
     ]),
+
+    ...(retiredAnswers.length > 0
+      ? [section(EARLIER_FORM_SECTION, retiredAnswers)]
+      : []),
   ];
 }
 
@@ -411,7 +477,7 @@ export function vettingAnswersMatchingRetiredDefaults(
       retired.leadership_conflict_notes,
     ],
     [
-      "Board confrontation willingness",
+      "Board confrontation willingness (leadership-reported)",
       vetting.board_confrontation_willingness,
       retired.board_confrontation_willingness,
     ],
@@ -508,10 +574,14 @@ export function vettingAnswersMatchingRetiredDefaults(
       raw.third_party_evaluation,
       retired.third_party_evaluation,
     ],
-    ["Fruit self-score", raw.fruit_self_score, retired.fruit_self_score],
+    [
+      "Fruit self-score (self-reported context)",
+      raw.fruit_self_score,
+      retired.fruit_self_score,
+    ],
     ["Negative press", raw.negative_press, retired.negative_press],
-    ["ECFA member", raw.ecfa_member, retired.ecfa_member],
-    ["ECFA membership lapsed", raw.ecfa_lapsed, retired.ecfa_lapsed],
+    ["ECFA or equivalent membership", raw.ecfa_member, retired.ecfa_member],
+    ["Membership ever lapsed or revoked", raw.ecfa_lapsed, retired.ecfa_lapsed],
     [
       "Strategic clarity self-score",
       raw.strategic_clarity_self_score,

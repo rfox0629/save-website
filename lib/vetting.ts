@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { riskAnswerIssues, toRawRecord } from "@/lib/risk-disclosures";
+
 /**
  * A Yes or No the ministry must give on purpose. An unanswered question is
  * never read as either answer.
@@ -25,6 +27,56 @@ function wholeNumber(message: string, min: number, max?: number) {
 }
 
 const RATING_MESSAGE = "Choose a rating from 1 to 5.";
+
+/** Text the ministry may leave blank. */
+function optionalText(max: number) {
+  return z
+    .string()
+    .trim()
+    .max(max, `Keep this under ${max} characters.`)
+    .optional();
+}
+
+/**
+ * Step 1. The inquiry answers are shown for the ministry to check; the inquiry
+ * itself is never rewritten, so a change is noted here for the reviewer. The
+ * `recent_*` risk answers are asked only when the inquiry answered them under
+ * the earlier wording (`risk_reconfirmation_required`, which the server sets).
+ */
+export const confirmInquirySchema = z.object({
+  inquiry_changes: optionalText(1500),
+  inquiry_still_accurate: yesNoSchema,
+  recent_financial_investigation: yesNoSchema.optional(),
+  recent_financial_investigation_details: z.string().optional(),
+  recent_legal_action: yesNoSchema.optional(),
+  recent_legal_action_details: z.string().optional(),
+  recent_moral_failure: yesNoSchema.optional(),
+  recent_moral_failure_details: z.string().optional(),
+  risk_reconfirmation_required: z.boolean().optional(),
+});
+
+export const ECFA_STATUS_OPTIONS = [
+  { label: "Current member", value: "current" },
+  { label: "Former member", value: "former" },
+  { label: "Never a member", value: "never" },
+] as const;
+
+export type EcfaStatus = (typeof ECFA_STATUS_OPTIONS)[number]["value"];
+
+/**
+ * The stored ECFA answer as the three-way choice. An earlier Yes is a current
+ * member. An earlier No could be a former member or one who never joined, so
+ * it is left for the ministry to choose rather than read as "never".
+ */
+export function readEcfaStatus(
+  raw: Record<string, unknown>,
+): EcfaStatus | undefined {
+  const stored = ECFA_STATUS_OPTIONS.find(
+    (option) => option.value === raw.ecfa_status,
+  );
+
+  return stored?.value ?? (raw.ecfa_member === true ? "current" : undefined);
+}
 
 export const leadershipCharacterSchema = z.object({
   board_confrontation_willingness: wholeNumber(RATING_MESSAGE, 1, 5),
@@ -65,7 +117,6 @@ export const leadershipCharacterSchema = z.object({
 
 export const doctrinalDepthSchema = z.object({
   doctrinal_affirmation_required: yesNoSchema,
-  doctrinal_clarity_self_score: wholeNumber(RATING_MESSAGE, 1, 5),
   gospel_presentation: z
     .string()
     .min(20, "Describe the gospel presentation.")
@@ -88,10 +139,7 @@ export const governanceSchema = z.object({
     ["Monthly", "Quarterly", "Semi-annually", "Annually", "Irregularly"],
     { error: "Select board meeting frequency." },
   ),
-  board_turnover_notes: z
-    .string()
-    .min(4, "Describe board turnover.")
-    .max(500, "Keep this under 500 characters."),
+  board_turnover_notes: optionalText(500),
   conflict_of_interest_policy: yesNoSchema,
   family_on_board: yesNoSchema,
   family_on_board_relationship: z.string().trim().optional(),
@@ -103,17 +151,7 @@ export const governanceSchema = z.object({
 });
 
 export const financialStewardshipSchema = z.object({
-  crypto_policy: yesNoSchema,
   deficit_explanation: z.string().trim().optional(),
-  exec_salary_benchmark: z.enum(
-    [
-      "Significantly below peer benchmark",
-      "At benchmark",
-      "Above benchmark",
-      "Unknown",
-    ],
-    { error: "Select executive salary benchmarking." },
-  ),
   overhead_expense_pct: wholeNumber(
     "Enter overhead as a whole-number percentage from 0 to 100.",
     0,
@@ -139,12 +177,14 @@ export const financialStewardshipSchema = z.object({
   restricted_funds_tracked: yesNoSchema,
 });
 
-export const fruitEffectivenessSchema = z.object({
-  case_study_1: z
-    .string()
-    .min(20, "Share one story of changed life or community impact.")
-    .max(1000, "Keep this under 1000 characters."),
+export const fruitStrategySchema = z.object({
+  case_study_1: optionalText(1000),
+  case_study_consent: z.boolean().optional(),
   fruit_self_score: wholeNumber(RATING_MESSAGE, 1, 5),
+  funding_impact: z
+    .string()
+    .min(20, "Describe the funding impact.")
+    .max(500, "Keep this under 500 characters."),
   primary_output_count: wholeNumber(
     "Enter the primary output count as a whole number, 0 or more.",
     0,
@@ -154,6 +194,8 @@ export const fruitEffectivenessSchema = z.object({
     .string()
     .min(20, "Describe how you measure spiritual transformation.")
     .max(500, "Keep this under 500 characters."),
+  // Part of the theory of change question; the scored answer stays its own.
+  strategy_description: optionalText(750),
   theory_of_change: z
     .string()
     .min(20, "Describe your theory of change.")
@@ -163,9 +205,11 @@ export const fruitEffectivenessSchema = z.object({
 
 export const externalRelationshipsSchema = z.object({
   ecfa_body: z.string().trim().optional(),
-  // Asked only of members, so required by the cross-field rule below instead.
+  // Asked only of current and former members: see the cross-field rule below.
   ecfa_lapsed: yesNoSchema.optional(),
-  ecfa_member: yesNoSchema,
+  ecfa_status: z.enum(["current", "former", "never"], {
+    error: "Say whether you are a current member, a former member or neither.",
+  }),
   negative_press: yesNoSchema,
   negative_press_notes: z.string().trim().optional(),
   partner_1_contact: z.string().trim().optional(),
@@ -192,26 +236,6 @@ export const externalRelationshipsSchema = z.object({
     .string()
     .min(2, "Reference 3 relationship is required."),
   ref_3_role: z.string().min(2, "Reference 3 role is required."),
-});
-
-export const strategySchema = z.object({
-  funding_impact: z
-    .string()
-    .min(20, "Describe the funding impact.")
-    .max(500, "Keep this under 500 characters."),
-  funding_reduction_response: z
-    .string()
-    .min(20, "Describe the reduced funding response.")
-    .max(500, "Keep this under 500 characters."),
-  strategic_clarity_self_score: wholeNumber(RATING_MESSAGE, 1, 5),
-  strategy_description: z
-    .string()
-    .min(20, "Describe your strategy.")
-    .max(750, "Keep this under 750 characters."),
-  three_year_plan: z
-    .string()
-    .min(20, "Describe your three-year plan.")
-    .max(500, "Keep this under 500 characters."),
 });
 
 export const documentsAttestationSchema = z.object({
@@ -294,30 +318,59 @@ export function vettingCrossFieldIssues(
     });
   }
 
-  if (values.ecfa_member === true && isBlank(values.ecfa_body)) {
+  const ecfaMemberEver =
+    values.ecfa_status === "current" || values.ecfa_status === "former";
+
+  if (ecfaMemberEver && isBlank(values.ecfa_body)) {
     issues.push({
       field: "ecfa_body",
       message: "Specify the accountability body.",
     });
   }
 
-  if (values.ecfa_member === true && typeof values.ecfa_lapsed !== "boolean") {
+  if (ecfaMemberEver && typeof values.ecfa_lapsed !== "boolean") {
     issues.push({
       field: "ecfa_lapsed",
       message: "Say whether your membership has ever lapsed or been revoked.",
     });
   }
 
+  if (!isBlank(values.case_study_1) && values.case_study_consent !== true) {
+    issues.push({
+      field: "case_study_consent",
+      message: "Confirm that you have permission to share this story.",
+    });
+  }
+
+  if (
+    values.inquiry_still_accurate === false &&
+    isBlank(values.inquiry_changes)
+  ) {
+    issues.push({
+      field: "inquiry_changes",
+      message: "Say what has changed since your inquiry.",
+    });
+  }
+
+  if (values.risk_reconfirmation_required === true) {
+    issues.push(
+      ...(riskAnswerIssues(values, {
+        prefix: "recent_",
+        required: true,
+      }) as VettingFieldError[]),
+    );
+  }
+
   return issues;
 }
 
-export const vettingFormSchema = leadershipCharacterSchema
+export const vettingFormSchema = confirmInquirySchema
+  .merge(leadershipCharacterSchema)
   .merge(doctrinalDepthSchema)
   .merge(governanceSchema)
   .merge(financialStewardshipSchema)
-  .merge(fruitEffectivenessSchema)
+  .merge(fruitStrategySchema)
   .merge(externalRelationshipsSchema)
-  .merge(strategySchema)
   .merge(documentsAttestationSchema)
   .superRefine((values, context) => {
     for (const issue of vettingCrossFieldIssues(values)) {
@@ -350,8 +403,8 @@ export const vettingDefaultValues: Partial<VettingFormValues> = {
   ecfa_body: "",
   family_on_board_relationship: "",
   funding_impact: "",
-  funding_reduction_response: "",
   gospel_presentation: "",
+  inquiry_changes: "",
   leader_conversion_narrative: "",
   leadership_conflict_notes: "",
   marriage_sexuality_url: "",
@@ -363,6 +416,9 @@ export const vettingDefaultValues: Partial<VettingFormValues> = {
   partner_2_name: "",
   partner_2_pastor: "",
   primary_output_unit: "",
+  recent_financial_investigation_details: "",
+  recent_legal_action_details: "",
+  recent_moral_failure_details: "",
   ref_1_email: "",
   ref_1_name: "",
   ref_1_relationship: "",
@@ -381,7 +437,6 @@ export const vettingDefaultValues: Partial<VettingFormValues> = {
   spiritual_measurement_method: "",
   strategy_description: "",
   theory_of_change: "",
-  three_year_plan: "",
 };
 
 /**
@@ -424,7 +479,7 @@ export const RETIRED_VETTING_DEFAULTS = {
   syncretism_practice: "Never",
   third_party_evaluation: false,
   whistleblower_policy: false,
-} as const satisfies Partial<VettingFormValues>;
+} as const;
 
 /**
  * Marks a Complete Application saved by the form that requires every answer to
@@ -432,29 +487,74 @@ export const RETIRED_VETTING_DEFAULTS = {
  */
 export const VETTING_EXPLICIT_ANSWERS_MARKER = "explicit-answers-v1";
 
+/** Records which version of the Complete Application was answered (M-8). */
+export const APPLICATION_FORM_VERSION = "2027-shorter-v1";
+
+/**
+ * Questions the shorter form no longer asks. Their answers stay in the record
+ * exactly as given and are shown to staff and to the ministry that gave them.
+ * `exec_salary_benchmark` has its own column; the rest live in `raw_data`.
+ */
+export const RETIRED_VETTING_QUESTIONS = [
+  "doctrinal_clarity_self_score",
+  "exec_salary_benchmark",
+  "crypto_policy",
+  "three_year_plan",
+  "funding_reduction_response",
+  "strategic_clarity_self_score",
+] as const;
+
+/**
+ * The answers to save, over the ones already stored. Anything this form does
+ * not hold a value for, such as a question it no longer asks, keeps its stored
+ * answer: a save never erases one.
+ */
+export function mergeStoredAnswers(
+  stored: unknown,
+  next: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    ...toRawRecord(stored),
+    ...Object.fromEntries(
+      Object.entries(next).filter(([, value]) => value !== undefined),
+    ),
+  };
+}
+
 export const vettingStepTitles = [
+  "Confirm Your Inquiry",
   "Leadership Character",
   "Doctrinal Depth",
   "Governance",
   "Financial Stewardship",
-  "Fruit & Effectiveness",
+  "Fruit & Strategy",
   "External Relationships",
-  "Strategy",
   "Documents & Attestation",
 ] as const;
 
 export const vettingStepSchemas = [
+  confirmInquirySchema,
   leadershipCharacterSchema,
   doctrinalDepthSchema,
   governanceSchema,
   financialStewardshipSchema,
-  fruitEffectivenessSchema,
+  fruitStrategySchema,
   externalRelationshipsSchema,
-  strategySchema,
   documentsAttestationSchema,
 ] as const;
 
 export const vettingStepFields = [
+  [
+    "inquiry_still_accurate",
+    "inquiry_changes",
+    "risk_reconfirmation_required",
+    "recent_legal_action",
+    "recent_legal_action_details",
+    "recent_moral_failure",
+    "recent_moral_failure_details",
+    "recent_financial_investigation",
+    "recent_financial_investigation_details",
+  ],
   [
     "leader_conversion_narrative",
     "leader_marital_status",
@@ -470,7 +570,6 @@ export const vettingStepFields = [
     "syncretism_practice",
     "marriage_sexuality_public",
     "marriage_sexuality_url",
-    "doctrinal_clarity_self_score",
   ],
   [
     "independent_board_count",
@@ -486,21 +585,22 @@ export const vettingStepFields = [
     "program_expense_pct",
     "overhead_expense_pct",
     "reserve_fund_level",
-    "exec_salary_benchmark",
     "recent_deficit",
     "deficit_explanation",
     "restricted_funds_tracked",
     "restricted_funds_misused",
-    "crypto_policy",
   ],
   [
     "primary_output_count",
     "primary_output_unit",
     "theory_of_change",
+    "strategy_description",
     "spiritual_measurement_method",
     "case_study_1",
+    "case_study_consent",
     "third_party_evaluation",
     "fruit_self_score",
+    "funding_impact",
   ],
   [
     "ref_1_name",
@@ -523,16 +623,9 @@ export const vettingStepFields = [
     "partner_2_contact",
     "negative_press",
     "negative_press_notes",
-    "ecfa_member",
+    "ecfa_status",
     "ecfa_body",
     "ecfa_lapsed",
-  ],
-  [
-    "strategy_description",
-    "three_year_plan",
-    "funding_impact",
-    "funding_reduction_response",
-    "strategic_clarity_self_score",
   ],
   [
     "attestation_complete",
@@ -596,6 +689,12 @@ export const vettingDocumentTypes = [
   "bylaws",
   "board_minutes",
   "doctrinal_statement",
+  "conflict_of_interest_policy",
+  "whistleblower_policy",
+  "third_party_evaluation",
+  "compensation_analysis",
+  "strategic_plan",
+  "gift_acceptance_policy",
 ] as const;
 
 export type VettingDocumentType = (typeof vettingDocumentTypes)[number];

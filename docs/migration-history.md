@@ -38,7 +38,7 @@ production entry with no repository file. It is read-only.
   `drop … if exists`), so an accidental second run changes nothing. Both
   December 11 migrations were rehearsed twice in a row to prove this.
 
-## Mapping (as of December 10, 2026)
+## Mapping (as of December 29, 2026)
 
 | Production version | Production name | Repository file |
 | --- | --- | --- |
@@ -85,9 +85,10 @@ production entry with no repository file. It is read-only.
 | `20261210171249` | `20261211120000_brief_versions_and_declarations` | `20261211120000_brief_versions_and_declarations.sql` |
 | `20261210232336` | `20261211130000_atomic_brief_review_actions` | `20261211130000_atomic_brief_review_actions.sql` |
 | `20261211130648` | `20261212120000_voice_alignment_atomic_and_latest_version` | `20261212120000_voice_alignment_atomic_and_latest_version.sql` |
+| `20261229230610` | `20261229120000_voice_alignment_board_oversight` | `20261229120000_voice_alignment_board_oversight.sql` |
+| `20261229230734` | `20261229130000_assessment_records_staff_only` | `20261229130000_assessment_records_staff_only.sql` |
 
-Every repository migration is applied in production (checked December 11,
-2026).
+Every migration above is applied in production (checked December 29, 2026).
 
 `allow_reviewer_notes_to_outlive_reviewer` was applied on its own two minutes
 after `add_attribution_snapshots`; in the repository it is section 7 of

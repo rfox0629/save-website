@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { adminClient } from "./support/env";
+import { DISCLOSED_LEGAL_ACTION } from "./support/fixtures";
 import { loadRunState, updateRunState } from "./support/identities";
 import { answerYesNo, signIn, signOut, tickOption } from "./support/ui";
 
@@ -138,6 +139,8 @@ test.describe.serial("ministry registration and inquiry", () => {
     await page.locator('[name="geographic_scope"]').selectOption("National");
     await page.locator('[name="website_url"]').fill("not a url");
     await tickOption(page, "Discipleship");
+    // Added in the approved Phase 2 (M-10); descriptive, never scored.
+    await tickOption(page, "Missionary Sending and Support");
     await page.getByRole("button", { name: "Next", exact: true }).click();
     await expect(page.getByText("Enter a valid URL.").first()).toBeVisible();
 
@@ -171,6 +174,15 @@ test.describe.serial("ministry registration and inquiry", () => {
       .single();
     expect(draft?.lead_name).toBe("E2E Lead Leader");
     expect(draft?.submitted_at).toBeNull();
+    const { data: organization } = await admin
+      .from("organizations")
+      .select("primary_focus")
+      .eq("id", state.organizationId!)
+      .single();
+    expect(organization?.primary_focus).toEqual([
+      "Discipleship",
+      "Missionary Sending and Support",
+    ]);
 
     // Interrupted session: the ministry is signed out mid-application.
     await signOut(page);
@@ -264,9 +276,19 @@ test.describe.serial("ministry registration and inquiry", () => {
     await expect(page.getByText("Answer the financial investigation question.")).toBeVisible();
     await expect(page.getByText("Select a referral source.")).toBeVisible();
 
-    await answerYesNo(page, "Legal Action", "No");
-    await answerYesNo(page, "Moral Failure", "No");
-    await answerYesNo(page, "Financial Investigation", "No");
+    // Each question names the last five years. A Yes asks for an explanation
+    // and is then accepted like any other answer (M-4).
+    await expect(page.getByText(/in the last five years\?$/)).toHaveCount(3);
+    await answerYesNo(page, /any legal action in the last five years/, "Yes");
+    await answerYesNo(page, /a moral failure among/, "No");
+    await answerYesNo(page, /under a financial investigation/, "No");
+    await page.getByRole("button", { name: "Submit Inquiry" }).click();
+    await expect(
+      page.getByText(
+        "Explain your Yes answer: what happened, when, and where it stands now.",
+      ),
+    ).toBeVisible();
+    await page.locator('[name="legal_action_details"]').fill(DISCLOSED_LEGAL_ACTION);
     // "Other" asks the ministry to describe it, and only "Other" does.
     await expect(page.locator('[name="referral_source_other"]')).toHaveCount(0);
     await page.locator('[name="referral_source"]').selectOption("Other");
@@ -301,7 +323,7 @@ test.describe.serial("ministry registration and inquiry", () => {
     expect(submitted?.submitted_at).not.toBeNull();
     expect(submitted?.annual_reach).toBe(240);
     // What the ministry chose, recorded as chosen by the explicit-answer form.
-    expect(submitted?.legal_action).toBe(false);
+    expect(submitted?.legal_action).toBe(true);
     expect(submitted?.moral_failure).toBe(false);
     expect(submitted?.financial_investigation).toBe(false);
     expect(submitted?.referral_source).toBe("Other");
@@ -310,6 +332,25 @@ test.describe.serial("ministry registration and inquiry", () => {
       "E2E fixture: a fictional newsletter",
     );
     expect((submitted?.raw_data as Record<string, unknown>).answer_form).toBe("explicit-answers-v1");
+    // Which wording the risk questions were answered under, and why the Yes.
+    expect(submitted?.raw_data).toMatchObject({
+      legal_action_details: DISCLOSED_LEGAL_ACTION,
+      moral_failure_details: null,
+      risk_wording: "last-five-years-v1",
+    });
+    expect(submitted?.raw_data).not.toHaveProperty("risk_answers_earlier_wording");
+    // One medium flag asks staff to follow up. It never repeats the explanation.
+    const { data: flags } = await adminClient()
+      .from("risk_flags")
+      .select("description, flag_code, resolved, severity")
+      .eq("application_id", state.applicationId!);
+    expect(flags).toHaveLength(1);
+    expect(flags![0]).toMatchObject({
+      flag_code: "disclosed_legal_action",
+      resolved: false,
+      severity: "medium",
+    });
+    expect(flags![0]!.description).not.toContain("zoning");
     // Interactions are kept apart from unique reach, in the raw answers.
     expect((submitted?.raw_data as Record<string, unknown>).annual_interactions).toBe(1500);
 

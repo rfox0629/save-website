@@ -107,7 +107,7 @@ describe("submitted inquiry sections", () => {
       valueOf(
         sections,
         "Discernment & Submit",
-        "Why they are seeking outside funding",
+        "Reason for seeking outside funding",
       ),
     ).toContain("We train ordinary Christians");
   });
@@ -131,18 +131,74 @@ describe("submitted inquiry sections", () => {
     ).toBe("Confirmed");
   });
 
-  it("always shows the three disclosure answers, including No", () => {
-    const sections = buildInquirySections(organization, inquiry);
+  it("always shows the three disclosure answers, and the wording they answer", () => {
+    const labels = (raw: Record<string, string>) =>
+      buildInquirySections(organization, {
+        ...inquiry,
+        raw_data: { ...(inquiry.raw_data as Record<string, string>), ...raw },
+      })
+        .find((section) => section.title === "Discernment & Submit")!
+        .rows.filter(({ value }) => value === "No")
+        .map(({ label }) => label);
 
-    expect(valueOf(sections, "Discernment & Submit", "Legal action")).toBe(
-      "No",
-    );
-    expect(valueOf(sections, "Discernment & Submit", "Moral failure")).toBe(
-      "No",
-    );
+    for (const answer of [
+      "Legal action",
+      "Moral failure",
+      "Financial investigation",
+    ]) {
+      expect(labels({})).toContain(
+        `${answer} (earlier wording, no time period)`,
+      );
+      expect(labels({ risk_wording: "last-five-years-v1" })).toContain(
+        `${answer} (last five years)`,
+      );
+    }
+  });
+
+  it("keeps an answer to the earlier wording beside the confirmed one", () => {
+    const sections = buildInquirySections(organization, {
+      ...inquiry,
+      legal_action: true,
+      raw_data: {
+        ...(inquiry.raw_data as Record<string, string>),
+        legal_action_details: "E2E fixture: a zoning dispute, settled.",
+        risk_answers_earlier_wording: { legal_action: false },
+        risk_wording: "last-five-years-v1",
+      },
+    });
+    const value = (label: string) =>
+      valueOf(sections, "Discernment & Submit", label);
+
+    expect(value("Legal action (last five years)")).toBe("Yes");
+    expect(value("Legal action: explanation")).toContain("zoning");
+    expect(value("Legal action (earlier wording, no time period)")).toBe("No");
+  });
+
+  it("still shows what was first disclosed once the ministry answers No", () => {
+    const sections = buildInquirySections(organization, {
+      ...inquiry,
+      legal_action: false,
+      raw_data: {
+        ...(inquiry.raw_data as Record<string, string>),
+        legal_action_details: "E2E fixture: a zoning dispute, settled.",
+        risk_answers_earlier_wording: {
+          financial_investigation: false,
+          legal_action: true,
+          moral_failure: false,
+        },
+      },
+    });
+    const value = (label: string) =>
+      valueOf(sections, "Discernment & Submit", label);
+
+    expect(value("Legal action (last five years)")).toBe("No");
+    expect(value("Legal action (earlier wording, no time period)")).toBe("Yes");
     expect(
-      valueOf(sections, "Discernment & Submit", "Financial investigation"),
-    ).toBe("No");
+      value("Legal action: explanation given with an earlier Yes"),
+    ).toContain("zoning");
+    // An answer the ministry left alone is not given a period it never had.
+    expect(value("Moral failure (last five years)")).toBeUndefined();
+    expect(value("Moral failure (earlier wording, no time period)")).toBe("No");
   });
 
   it("prefers the option the ministry chose over the coarser stored boolean", () => {
@@ -239,7 +295,7 @@ describe("conditional fields", () => {
     } as InquiryRow);
 
     expect(
-      valueOf(other, "Discernment & Submit", "How they heard about SAVE"),
+      valueOf(other, "Discernment & Submit", "Heard about SAVE through"),
     ).toBe("Other — E2E fixture: a fictional newsletter");
   });
 
@@ -250,7 +306,7 @@ describe("conditional fields", () => {
     });
 
     expect(
-      valueOf(other, "Discernment & Submit", "How they heard about SAVE"),
+      valueOf(other, "Discernment & Submit", "Heard about SAVE through"),
     ).toBe("Other");
   });
 
@@ -264,7 +320,7 @@ describe("conditional fields", () => {
     } as InquiryRow);
 
     expect(
-      valueOf(referred, "Discernment & Submit", "How they heard about SAVE"),
+      valueOf(referred, "Discernment & Submit", "Heard about SAVE through"),
     ).toBe("Referral from ministry");
   });
 

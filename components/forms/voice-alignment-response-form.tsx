@@ -48,23 +48,32 @@ function SectionHeading({
  * legend and each option is labelled by its own text. (The options used to
  * sit inside the question's <label>, which gave them no name of their own.)
  */
-function ChoiceField({
+function ChoiceField<Option extends string>({
+  inline = false,
   label,
   name,
   onChange,
   options,
   value,
 }: {
+  /** Short options, such as Yes and No, side by side. */
+  inline?: boolean;
   label: string;
   name: string;
-  onChange: (value: RecommendationOption) => void;
-  options: RecommendationOption[];
+  onChange: (value: Option) => void;
+  options: readonly Option[];
   value: string;
 }) {
   return (
     <fieldset className="space-y-2 text-sm font-medium text-[#1A4480]">
       <legend className="mb-2">{label}</legend>
-      <div className="grid gap-3">
+      <div
+        className={
+          inline
+            ? "grid grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] gap-3"
+            : "grid gap-3"
+        }
+      >
         {options.map((option) => {
           const checked = value === option;
 
@@ -104,10 +113,13 @@ export function VoiceAlignmentResponseForm({
   const [submitted, setSubmitted] = useState(false);
   const [form, setForm] = useState({
     additionalComments: "",
+    boardOversightExplanation: "",
+    boardOversightRating: null as number | null,
     concerns: "",
     concernsInconsistencies: "",
     growthAreas: "",
     internalCulture: "",
+    isBoardMember: null as boolean | null,
     leaderCharacter: "",
     orgLeaderDescription: "",
     orgStrengths: "",
@@ -245,6 +257,23 @@ export function VoiceAlignmentResponseForm({
                 value={form.yearsContextKnown}
               />
             </Field>
+
+            {requestType === "internal" ? (
+              <ChoiceField
+                inline
+                label="Do you serve on the organization’s board?"
+                name="isBoardMember"
+                onChange={(value) => update("isBoardMember", value === "Yes")}
+                options={["Yes", "No"]}
+                value={
+                  form.isBoardMember === null
+                    ? ""
+                    : form.isBoardMember
+                      ? "Yes"
+                      : "No"
+                }
+              />
+            ) : null}
           </div>
         </section>
 
@@ -296,6 +325,38 @@ export function VoiceAlignmentResponseForm({
                 options={["Yes", "With some caution", "No"]}
                 value={form.trustRecommendation}
               />
+              {form.isBoardMember ? (
+                <div className="space-y-5 rounded-[24px] border border-[#E3DCCF] bg-[#FCFAF5] px-5 py-5">
+                  <p className="text-sm leading-7 text-[#475A4F]">
+                    As a board member: SAVE asks the organization&apos;s
+                    leadership a similar question, and reviewers compare the
+                    answers. A difference is something to talk about, not a mark
+                    against anyone. SAVE does not share your answer with the
+                    organization or its leaders, and shows it only to reviewers
+                    who have declared no conflict of interest.
+                  </p>
+                  <ChoiceField
+                    inline
+                    label="Do you feel empowered to challenge leadership, raise concerns and exercise oversight? (1 = not at all, 5 = fully)"
+                    name="boardOversightRating"
+                    onChange={(value) =>
+                      update("boardOversightRating", Number(value))
+                    }
+                    options={["1", "2", "3", "4", "5"]}
+                    value={form.boardOversightRating?.toString() ?? ""}
+                  />
+                  <Field label="Please explain your rating.">
+                    <textarea
+                      className="min-h-[120px] w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480]"
+                      maxLength={1200}
+                      onChange={(event) =>
+                        update("boardOversightExplanation", event.target.value)
+                      }
+                      value={form.boardOversightExplanation}
+                    />
+                  </Field>
+                </div>
+              ) : null}
               <Field label="Is there anything else you believe should be considered?">
                 <textarea
                   className="min-h-[120px] w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480]"

@@ -14,25 +14,23 @@ export const completeVettingAnswers: VettingFormValues = {
   board_turnover_notes: "Test fixture: one member rotated off in 2025.",
   case_study_1:
     "Test fixture: one volunteer now leads three neighbourhood groups.",
+  case_study_consent: true,
   compensation_set_by_board: true,
   conflict_of_interest_policy: true,
-  crypto_policy: false,
   decision_making_model: "Board approval required",
   deficit_explanation: "",
   doctrinal_affirmation_required: true,
-  doctrinal_clarity_self_score: 4,
   ecfa_body: "",
-  ecfa_member: false,
-  exec_salary_benchmark: "At benchmark",
+  ecfa_status: "never",
   family_on_board: false,
   family_on_board_relationship: "",
   fruit_self_score: 4,
   funding_impact: "Test fixture: funding would train ten more group leaders.",
-  funding_reduction_response:
-    "Test fixture: we would pause new cities and keep current groups.",
   gospel_presentation:
     "Test fixture: salvation by grace through faith in Christ alone.",
   independent_board_count: 3,
+  inquiry_changes: "",
+  inquiry_still_accurate: true,
   leader_accountability: "Yes, formal structure",
   leader_conversion_narrative:
     "Test fixture: came to faith through a campus ministry.",
@@ -73,13 +71,11 @@ export const completeVettingAnswers: VettingFormValues = {
   signatory_title: "Executive Director",
   spiritual_measurement_method:
     "Test fixture: quarterly check-ins with each group leader.",
-  strategic_clarity_self_score: 4,
   strategy_description:
     "Test fixture: train disciples who start groups that train others.",
   syncretism_practice: "Never",
   theory_of_change:
     "Test fixture: trained disciples start groups that train others.",
   third_party_evaluation: false,
-  three_year_plan: "Test fixture: grow from four to twelve groups by 2029.",
   whistleblower_policy: true,
 };

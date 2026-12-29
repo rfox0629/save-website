@@ -7,6 +7,12 @@ import {
   mapDraftToPersistence,
   normalizeLoadedRawData,
 } from "@/lib/inquiry-persistence";
+import { recordDisclosureFlags } from "@/lib/record-disclosure-flags";
+import {
+  earlierRiskAnswers,
+  type RiskField,
+  riskWordingForSave,
+} from "@/lib/risk-disclosures";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -14,6 +20,7 @@ import type {
   InquiryResponse,
   Organizations,
 } from "@/lib/supabase/types";
+import { mergeStoredAnswers } from "@/lib/vetting";
 import { getViewerContext } from "@/lib/view-mode";
 import type { ViewMode } from "@/lib/view-mode-shared";
 
@@ -21,6 +28,8 @@ type InquiryLoadResult = {
   applicationId: string | null;
   applicationStatus: string | null;
   currentViewMode: ViewMode;
+  /** Risk questions answered only before they named a time period. */
+  earlierRiskAnswers: RiskField[];
   initialValues: Partial<InquiryFormValues>;
   readOnly: boolean;
   submittedAt: string | null;
@@ -63,7 +72,11 @@ const INQUIRY_LOCKED =
 async function resolveEditableInquiry(
   context: Awaited<ReturnType<typeof getMinistryContext>>,
   applicationId: string | null | undefined,
-): Promise<{ applicationId: string | null; error?: string }> {
+): Promise<{
+  applicationId: string | null;
+  error?: string;
+  reopened?: boolean;
+}> {
   const query = context.supabase
     .from("applications")
     .select("id, status")
@@ -99,7 +112,10 @@ async function resolveEditableInquiry(
     return { applicationId: resolved.id, error: INQUIRY_LOCKED };
   }
 
-  return { applicationId: resolved.id };
+  return {
+    applicationId: resolved.id,
+    reopened: resolved.status === "more_info_requested",
+  };
 }
 
 function asFormValue<T>(value: T | null | undefined): T | undefined {
@@ -133,7 +149,7 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
   const { canPreview, currentViewMode, organizationId, supabase } =
     await getMinistryContext();
 
-  const { data: application } = await supabase
+  const { data: application, error: applicationError } = await supabase
     .from("applications")
     .select("id, status")
     .eq("organization_id", organizationId)
@@ -145,7 +161,10 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
     "id" | "status"
   > | null;
 
-  const [{ data: organization }, { data: inquiry }] = await Promise.all([
+  const [
+    { data: organization, error: organizationError },
+    { data: inquiry, error: inquiryError },
+  ] = await Promise.all([
     supabase
       .from("organizations")
       .select(
@@ -161,8 +180,15 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
           )
           .eq("application_id", resolvedApplication.id)
           .maybeSingle()
-      : Promise.resolve({ data: null }),
+      : Promise.resolve({ data: null, error: null }),
   ]);
+  const unread = applicationError ?? organizationError ?? inquiryError;
+
+  // An empty form shown in place of the stored answers could be saved over
+  // them, so the page fails instead.
+  if (unread) {
+    throw new Error(`The inquiry could not be read: ${unread.message}`);
+  }
 
   const resolvedOrganization = organization as Pick<
     Organizations,
@@ -220,6 +246,7 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
     applicationStatus: resolvedApplication?.status ?? null,
     canPreview,
     currentViewMode,
+    earlierRiskAnswers: earlierRiskAnswers(resolvedInquiry),
     initialValues: {
       annual_reach: resolvedInquiry?.annual_reach ?? undefined,
       annual_revenue_range: asFormValue(
@@ -307,6 +334,10 @@ export async function loadInquiryDraft(): Promise<InquiryLoadResult> {
       key_metric: resolvedInquiry?.key_metric ?? undefined,
       lead_name: resolvedInquiry?.lead_name ?? undefined,
       legal_action: resolvedInquiry?.legal_action ?? undefined,
+      financial_investigation_details:
+        normalized.financial_investigation_details,
+      legal_action_details: normalized.legal_action_details,
+      moral_failure_details: normalized.moral_failure_details,
       legal_name: resolvedOrganization?.legal_name ?? undefined,
       media_presence_url: normalized.media_presence_url,
       moral_failure: resolvedInquiry?.moral_failure ?? undefined,
@@ -376,7 +407,9 @@ export async function saveInquiryDraft(
     return { error: editable.error };
   }
 
-  const payload = mapDraftToPersistence(values);
+  const payload = mapDraftToPersistence(values, {
+    received: editable.reopened,
+  });
 
   let resolvedApplicationId = editable.applicationId;
 
@@ -414,10 +447,31 @@ export async function saveInquiryDraft(
     return { error: organizationError.message };
   }
 
+  // The stored answers say which wording the risk questions were answered
+  // under, and hold anything this form does not send: both are kept.
+  const { data: storedInquiry, error: storedError } = await db
+    .from("inquiry_responses")
+    .select("legal_action, moral_failure, financial_investigation, raw_data")
+    .eq("application_id", resolvedApplicationId)
+    .maybeSingle();
+
+  if (storedError) {
+    return { error: "Your answers could not be saved. Please try again." };
+  }
+
+  const stored = storedInquiry as Pick<
+    InquiryResponse,
+    "financial_investigation" | "legal_action" | "moral_failure" | "raw_data"
+  > | null;
+
   const { error: inquiryError } = await db.from("inquiry_responses").upsert(
     {
       application_id: resolvedApplicationId,
       ...payload.inquiryResponse,
+      raw_data: mergeStoredAnswers(stored?.raw_data, {
+        ...payload.inquiryResponse.raw_data,
+        ...riskWordingForSave(stored, values),
+      }) as InquiryResponse["raw_data"],
       submitted_at: null,
     },
     {
@@ -440,13 +494,6 @@ export async function submitInquiry(
 
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message };
-  }
-
-  if (parsed.data.moral_failure || parsed.data.financial_investigation) {
-    return {
-      error:
-        "Based on your response, we are unable to proceed with this application at this time.",
-    };
   }
 
   const draftResult = await saveInquiryDraft(parsed.data, applicationId);
@@ -502,6 +549,14 @@ export async function submitInquiry(
 
   if (eventError) {
     console.error("Recording the inquiry submission event failed", eventError);
+  }
+
+  // A Yes to a risk question raises a medium flag for staff (M-4). The inquiry
+  // is submitted either way, and the assessment run files any flag missed here.
+  try {
+    await recordDisclosureFlags(createAdminClient(), draftResult.applicationId);
+  } catch (error) {
+    console.error("Recording the inquiry's disclosure flags failed", error);
   }
 
   return { applicationId: draftResult.applicationId };

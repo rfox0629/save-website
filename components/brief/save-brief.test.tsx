@@ -16,6 +16,7 @@ const document = buildDonorBriefDocument(
       {
         checked_at: "2026-11-20T00:00:00Z",
         raw_result: {},
+        recorded_by_reviewer: false,
         source: "irs_teos",
         status: "pass",
       },

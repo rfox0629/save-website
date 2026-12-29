@@ -5,6 +5,7 @@ import { analyzeDocuments } from "@/lib/external/documentAnalysis";
 import { checkIRS } from "@/lib/external/irs";
 import { checkReputation } from "@/lib/external/reputationCheck";
 import { checkWebsite } from "@/lib/external/websiteCheck";
+import { recordDisclosureFlags } from "@/lib/record-disclosure-flags";
 import { scoreApplication } from "@/lib/scoring/persist";
 import { PIPELINE_MOVABLE_STATUSES } from "@/lib/scoring/rerun";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -71,6 +72,18 @@ export async function runFullVetting(applicationId: string) {
       console.error("External check failed", result.reason);
     }
   });
+
+  // The ministry's own Yes answers (M-4) become flags for staff to follow up.
+  // They never change the score, so failing to file one never stops scoring.
+  await recordDisclosureFlags(supabase, applicationId).catch(
+    (error: unknown) => {
+      console.error(
+        `Recording the disclosure flags failed for application ${applicationId}.`,
+        error,
+      );
+    },
+  );
+
   // The external checks above have already written their own rows. If scoring
   // fails — most often because the ministry has not submitted vetting answers —
   // say so loudly. This runs inside waitUntil, where a bare rejection reaches

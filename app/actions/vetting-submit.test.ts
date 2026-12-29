@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => {
 
   const rows: Record<string, unknown> = {
     applications: { id: "app-fixture", status: "inquiry_approved" },
+    inquiry_responses: null,
     vetting_responses: { submitted_at: null },
   };
 

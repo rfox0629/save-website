@@ -1,4 +1,13 @@
-import type { DiligenceEngagement } from "@/lib/supabase/types";
+import {
+  readRiskAnswer,
+  RISK_QUESTIONS,
+  type RiskField,
+  toRawRecord,
+} from "@/lib/risk-disclosures";
+import type {
+  DiligenceEngagement,
+  InquiryResponse,
+} from "@/lib/supabase/types";
 
 /**
  * Relational evidence for the reviewer synthesis.
@@ -127,5 +136,36 @@ export function assembleReviewerSummaryPayload(input: {
     save_time_with_leadership: input.timeWithLeadership,
     save_voice_alignment: input.voiceAlignment,
     reviewer_authored: input.reviewerNotes,
+  });
+}
+
+/**
+ * The ministry's answers to the three risk questions, each under the period it
+ * covers, so an answer given before the questions named one is never read as
+ * covering the last five years. The explanations can name people and stay with
+ * SAVE's reviewers: the model learns only that one is on file.
+ */
+export function buildRiskAnswersPayload(
+  inquiry: Pick<
+    InquiryResponse,
+    "financial_investigation" | "legal_action" | "moral_failure" | "raw_data"
+  >,
+  vettingRaw?: unknown,
+) {
+  const vetting = toRawRecord(vettingRaw);
+  const answers = (read: (field: RiskField) => unknown) =>
+    Object.fromEntries(RISK_QUESTIONS.map(({ field }) => [field, read(field)]));
+
+  return compactRecord({
+    application_answers_last_five_years: answers(
+      (field) => vetting[`recent_${field}`],
+    ),
+    inquiry_answers_last_five_years: answers(
+      (field) => readRiskAnswer(inquiry, field).lastFiveYears,
+    ),
+    inquiry_answers_no_time_period_named: answers(
+      (field) => readRiskAnswer(inquiry, field).earlier,
+    ),
+    note: "A yes does not by itself disqualify the ministry, and it does not lower its score. Its explanation is on file for SAVE's reviewers.",
   });
 }

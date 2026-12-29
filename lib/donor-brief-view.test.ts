@@ -32,6 +32,7 @@ function check(
   return {
     checked_at: checkedAt,
     raw_result: raw as ExternalCheck["raw_result"],
+    recorded_by_reviewer: false,
     source,
     status,
   };
@@ -119,6 +120,18 @@ describe("the external checks (F-5)", () => {
     expect(rows.every((row) => row.result === "Not performed")).toBe(true);
     expect(text).not.toMatch(/not_configured|manual_review|not_applicable/);
     expect(hasPotentialConcern(rows)).toBe(false);
+  });
+
+  it("credits a public search to AI only while the result is the automated one", () => {
+    const publicReports = (status: string, recorded_by_reviewer: boolean) =>
+      getDonorCheckRows([
+        { ...check("news_search", status), recorded_by_reviewer },
+      ])[3].sentence;
+
+    for (const status of ["pass", "flag"]) {
+      expect(publicReports(status, false)).toMatch(/^An AI-assisted /);
+      expect(publicReports(status, true)).toMatch(/^A (public )?search /);
+    }
   });
 
   it("uses the newest check for each source", () => {

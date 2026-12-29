@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InquiryForm } from "@/components/forms/inquiry-form";
 import type { InquiryFormValues } from "@/lib/inquiry";
+import { RISK_QUESTIONS, type RiskField } from "@/lib/risk-disclosures";
 
 // The mocks echo both arguments back so the parameters are genuinely used and
 // `mock.calls` stays typed for the assertions below.
@@ -38,6 +39,7 @@ vi.mock("sonner", () => ({
 
 function renderForm(
   overrides: {
+    earlierRiskAnswers?: RiskField[];
     initialValues?: Partial<InquiryFormValues>;
     readOnly?: boolean;
   } = {},
@@ -48,6 +50,7 @@ function renderForm(
       applicationStatus="inquiry_submitted"
       canPreview={false}
       currentViewMode="ministry"
+      earlierRiskAnswers={overrides.earlierRiskAnswers}
       initialValues={overrides.initialValues ?? {}}
       readOnly={overrides.readOnly ?? false}
       submittedAt={null}
@@ -199,5 +202,54 @@ describe("InquiryForm step 1 completion", () => {
     expect(screen.queryByText(/received undefined/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Invalid input:/i)).not.toBeInTheDocument();
     expect(saveInquiryDraft).not.toHaveBeenCalled();
+  });
+
+  it("drops a message when its answer changes, before the next check", async () => {
+    const user = userEvent.setup();
+    renderForm({ initialValues: { legal_name: undefined } });
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(await screen.findByText(/Legal name is required/i)).toBeVisible();
+
+    await user.type(field("legal_name"), "E2E fixture ministry");
+    expect(
+      screen.queryByText(/Legal name is required/i),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("a submitted inquiry's risk answers (M-4)", () => {
+  const answers = {
+    financial_investigation: false,
+    legal_action: false,
+    moral_failure: false,
+  };
+
+  it("never shows an earlier answer under the five-year question", () => {
+    renderForm({
+      earlierRiskAnswers: ["legal_action", "financial_investigation"],
+      initialValues: answers,
+      readOnly: true,
+    });
+
+    for (const { field: answered, label, question } of RISK_QUESTIONS) {
+      const earlier = `${label} (answered before this question named a time period)`;
+      // Only the answer given to the five-year question stands under it.
+      const [shown, notShown] =
+        answered === "moral_failure"
+          ? [question, earlier]
+          : [earlier, question];
+
+      expect(screen.getByText(shown)).toBeTruthy();
+      expect(screen.queryByText(notShown)).toBeNull();
+    }
+  });
+
+  it("shows the five-year question for an answer given to it", () => {
+    renderForm({ initialValues: answers, readOnly: true });
+
+    for (const { question } of RISK_QUESTIONS) {
+      expect(screen.getByText(question)).toBeTruthy();
+    }
   });
 });

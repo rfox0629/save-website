@@ -4,6 +4,23 @@ import {
   type InquiryFormValues,
 } from "@/lib/inquiry";
 
+/**
+ * An explanation belongs to a Yes, so changing the answer to No clears it. One
+ * SAVE has already received is left as it is stored instead (`undefined` keeps
+ * the stored value): staff were asked to follow it up.
+ */
+function explanation(
+  answer: boolean | undefined,
+  details: string | undefined,
+  received: boolean,
+) {
+  if (answer === true) {
+    return details?.trim() ?? null;
+  }
+
+  return received ? undefined : null;
+}
+
 /** A number the ministry left blank is stored as unanswered, never as 0. */
 function enteredNumberOrNull(value: number | null | undefined) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -13,8 +30,12 @@ function enteredNumberOrNull(value: number | null | undefined) {
  * Maps a draft to its rows. A draft is saved before it is complete, so any
  * answer may still be missing; a missing answer is stored as null (unanswered)
  * and never collapsed into a Yes, a No or an option the ministry did not pick.
+ * `received` says SAVE already has a submission and reopened it.
  */
-export function mapDraftToPersistence(values: Partial<InquiryFormValues>) {
+export function mapDraftToPersistence(
+  values: Partial<InquiryFormValues>,
+  { received = false }: { received?: boolean } = {},
+) {
   return {
     inquiryResponse: {
       annual_reach: enteredNumberOrNull(values.annual_reach),
@@ -54,6 +75,21 @@ export function mapDraftToPersistence(values: Partial<InquiryFormValues>) {
         countries: values.countries,
         doctrinal_statement_public: values.doctrinal_statement_public,
         files_990: values.files_990,
+        financial_investigation_details: explanation(
+          values.financial_investigation,
+          values.financial_investigation_details,
+          received,
+        ),
+        legal_action_details: explanation(
+          values.legal_action,
+          values.legal_action_details,
+          received,
+        ),
+        moral_failure_details: explanation(
+          values.moral_failure,
+          values.moral_failure_details,
+          received,
+        ),
         annual_interactions: enteredNumberOrNull(values.annual_interactions),
         licensing_body: values.licensing_body,
         media_presence_url: values.media_presence_url,
@@ -81,11 +117,14 @@ export function mapDraftToPersistence(values: Partial<InquiryFormValues>) {
       geographic_scope: values.geographic_scope
         ? [values.geographic_scope]
         : [],
-      countries:
-        values.geographic_scope === "International" ||
-        values.geographic_scope === "Multi-national"
-          ? (values.countries ?? [])
-          : [],
+      // Other countries go with a wider scope only. "United States" holds at
+      // any scope, so saving a draft never blanks it.
+      countries: (values.countries ?? []).filter(
+        (country) =>
+          country === "United States" ||
+          values.geographic_scope === "International" ||
+          values.geographic_scope === "Multi-national",
+      ),
       legal_name: values.legal_name,
       primary_focus: (values.primary_focus ?? []).map((focus) =>
         focus === "Relief & development"
@@ -99,6 +138,10 @@ export function mapDraftToPersistence(values: Partial<InquiryFormValues>) {
       year_founded: enteredNumberOrNull(values.year_founded),
     },
   };
+}
+
+function rawText(value: unknown) {
+  return typeof value === "string" ? value : undefined;
 }
 
 /**
@@ -145,6 +188,11 @@ export function normalizeLoadedRawData(
       typeof rawData?.licensing_body === "string"
         ? rawData.licensing_body
         : undefined,
+    financial_investigation_details: rawText(
+      rawData?.financial_investigation_details,
+    ),
+    legal_action_details: rawText(rawData?.legal_action_details),
+    moral_failure_details: rawText(rawData?.moral_failure_details),
     referral_source_other:
       typeof rawData?.referral_source_other === "string"
         ? rawData.referral_source_other

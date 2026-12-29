@@ -3,12 +3,11 @@ import type { VettingDocumentType } from "@/lib/vetting";
 /**
  * Persisting a document the ministry has supplied.
  *
- * Every document field on the Complete Application belongs to step 8, and step
- * 8 is the only step with no Next button. Uploads used to be triggered by the
- * step-advance handler, so nothing on that step reached storage until final
- * Submit: a ministry that attached its 990, audit, budget, bylaws, minutes and
- * doctrinal statement and then reloaded lost all six with no warning, and was
- * asked to supply them again.
+ * The core documents belong to step 8, the only step with no Next button.
+ * Uploads used to be triggered by the step-advance handler, so nothing on that
+ * step reached storage until final Submit: a ministry that attached its 990,
+ * audit, budget, bylaws, minutes and doctrinal statement and then reloaded lost
+ * all six with no warning, and was asked to supply them again.
  *
  * A document now persists the moment it is chosen. The rules that used to live
  * inside the form's upload loop live here instead, so the validation and the
