@@ -2,20 +2,8 @@ import Link from "next/link";
 
 import { MinistryNav } from "@/components/portal/ministry-nav";
 import { Button } from "@/components/ui/button";
-import {
-  getPortalTimelineStatus,
-  isInquiryUnsubmitted,
-  requireMinistryContext,
-} from "@/lib/ministry";
-
-const PORTAL_STEPS = [
-  "Inquiry Submitted",
-  "Inquiry Reviewed",
-  "SAVE Standard In Progress",
-  "SAVE Standard Submitted",
-  "Under Review",
-  "Decision",
-] as const;
+import { ASSESSMENT_STAGES } from "@/lib/assessment-stages";
+import { isInquiryUnsubmitted, requireMinistryContext } from "@/lib/ministry";
 
 type PortalPageProps = {
   searchParams?: {
@@ -79,8 +67,8 @@ export default async function PortalPage({ searchParams }: PortalPageProps) {
     latestInquiryRequest,
     organization,
     publishedBrief,
+    stage,
   } = await requireMinistryContext();
-  const currentStep = getPortalTimelineStatus(application?.status ?? null);
   const status = application?.status ?? "inquiry_submitted";
   const showWelcome = searchParams?.welcome === "1";
 
@@ -127,7 +115,7 @@ export default async function PortalPage({ searchParams }: PortalPageProps) {
             <Link href="/portal/application">Open Complete Application</Link>
           </Button>
         ),
-        body: "Your inquiry has been approved. Your complete application is now available.",
+        body: "SAVE has reviewed your inquiry and invited a full assessment. Your Complete Application is now available.",
         title: "Next step available",
       };
     }
@@ -171,16 +159,16 @@ export default async function PortalPage({ searchParams }: PortalPageProps) {
     if (status === "vetting_submitted") {
       return {
         action: null,
-        body: "Your evaluation materials are under review. This process typically takes 2–3 weeks.",
-        title: "SAVE Standard submitted",
+        body: "Thank you. Your Complete Application has been submitted. Next comes Voice Alignment, where SAVE hears confidentially from your staff, board members and partners.",
+        title: "Complete Application submitted",
       };
     }
 
     if (status === "under_review") {
       return {
         action: null,
-        body: "Our review team is completing their assessment.",
-        title: "Full review in progress",
+        body: "SAVE reviewers are assessing the evidence, running external checks and arranging time with your leadership. A SAVE Brief needs the approval of a second, independent reviewer before any decision.",
+        title: "Assessment in progress",
       };
     }
 
@@ -196,8 +184,10 @@ export default async function PortalPage({ searchParams }: PortalPageProps) {
             </Link>
           </Button>
         ) : null,
-        body: "Congratulations. Your ministry has been approved.",
-        title: "Approved",
+        body: publishedBrief
+          ? "SAVE has completed its assessment and published your SAVE Brief. It is valid for twelve months, and SAVE will contact you when it is due for review."
+          : "SAVE has completed its assessment and recorded its decision. Your SAVE Brief has not been published yet.",
+        title: "Assessment complete",
       };
     }
 
@@ -208,8 +198,8 @@ export default async function PortalPage({ searchParams }: PortalPageProps) {
             {application.decision_notes}
           </p>
         ) : null,
-        body: "After careful review, your organization cannot be recommended at this time.",
-        title: "Decision",
+        body: "SAVE has completed its assessment and recorded its decision. SAVE is not able to recommend your ministry to donors at this time.",
+        title: "Assessment complete",
       };
     }
 
@@ -259,25 +249,21 @@ export default async function PortalPage({ searchParams }: PortalPageProps) {
 
         <section className="rounded-[32px] border border-[#D8D1C3] bg-white p-6 shadow-[0_20px_60px_rgba(26,68,128,0.07)] md:p-8">
           <p className="text-sm font-semibold uppercase tracking-[0.3em] text-[#7088A5]">
-            Application Timeline
+            Your assessment
           </p>
           <div className="mt-8 overflow-x-auto pb-2">
             <div className="flex min-w-[980px] items-start gap-0">
-              {PORTAL_STEPS.map((step, index) => {
-                const stepNumber = index + 1;
-                const isCurrent = stepNumber === currentStep;
-                const isComplete = stepNumber < currentStep;
-
-                return (
-                  <TimelineStep
-                    isComplete={isComplete}
-                    isCurrent={isCurrent}
-                    isLast={index === PORTAL_STEPS.length - 1}
-                    key={step}
-                    label={step}
-                  />
-                );
-              })}
+              {ASSESSMENT_STAGES.map((assessmentStage, index) => (
+                <TimelineStep
+                  isComplete={stage.completed.includes(assessmentStage.id)}
+                  isCurrent={
+                    !stage.stopped && stage.current === assessmentStage.id
+                  }
+                  isLast={index === ASSESSMENT_STAGES.length - 1}
+                  key={assessmentStage.id}
+                  label={`${assessmentStage.number}. ${assessmentStage.name}`}
+                />
+              ))}
             </div>
           </div>
         </section>

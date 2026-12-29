@@ -40,9 +40,9 @@ export default function Footer() {
               <li>
                 <Link
                   className="text-[14px] text-[rgba(255,255,255,0.6)] no-underline transition-colors hover:text-white"
-                  href="/#model"
+                  href="/methodology"
                 >
-                  The model
+                  Methodology
                 </Link>
               </li>
               <li>
@@ -50,7 +50,7 @@ export default function Footer() {
                   className="text-[14px] text-[rgba(255,255,255,0.6)] no-underline transition-colors hover:text-white"
                   href="/for-donors"
                 >
-                  Verified ministries
+                  Assessed ministries
                 </Link>
               </li>
             </ul>

@@ -416,8 +416,8 @@ function ReadOnlyBanner({ submittedAt }: { submittedAt: string | null }) {
         Submitted
       </p>
       <p className="mt-2 text-base leading-7">
-        Submitted on {new Date(submittedAt).toLocaleDateString()}. This SAVE
-        Standard form is now read-only while review is completed.
+        Submitted on {new Date(submittedAt).toLocaleDateString()}. Your Complete
+        Application is now read-only while review is completed.
       </p>
     </div>
   );
@@ -716,13 +716,13 @@ export function VettingForm({
       // The submission is recorded either way. If the evaluation could not be
       // started, SAVE staff start it: there is nothing to wait for here.
       if (result.evaluationStarted === false) {
-        toast.success("SAVE Standard materials submitted.");
+        toast.success("Complete Application submitted.");
         setConfirmationVisible(true);
         return;
       }
 
       toast.success(
-        "SAVE Standard materials submitted. Processing your submission...",
+        "Complete Application submitted. Processing your submission...",
       );
       setProcessingStatus("vetting_submitted");
       setProcessingVisible(true);
@@ -747,7 +747,7 @@ export function VettingForm({
               className="mt-6 text-5xl leading-tight text-[#1A4480]"
               style={{ fontFamily: "var(--font-auth-serif)" }}
             >
-              Your SAVE Standard materials are being processed.
+              Your Complete Application is being processed.
             </h1>
             <p className="mt-6 text-lg leading-8 text-[#4F6357]">
               This can take up to a minute while SAVE runs your external checks
@@ -778,13 +778,13 @@ export function VettingForm({
           />
           <div className="mx-auto max-w-3xl rounded-[32px] border border-[#D8D1C3] bg-white px-8 py-12 text-center shadow-[0_25px_80px_rgba(26,68,128,0.08)]">
             <p className="text-sm font-semibold uppercase tracking-[0.35em] text-[#7088A5]">
-              SAVE Standard Submitted
+              Complete Application submitted
             </p>
             <h1
               className="mt-6 text-5xl leading-tight text-[#1A4480]"
               style={{ fontFamily: "var(--font-auth-serif)" }}
             >
-              Your SAVE Standard materials have been submitted.
+              Your Complete Application has been submitted.
             </h1>
             <p className="mt-6 text-lg leading-8 text-[#4F6357]">
               Our team will be in touch within 2–3 weeks.
@@ -847,12 +847,12 @@ export function VettingForm({
               style={{ fontFamily: "var(--font-auth-serif)" }}
             >
               {readOnly
-                ? "SAVE Standard Submitted"
+                ? "Complete Application submitted"
                 : vettingStepTitles[currentStep]}
             </h1>
             <p className="mt-4 text-base leading-8 text-[#4F6357]">
               {readOnly
-                ? "Your submitted SAVE Standard responses are shown below for reference."
+                ? "Your submitted responses are shown below for reference."
                 : "Complete each section carefully. Every Next click saves your draft and keeps your progress intact."}
             </p>
 
@@ -986,7 +986,10 @@ export function VettingForm({
                     />
                   </div>
                   <div className="space-y-2 md:col-span-2">
-                    <p className="text-sm font-medium" id="board_confrontation_willingness-label">
+                    <p
+                      className="text-sm font-medium"
+                      id="board_confrontation_willingness-label"
+                    >
                       Board confrontation willingness
                     </p>
                     <RatingInput
@@ -1075,7 +1078,10 @@ export function VettingForm({
                     </div>
                   )}
                   <div className="space-y-2 md:col-span-2">
-                    <p className="text-sm font-medium" id="doctrinal_clarity_self_score-label">
+                    <p
+                      className="text-sm font-medium"
+                      id="doctrinal_clarity_self_score-label"
+                    >
                       Doctrinal clarity self score
                     </p>
                     <RatingInput
@@ -1410,7 +1416,10 @@ export function VettingForm({
                     />
                   </div>
                   <div className="space-y-2">
-                    <p className="text-sm font-medium" id="fruit_self_score-label">
+                    <p
+                      className="text-sm font-medium"
+                      id="fruit_self_score-label"
+                    >
                       Fruit self score
                     </p>
                     <RatingInput
@@ -1608,7 +1617,10 @@ export function VettingForm({
                     />
                   </div>
                   <div className="space-y-2">
-                    <p className="text-sm font-medium" id="strategic_clarity_self_score-label">
+                    <p
+                      className="text-sm font-medium"
+                      id="strategic_clarity_self_score-label"
+                    >
                       Strategic clarity self score
                     </p>
                     <RatingInput

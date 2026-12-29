@@ -53,7 +53,15 @@ import {
 } from "@/components/save/primitives";
 import { TopBar } from "@/components/save/shell";
 import { InquiryDecisionActions } from "@/components/dashboard/inquiry-actions";
+import { AiTag, EvidenceTag } from "@/components/save/evidence";
+import { StageStrip } from "@/components/save/stage-strip";
 import { parseReviewerSummary } from "@/lib/ai/reviewerSummary";
+import {
+  getAssessmentStage,
+  getBriefProgress,
+  getVoiceAlignmentProgress,
+} from "@/lib/assessment-stages";
+import { AI_LABEL, isAiWrittenCheck } from "@/lib/evidence-classes";
 import { isEvaluationStalled } from "@/lib/evaluation-run";
 import { isInquiryStageStatus } from "@/lib/inquiry-workflow";
 import { scoreTone } from "@/lib/recommendation-thresholds";
@@ -240,6 +248,11 @@ export default async function ApplicationWorkspacePage({
     (document) => document.reviewed,
   );
   const voice = data.voiceAlignment;
+  const stage = getAssessmentStage({
+    brief: getBriefProgress(data.brief),
+    status: data.application.status,
+    voiceAlignment: getVoiceAlignmentProgress(voice.alignmentSummary?.status),
+  });
   const respondedInvites = voice.invites.filter((invite) => invite.response);
 
   return (
@@ -287,6 +300,9 @@ export default async function ApplicationWorkspacePage({
           >
             {data.organization.legal_name}
           </PageTitle>
+          <div className="mt-4">
+            <StageStrip stage={stage} />
+          </div>
         </div>
       </div>
 
@@ -345,7 +361,9 @@ export default async function ApplicationWorkspacePage({
               }
               description="What the ministry told SAVE, in its own words and exactly as submitted. Read-only, and the basis for the inquiry decision."
               title="Submitted inquiry"
-            />
+            >
+              <EvidenceTag kind="self_reported" />
+            </CardHeader>
             {buildInquirySections(data.organization, data.inquiry).length ===
             0 ? (
               <EmptyState
@@ -418,9 +436,11 @@ export default async function ApplicationWorkspacePage({
                     : "Not yet submitted"}
                 </Badge>
               }
-              description="The ministry's answers to the eight-section SAVE Standard, in its own words and exactly as submitted. Read-only ministry evidence — scoring, risk flags and SAVE-assisted analysis appear separately below."
+              description="The ministry's answers to the eight-section SAVE Standard, in its own words and exactly as submitted. Read-only ministry evidence — scoring, risk flags and AI-assisted analysis appear separately below."
               title="Complete Application"
-            />
+            >
+              <EvidenceTag kind="self_reported" />
+            </CardHeader>
             {buildVettingSections(data.vetting).length === 0 ? (
               <EmptyState
                 description="This ministry has not submitted its Complete Application yet. There is nothing to review until it does."
@@ -487,7 +507,9 @@ export default async function ApplicationWorkspacePage({
               }
               description="Documents the ministry has supplied. Opening a file uses a short-lived signed link."
               title="Evidence"
-            />
+            >
+              <EvidenceTag kind="documented" />
+            </CardHeader>
             {data.documents.length === 0 ? (
               <EmptyState
                 description="Nothing has been uploaded against this application yet."
@@ -699,9 +721,11 @@ export default async function ApplicationWorkspacePage({
           <Card id="summary">
             <CardHeader
               action={<AiSummaryButton applicationId={params.id} />}
-              description="SAVE-assisted analysis, generated from the ministry's submitted answers, external checks and reviewer notes. This is SAVE's synthesis, not the ministry's testimony — read the submitted inquiry above for what the ministry actually said. Advisory only: it never sets a score."
-              title="AI review summary — SAVE-assisted analysis"
-            />
+              description="Written by AI from the ministry's submitted answers, external checks and reviewer notes. It is neither the ministry's testimony nor a SAVE finding — read the submitted inquiry above for what the ministry actually said. Advisory only: it never sets a score."
+              title="AI review summary"
+            >
+              <AiTag />
+            </CardHeader>
             <CardBody>
               {summaryOutdated ? (
                 <Callout
@@ -858,6 +882,9 @@ export default async function ApplicationWorkspacePage({
                         <Badge tone={checkTone(check.status)}>
                           {getStatusLabel(check.status)}
                         </Badge>
+                        {isAiWrittenCheck(check) ? (
+                          <Badge tone="brass">{AI_LABEL}</Badge>
+                        ) : null}
                       </div>
                       <p className="mt-1 text-caption leading-relaxed text-ink-500">
                         {check.summary ?? "No result recorded."}
@@ -890,7 +917,9 @@ export default async function ApplicationWorkspacePage({
               action={<RecordEngagementForm applicationId={params.id} />}
               description="SAVE's judgment is not only documentary. This is the record of time actually spent with this leadership — internal to SAVE unless a reviewer writes a donor excerpt."
               title="Time with leadership"
-            />
+            >
+              <EvidenceTag kind="reviewer_finding" />
+            </CardHeader>
             <CardBody>
               {relational.satisfiedByEngagement ? (
                 <Callout title="In-person time recorded" tone="sage">
@@ -909,9 +938,9 @@ export default async function ApplicationWorkspacePage({
                 </Callout>
               ) : (
                 <Callout title="No in-person time recorded yet" tone="clay">
-                  Strongly Recommended requires an onsite visit or a shared
-                  meal with this leadership, or an exception documented by a
-                  SAVE administrator.
+                  Strongly Recommended requires an onsite visit or a shared meal
+                  with this leadership, or an exception documented by a SAVE
+                  administrator.
                 </Callout>
               )}
             </CardBody>
@@ -1039,7 +1068,9 @@ export default async function ApplicationWorkspacePage({
               }
               description="What the people around this ministry say, gathered independently from staff and outside references."
               title="Voice alignment"
-            />
+            >
+              <EvidenceTag kind="voice_alignment" />
+            </CardHeader>
             <CardBody>
               <DataList>
                 <DataRow
@@ -1060,13 +1091,13 @@ export default async function ApplicationWorkspacePage({
                 />
                 {voice.alignmentSummary ? (
                   <DataRow
-                    label="Synthesis"
+                    label="AI synthesis"
                     value={`${voice.alignmentSummary.status} · ${formatDate(
                       voice.alignmentSummary.generatedAt,
                     )}`}
                   />
                 ) : (
-                  <DataRow label="Synthesis" value="Not generated" />
+                  <DataRow label="AI synthesis" value="Not generated" />
                 )}
               </DataList>
             </CardBody>

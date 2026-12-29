@@ -25,6 +25,7 @@ vi.mock("@/lib/ministry", async (importOriginal) => ({
 }));
 
 import PortalPage from "@/app/(auth)/portal/page";
+import { getAssessmentStage } from "@/lib/assessment-stages";
 
 function portal(
   status: string,
@@ -41,6 +42,7 @@ function portal(
     organization: { id: "org-1", legal_name: "Unit fixture ministry" },
     publishedBrief: null,
     realRole: "ministry",
+    stage: getAssessmentStage({ status }),
     userId: "user-1",
   };
 }
@@ -87,5 +89,15 @@ describe("the ministry portal's next step", () => {
 
     expect(screen.getByText("Inquiry under review")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /your inquiry/i })).toBeNull();
+    // The five approved stages, in order (M-9).
+    expect(
+      screen.getAllByText(/^[1-5]\. /).map((node) => node.textContent),
+    ).toEqual([
+      "1. Initial Inquiry",
+      "2. Complete Application",
+      "3. Voice Alignment",
+      "4. Assessment & Due Diligence",
+      "5. Independent Approval & SAVE Brief",
+    ]);
   });
 });

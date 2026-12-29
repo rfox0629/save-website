@@ -64,6 +64,12 @@ export default function AboutPage() {
               Documents, narrative responses, external validation, and human
               judgment contribute to a clear picture.
             </p>
+            <Link
+              className="mt-5 inline-block text-[15px] font-semibold text-[#F5C842] underline"
+              href="/methodology"
+            >
+              Read the full methodology
+            </Link>
           </div>
         </div>
       </section>

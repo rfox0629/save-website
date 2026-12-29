@@ -45,7 +45,7 @@ export function DonorHome({
           className="mt-4 text-4xl leading-tight text-[#1A4480] md:text-5xl"
           style={{ fontFamily: "var(--font-auth-serif)" }}
         >
-          Verified Ministries
+          Assessed Ministries
         </h1>
         <p className="mt-4 max-w-3xl text-base leading-8 text-[#4F6357]">
           Review each ministry in a clean decision-ready format. Start with the
@@ -60,7 +60,7 @@ export function DonorHome({
             className="text-3xl text-[#1A4480]"
             style={{ fontFamily: "var(--font-auth-serif)" }}
           >
-            The first verified ministries will be listed here soon.
+            The first assessed ministries will be listed here soon.
           </p>
         </section>
       ) : (

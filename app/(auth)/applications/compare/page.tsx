@@ -30,8 +30,9 @@ export default async function ReviewerComparePage({
           </Link>
           <h1 className="mt-3 text-3xl font-semibold">Compare Nonprofits</h1>
           <p className="mt-2 max-w-3xl text-sm text-slate-300">
-            Review two nonprofit applications side by side using the existing AI
-            summary and external review data.
+            Review two applications side by side. The overview, strengths,
+            risks, category assessments and follow-up questions come from the AI
+            review summary: a staff aid, not SAVE findings.
           </p>
         </div>
 
