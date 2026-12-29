@@ -206,6 +206,58 @@ test.describe("permission boundaries", () => {
     expect(count ?? 0).toBe(0);
   });
 
+  test("only SAVE staff read an assessment's flags, scores and checks", async () => {
+    // The flag a Yes to a risk question raises is internal (M-4), and these
+    // rows carry reviewers' notes. The ministry sees what SAVE shares with it.
+    const state = loadRunState();
+    const admin = adminClient();
+    const application = { application_id: state.applicationId! };
+    const add = async (table: string, row: Record<string, unknown>) => {
+      const { data, error } = await admin.from(table).insert(row).select("id").single();
+      expect(error, table).toBeNull();
+      return [table, data!.id as string] as const;
+    };
+    const score = await add("scores", application);
+    const rows = [
+      await add("score_components", {
+        awarded_points: 1,
+        category: "fruit",
+        criterion: "E2E fixture",
+        max_points: 1,
+        score_id: score[1],
+      }),
+      score,
+      await add("external_checks", { ...application, source: "website", status: "pass" }),
+      await add("risk_flags", {
+        ...application,
+        category: "disclosure",
+        description: "E2E fixture",
+        flag_code: "e2e_fixture",
+        severity: "medium",
+      }),
+    ];
+
+    try {
+      for (const [who, visible] of [
+        [state.author, 1],
+        [state.reviewer, 1],
+        [state.ministry, 0],
+        [state.donor, 0],
+      ] as const) {
+        const session = await signedInClient(who.email, who.password);
+
+        for (const [table, id] of rows) {
+          const { data } = await session.from(table).select("id").eq("id", id);
+          expect(data ?? [], `${who.displayName} read ${table}`).toHaveLength(visible);
+        }
+      }
+    } finally {
+      for (const [table, id] of rows) {
+        await admin.from(table).delete().eq("id", id);
+      }
+    }
+  });
+
   test("no session reads or changes an individual Voice Alignment response", async () => {
     // Board members answer in confidence (M-6). SAVE's server decides who
     // reads an answer, so the table is closed to every session, staff included.
