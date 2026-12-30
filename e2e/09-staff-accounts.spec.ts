@@ -35,7 +35,7 @@ function account(
   displayName: string,
 ): Identity {
   return {
-    displayName,
+    displayName: `${displayName} ${runId}`,
     email: `e2e-${label}-${runId}@example.test`,
     password: `E2e-${randomBytes(12).toString("base64url")}`,
     role,
@@ -43,7 +43,11 @@ function account(
 }
 
 const colleague = account("colleague", "reviewer", "E2E New Colleague");
-const secondAdmin = account("second-admin", "admin", "E2E Second Administrator");
+const secondAdmin = account(
+  "second-admin",
+  "admin",
+  "E2E Second Administrator",
+);
 const passwordOnly = account("password-only", "admin", "E2E Password Only");
 
 async function freshPage(browser: Browser) {
@@ -134,7 +138,9 @@ test("an invited colleague sees nothing until their sign-in is complete", async 
   await invitee.page
     .getByLabel("New password", { exact: true })
     .fill(colleague.password);
-  await invitee.page.getByLabel("Confirm new password").fill(colleague.password);
+  await invitee.page
+    .getByLabel("Confirm new password")
+    .fill(colleague.password);
   await invitee.page
     .getByRole("button", { name: "Save password and continue" })
     .click();
@@ -148,7 +154,9 @@ test("an invited colleague sees nothing until their sign-in is complete", async 
   expect((await refused.json()).error).toContain("Set up two-step sign-in");
 
   // A wrong code changes nothing.
-  await invitee.page.getByRole("button", { name: "Show the code to scan" }).click();
+  await invitee.page
+    .getByRole("button", { name: "Show the code to scan" })
+    .click();
   await invitee.page.getByLabel("6-digit code").fill("000000");
   await invitee.page.getByRole("button", { name: "Turn it on" }).click();
   await expect(invitee.page.getByText("That code is not right.")).toBeVisible();
@@ -216,7 +224,9 @@ test("an invited colleague sees nothing until their sign-in is complete", async 
   await setUpAuthenticator(invitee.page, "Backup device");
   const list = invitee.page.locator("[data-authenticators]");
   await expect(list.getByRole("listitem")).toHaveCount(2);
-  await invitee.page.getByRole("button", { name: "Remove Backup device" }).click();
+  await invitee.page
+    .getByRole("button", { name: "Remove Backup device" })
+    .click();
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await expect(
     invitee.page.getByRole("button", { name: /^Remove/ }),
@@ -467,7 +477,9 @@ test("a sign-in link never creates an account, and never says whether one exists
     await page.locator("#magic-email").fill(email);
     await page.getByRole("button", { name: "Email me a magic link" }).click();
     await expect(
-      page.getByText("If an account uses that email, a sign-in link is on its way."),
+      page.getByText(
+        "If an account uses that email, a sign-in link is on its way.",
+      ),
     ).toBeVisible();
   }
 

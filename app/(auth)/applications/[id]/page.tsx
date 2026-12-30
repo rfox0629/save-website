@@ -1349,7 +1349,7 @@ export default async function ApplicationWorkspacePage({
         </div>
 
         {/* ------------------------------------------------------------ Rail */}
-        <aside className="space-y-6">
+        <aside className="min-w-0 space-y-6">
           <Card>
             <CardHeader title="Assignment" />
             <CardBody>

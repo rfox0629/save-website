@@ -113,19 +113,13 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       )
       .toBe("inquiry_approved");
 
-    // The decision updates the status first and records its event second, so
-    // wait for the event rather than read it the moment the status changes.
-    const eventKinds = async () =>
-      (
-        (
-          await admin
-            .from("inquiry_events")
-            .select("kind")
-            .eq("application_id", state.applicationId!)
-        ).data ?? []
-      ).map((event) => event.kind);
-    await expect.poll(eventKinds, { timeout: 20_000 }).toContain("approved");
-    expect(await eventKinds()).toContain("submitted");
+    // The decision and its event are saved together.
+    const { data: events } = await admin
+      .from("inquiry_events")
+      .select("kind")
+      .eq("application_id", state.applicationId!)
+      .order("created_at");
+    expect(events?.map((event) => event.kind)).toEqual(["submitted", "approved"]);
   });
 
   test("the ministry completes and submits the Complete Application", async ({
@@ -364,8 +358,21 @@ test.describe.serial("inquiry approval and Complete Application", () => {
         )
         .toEqual([true, true]);
 
-      // ...and the evidence the earlier run recorded is still on file.
+      // ...and the evidence the earlier run recorded is still on file, with
+      // the history saying which checks kept it.
       expect(await searchEvidence()).toEqual(evidenceBefore);
+      const { data: evaluation } = await admin
+        .from("staff_audit_events")
+        .select("actor_id, details")
+        .eq("application_id", applicationId)
+        .eq("action", "evaluation_recorded")
+        .order("occurred_at", { ascending: false })
+        .limit(1)
+        .single();
+      expect(evaluation?.actor_id).toBe(state.author.userId);
+      expect(evaluation?.details.incomplete).toEqual(
+        expect.arrayContaining(["ecfa_search", "news_search"]),
+      );
     } finally {
       await resetMockOpenAI();
     }

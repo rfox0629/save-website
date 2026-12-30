@@ -15,8 +15,9 @@ and Supabase project; never change it from here.
 - **Database, auth, storage:** Supabase project `save-platform` (ref
   `puewobcjsgfiwcooxsmg`). Confirm the binding from the deployed bundle, not
   from project names; the organisation holds other, unrelated projects.
-  Auth is email and password plus magic links. Documents live in the private
-  bucket `ministry-documents`, under `<organization_id>/…`.
+  Auth is email and password plus magic links; staff also give a code from an
+  authenticator app. Documents live in the private bucket
+  `ministry-documents`, under `<organization_id>/…`.
   The "Supabase Preview" check on pull requests comes from a GitHub
   integration that still names the deleted original project, so it skips.
   `save-platform` has no branching: merging never applies a migration.
@@ -41,11 +42,13 @@ Layout:
 | `app/actions`, `app/api` | Server actions and routes: every write lives here |
 | `lib/supabase/server.ts` | Session client: row-level security applies |
 | `lib/supabase/admin.ts` | Service-role client: bypasses RLS, server only, after an explicit role check |
+| `lib/assessment-change.ts` | The one way to change an assessment: a database function that saves everything or nothing |
 | `supabase/migrations` | The schema, applied in filename order |
 | `e2e/` | Playwright workflow suite |
 
 Roles (`profiles.role`): `ministry`, `admin`, `reviewer`, `donor`. Staff means
-admin or reviewer.
+admin or reviewer. Staff are invited, changed and removed on the Staff page:
+see `docs/staff-accounts.md`.
 
 ## The workflow
 
@@ -66,10 +69,23 @@ admin or reviewer.
   the inquiry while it is a draft or more information was requested; the
   Complete Application while the inquiry is approved and unsubmitted. They
   change status only by submitting. Documents are insert-only, unreviewed,
-  and inside their own storage folder. Policies plus guard triggers enforce
+  inside their own storage folder, and refused once SAVE has decided unless a
+  reviewer reopened evidence collection. Policies plus guard triggers enforce
   this in the database.
 - **Staff** act through server code with the service role, after the server
-  confirms their role. Staff sessions do not write briefs directly.
+  confirms their role and their sign-in code (`requireReviewerMutationAccess`,
+  `lib/staff-session.ts`). A session that gave only a password is not a staff
+  session, for the server or for a policy. Staff sessions do not write briefs
+  directly.
+- **Assessment changes** go through one database function each, never through
+  separate writes: it locks the application, saves the change, records the
+  Brief version, withdraws the approval it makes out of date and writes its
+  history entry, or does nothing (`docs/methodology.md`). A new kind of change
+  needs its own function and an entry in both SQL tests.
+- **History is append-only.** `staff_audit_events`,
+  `assessment_record_history`, `brief_versions`, `brief_approval_events`,
+  `assessment_declarations` and `inquiry_events` refuse updates and deletes,
+  from the service role too.
 - **Donors** see only published, approved briefs. Pass a client component only
   the fields it displays: Next serialises every prop into the page, so a
   spread database row ships to the browser whole.
@@ -88,11 +104,14 @@ admin or reviewer.
 - A SAVE Brief has an author and a second reviewer, and they must be different
   people. The server enforces this (`/api/brief/approve`).
 - A material edit after approval revokes the approval and unpublishes the
-  Brief. Publication needs the approval and a recorded formal decision.
-  Unapproved exports are marked as drafts on every page.
+  Brief, and so does a material change to the evidence or the score.
+  Publication needs the approval and a recorded formal decision. Unapproved
+  exports are marked as drafts on every page.
 - **Conflict of interest:** no one affiliated with a ministry (founder, staff,
   board, family, financial tie) may author, review, approve or decide its
-  assessment. The product does not check this yet, so it is a process rule.
+  assessment. Each of them declares first, and the product refuses anyone who
+  declares a disqualifying conflict. It cannot know of one nobody declares, so
+  that stays a process rule.
   SAVE's founder is affiliated with USA Missionaries: its assessment needs an
   author and a second reviewer who both have no USAM tie.
 - Claude never approves or decides an assessment, never acts as a reviewer,
@@ -127,7 +146,10 @@ admin or reviewer.
   unchanged.
 - A local stack's auth and storage services are older than production's. To
   restore a production dump into one, leave out the columns and tables it
-  lacks, and load `profiles` with its NOT VALID constraint lifted.
+  lacks, load `profiles` with its NOT VALID constraint lifted, and load the
+  rest with `session_replication_role = replica`, or the append-only and
+  upload triggers refuse the rows. An approved removal of a ministry needs the
+  same setting, in its migration.
 - Through the Supabase MCP `execute_sql`, write a production check as one
   `do` block that ends by raising its result: the raise rolls back everything
   the block touched, and the result comes back as the error message.
@@ -147,8 +169,11 @@ admin or reviewer.
   path). It needs a local Supabase (`supabase start -x vector,logflare`,
   Docker or Colima), builds the app, and replaces OpenAI with a local stand-in
   that returns labelled fixtures. It refuses any Supabase URL that is not
-  local. Specs run in order (01 to 05) and share state; the mobile project runs
+  local. Specs run in filename order and share state; the mobile project runs
   after desktop.
+- Database functions, locks and append-only rules: `supabase/tests`. Run each
+  `.sql` file with `psql -v ON_ERROR_STOP=1` and each `.sh` file with `bash`,
+  against a local stack only. The `.sh` files race two real connections.
 - A workflow or permission change needs an end-to-end test, and a permission
   fix needs a test that fails without it. Check what the browser receives
   (the full server response), not only what is visible.

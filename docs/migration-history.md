@@ -88,7 +88,21 @@ production entry with no repository file. It is read-only.
 | `20261229230610` | `20261229120000_voice_alignment_board_oversight` | `20261229120000_voice_alignment_board_oversight.sql` |
 | `20261229230734` | `20261229130000_assessment_records_staff_only` | `20261229130000_assessment_records_staff_only.sql` |
 
-Every migration above is applied in production (checked December 29, 2026).
+Every migration above is applied in production (checked December 30, 2026).
+
+### In the repository, not applied yet
+
+Phase 3 (Linear USA-381). Production gets each one only with the founder's
+approval, in this order, before the app code that calls it is merged. The app
+already deployed works with all three in place.
+
+| Repository file | What it adds |
+| --- | --- |
+| `20261230120000_assessment_history_and_evidence_lock.sql` | Append-only staff history, earlier records kept, uploads closed after a decision |
+| `20261230130000_atomic_assessment_changes.sql` | One database function for each staff change to an assessment |
+| `20261230140000_staff_accounts_and_two_step_sign_in.sql` | Staff invitations and account changes on record, two-step sign-in for staff |
+
+### Notes on the table
 
 `allow_reviewer_notes_to_outlive_reviewer` was applied on its own two minutes
 after `add_attribution_snapshots`; in the repository it is section 7 of

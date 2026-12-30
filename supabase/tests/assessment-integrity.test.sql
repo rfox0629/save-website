@@ -980,7 +980,7 @@ begin
     perform pg_temp.report(n || ': a donor reads nothing', pg_temp.as_session('donor', 'aal2', c) = 'E2E00 done: false');
     perform pg_temp.report(n || ': a deactivated reviewer reads nothing', pg_temp.as_session('deactivated', 'aal2', c) = 'E2E00 done: false');
   end loop;
-  c := 'select count(*) from public.staff_audit_events where application_id is null';
+  c := format('select count(*) from public.staff_audit_events where application_id is null and subject_id = %L', pg_temp.id('deactivated'));
   perform pg_temp.report('account history: administrators read it', pg_temp.as_session('admin', 'aal2', c) = 'E2E00 done: 1', pg_temp.as_session('admin', 'aal2', c));
   perform pg_temp.report('account history: reviewers do not', pg_temp.as_session('reviewer', 'aal2', c) = 'E2E00 done: 0');
   perform pg_temp.report('staff can read their own profile before two-step sign-in, to be asked for it',

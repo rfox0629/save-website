@@ -1,10 +1,75 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
+import { adminClient } from "./env";
 import { declareNoConflict } from "./ui";
 
 export const APPROVAL_BANNER =
   "You are approving exactly what donors will see. Anything in the grey area is for staff only.";
 
+/** The answer everyone who acts on the fixture ministry gives (declarations). */
+export const NO_CONFLICT = {
+  has_disqualifying_conflict: false,
+  relationships: "None",
+};
+
+/** Both public addresses of a Brief. */
+export function publicBriefPaths(slug: string) {
+  return [`/donors/${slug}`, `/brief/${slug}`];
+}
+
+/** The Brief as stored, with the hash of its latest version. */
+export async function storedBrief(applicationId: string) {
+  const { data, error } = await adminClient()
+    .from("donor_briefs")
+    .select(
+      "id, slug, headline, generated_by, approved_by, approved_at, approved_version_id, review_outcome, published, recommendation_level, versions:brief_versions!brief_versions_brief_id_fkey(id, version, content, content_hash)",
+    )
+    .eq("application_id", applicationId)
+    .order("version", { ascending: false, referencedTable: "versions" })
+    .maybeSingle();
+  expect(error).toBeNull();
+
+  return data;
+}
+
+/** What the second reviewer's screen sends for the Brief as it stands. */
+export async function approvalRequest(applicationId: string) {
+  const { data: basis } = await adminClient().rpc("brief_approval_basis", {
+    p_application_id: applicationId,
+  });
+  const brief = await storedBrief(applicationId);
+
+  return {
+    application_id: applicationId,
+    approve: true,
+    basis,
+    concerns_addressed: true,
+    content_hash: brief?.versions[0].content_hash,
+    declaration: NO_CONFLICT,
+  };
+}
+
+/**
+ * Approves and publishes through SAVE's own routes, each in the person's own
+ * session, for tests about what happens to a published Brief afterwards.
+ */
+export async function approveAndPublish(
+  applicationId: string,
+  { lead, reviewer }: { lead: APIRequestContext; reviewer: APIRequestContext },
+) {
+  const approved = await reviewer.post("/api/brief/approve", {
+    data: await approvalRequest(applicationId),
+  });
+  expect(approved.status(), await approved.text()).toBe(200);
+  const published = await lead.post("/api/brief", {
+    data: {
+      action: "publish",
+      application_id: applicationId,
+      declaration: NO_CONFLICT,
+    },
+  });
+  expect(published.status(), await published.text()).toBe(200);
+}
 /** The second reviewer approves on the Brief review screen. */
 export async function approveAsSecondReviewer(
   page: Page,

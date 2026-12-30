@@ -98,21 +98,41 @@ test.describe.serial("Voice Alignment, time with leadership, findings", () => {
     const state = loadRunState();
     const path = `/applications/${state.applicationId}/voice-alignment`;
 
-    // The assessment lead declared no conflict, so the answers are shown.
+    const openings = async () =>
+      (
+        await adminClient()
+          .from("staff_audit_events")
+          .select("actor_id")
+          .eq("application_id", state.applicationId!)
+          .eq("action", "voice_alignment_responses_viewed")
+      ).data;
+
+    // The assessment lead declared no conflict, so they may open the answers.
+    // The page itself carries none, and the history records each opening.
     await signIn(page, state.author, path);
     await expect(page.getByText("4 of 5")).toBeVisible();
-    await expect(page.getByText("1, average 2.0 of 5")).toBeVisible();
+    expect(await (await page.request.get(path)).text()).not.toContain(BOARD_ANSWER);
+    expect(await openings()).toEqual([]);
+    await page.getByRole("button", { name: "Show individual answers" }).click();
+    await expect(page.getByText("Average of 1: 2.0 of 5")).toBeVisible();
     await expect(page.getByText(BOARD_ANSWER)).toBeVisible();
+    expect(await openings()).toEqual([{ actor_id: state.author.userId }]);
     await signOut(page);
 
     // A reviewer who has declared nothing yet sees that someone answered, and
-    // the whole server response holds no more than that.
+    // the server gives them no more than that.
     await signIn(page, state.reviewer, path);
     await expect(page.getByText("Individual answers are protected")).toBeVisible();
     await expect(page.getByText("4 of 5")).toBeVisible();
     const html = await (await page.request.get(path)).text();
     expect(html).not.toContain(BOARD_ANSWER);
-    expect(html).not.toMatch(/average 2\.0/);
+    expect(html).not.toContain("2.0 of 5");
+    const direct = await page.request.post(
+      `/api/applications/${state.applicationId}/voice-alignment/board-answers`,
+    );
+    expect(direct.status()).toBe(403);
+    expect(await direct.text()).not.toContain(BOARD_ANSWER);
+    expect(await openings()).toHaveLength(1);
 
     // The ministry has no way in at all.
     await signOut(page);
@@ -123,25 +143,42 @@ test.describe.serial("Voice Alignment, time with leadership, findings", () => {
     }
   });
 
-  test("staff generate the Voice Alignment synthesis", async ({ page }) => {
+  test("the AI suggests a Voice Alignment status, and a reviewer confirms it (P-2)", async ({
+    page,
+  }) => {
     const state = loadRunState();
+    const stored = async () =>
+      (
+        await adminClient()
+          .from("voice_alignment_summaries")
+          .select("status, confirmed_status, confirmed_by, confirmed_actor_name")
+          .eq("application_id", state.applicationId!)
+          .maybeSingle()
+      ).data;
     await signIn(page, state.author, `/applications/${state.applicationId}/voice-alignment`);
-    await page.getByRole("button", { name: /Generate synthesis|Regenerate/ }).click();
+    await page.getByRole("button", { name: "Generate synthesis" }).click();
 
-    const admin = adminClient();
-    await expect
-      .poll(
-        async () =>
-          (
-            await admin
-              .from("voice_alignment_summaries")
-              .select("status")
-              .eq("application_id", state.applicationId!)
-              .maybeSingle()
-          ).data?.status ?? null,
-        { timeout: 30_000 },
-      )
-      .not.toBeNull();
+    // A suggestion is not a finding.
+    await expect(page.getByText("AI suggestion: Aligned")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText("Not confirmed by a reviewer yet")).toBeVisible();
+    expect(await stored()).toMatchObject({ confirmed_status: null, status: "aligned" });
+
+    // To conclude otherwise, a reviewer says why.
+    const confirm = page.getByRole("button", { name: "Confirm status" });
+    await expect(confirm).toBeDisabled();
+    await page.getByLabel("Status you confirm").selectOption("misaligned");
+    await expect(confirm).toBeDisabled();
+    await page.getByLabel("Status you confirm").selectOption("aligned");
+    await confirm.click();
+    await expect(page.getByText(/^Confirmed by E2E Brief Author on /)).toBeVisible({
+      timeout: 20_000,
+    });
+    expect(await stored()).toEqual({
+      confirmed_actor_name: "E2E Brief Author",
+      confirmed_by: state.author.userId,
+      confirmed_status: "aligned",
+      status: "aligned",
+    });
   });
 
   test("staff record an in-person engagement with the leadership", async ({ page }) => {
