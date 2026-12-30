@@ -38,7 +38,7 @@ production entry with no repository file. It is read-only.
   `drop … if exists`), so an accidental second run changes nothing. Both
   December 11 migrations were rehearsed twice in a row to prove this.
 
-## Mapping (as of December 29, 2026)
+## Mapping (as of December 30, 2026)
 
 | Production version | Production name | Repository file |
 | --- | --- | --- |
@@ -87,20 +87,19 @@ production entry with no repository file. It is read-only.
 | `20261211130648` | `20261212120000_voice_alignment_atomic_and_latest_version` | `20261212120000_voice_alignment_atomic_and_latest_version.sql` |
 | `20261229230610` | `20261229120000_voice_alignment_board_oversight` | `20261229120000_voice_alignment_board_oversight.sql` |
 | `20261229230734` | `20261229130000_assessment_records_staff_only` | `20261229130000_assessment_records_staff_only.sql` |
+| `20261230040041` | `20261230120000_assessment_history_and_evidence_lock` | `20261230120000_assessment_history_and_evidence_lock.sql` |
+| `20261230184950` | `20261230130000_atomic_assessment_changes` | `20261230130000_atomic_assessment_changes.sql` |
+| `20261230185207` | `20261230140000_staff_accounts_and_two_step_sign_in` | `20261230140000_staff_accounts_and_two_step_sign_in.sql` |
 
 Every migration above is applied in production (checked December 30, 2026).
 
-### In the repository, not applied yet
+### Applied, file to follow
 
-Phase 3 (Linear USA-381). Production gets each one only with the founder's
-approval, in this order, before the app code that calls it is merged. The app
-already deployed works with all three in place.
-
-| Repository file | What it adds |
-| --- | --- |
-| `20261230120000_assessment_history_and_evidence_lock.sql` | Append-only staff history, earlier records kept, uploads closed after a decision |
-| `20261230130000_atomic_assessment_changes.sql` | One database function for each staff change to an assessment |
-| `20261230140000_staff_accounts_and_two_step_sign_in.sql` | Staff invitations and account changes on record, two-step sign-in for staff |
+`20261230150000_ministry_confidentiality_and_disclosures` (version
+`20261230185425`, Linear USA-381) is applied in production. Its file and its
+tests come in the follow-up pull request that completes Phase 3. Until then
+`scripts/check-migration-history.mjs` lists it as an entry with no repository
+file.
 
 ### Notes on the table
 
