@@ -1,13 +1,13 @@
 import { adminClient, supabaseUrl } from "./support/env";
 import { newRunState, saveRunState, type Identity } from "./support/identities";
+import { createStaff } from "./support/staff";
 
 /**
  * Seeds the staff and comparison identities the journey needs. The ministry
  * under test is NOT seeded: it registers itself through /register, exactly as a
  * real ministry would.
  *
- * Staff are provisioned the way docs/environment.md says production staff are:
- * an auth user plus a profile row that carries a display name.
+ * Staff have been through their first sign-in: see support/staff.ts.
  */
 async function createUser(identity: Identity) {
   const admin = adminClient();
@@ -29,17 +29,18 @@ export default async function globalSetup() {
   const admin = adminClient();
   const state = newRunState();
 
-  for (const identity of [state.author, state.reviewer, state.donor]) {
-    identity.userId = await createUser(identity);
-    const { error } = await admin.from("profiles").insert({
-      id: identity.userId,
-      role: identity.role,
-      display_name: identity.displayName,
-    });
+  await createStaff(state.author);
+  await createStaff(state.reviewer);
 
-    if (error) {
-      throw new Error(`Profile for ${identity.email}: ${error.message}`);
-    }
+  state.donor.userId = await createUser(state.donor);
+  const { error: donorError } = await admin.from("profiles").insert({
+    id: state.donor.userId,
+    role: state.donor.role,
+    display_name: state.donor.displayName,
+  });
+
+  if (donorError) {
+    throw new Error(`Donor profile: ${donorError.message}`);
   }
 
   // A second ministry, so permission tests can try to reach another

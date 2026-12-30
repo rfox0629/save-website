@@ -109,7 +109,7 @@ export default function LoginPage() {
       }
 
       setMagicLinkSent(true);
-      toast.success("Magic link sent. Check your inbox to continue.");
+      toast.success("Check your inbox to continue.");
     });
   });
 
@@ -283,7 +283,9 @@ export default function LoginPage() {
 
             {magicLinkSent ? (
               <div className="rounded-2xl border border-[#C9BA98] bg-[#F4EFE4] px-4 py-3 text-sm text-[#1A4480]">
-                Magic link sent. Check your inbox to continue.
+                If an account uses that email, a sign-in link is on its way.
+                Open it in this same browser: for your security, the link works
+                only where it was requested.
               </div>
             ) : null}
 

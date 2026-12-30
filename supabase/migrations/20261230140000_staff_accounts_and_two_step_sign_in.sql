@@ -7,6 +7,8 @@
 --   * staff_account_change (new): an administrator invites, changes the role
 --     of, deactivates or reactivates a staff account, or resets a lost
 --     authenticator. Each writes its history event in the same transaction.
+--     A role change, a deactivation and a reset also sign the person out
+--     everywhere; a reset removes their authenticators.
 --   * staff_record_own_security (new): a staff member's own acknowledgement,
 --     and the authenticators they add or remove.
 --   * app_private.current_profile_role() answers for a staff session only
@@ -43,6 +45,35 @@ alter table public.profiles
   add column if not exists confidentiality_version text;
 
 -- 2. Staff accounts -------------------------------------------------------------
+
+-- Signs a person out everywhere. Supabase offers no call for this that takes a
+-- person rather than one of their sessions.
+create or replace function app_private.end_sessions(p_user_id uuid)
+returns void
+language sql
+security definer
+set search_path = ''
+as $$
+  delete from auth.sessions where user_id = p_user_id
+$$;
+
+-- Removes a person's authenticators, so they set up a new one at their next
+-- sign-in. Here rather than through the auth service's API, so that a reset is
+-- never on record without having happened, or the other way round.
+create or replace function app_private.remove_authenticators(p_user_id uuid)
+returns bigint
+language sql
+security definer
+set search_path = ''
+as $$
+  with removed as (delete from auth.mfa_factors where user_id = p_user_id returning 1)
+  select count(*) from removed
+$$;
+
+revoke all on function app_private.end_sessions(uuid), app_private.remove_authenticators(uuid)
+  from public;
+grant execute on function app_private.end_sessions(uuid), app_private.remove_authenticators(uuid)
+  to service_role;
 
 create or replace function public.staff_account_change(
   p_change text,
@@ -115,6 +146,7 @@ begin
           raise exception using errcode = 'PT409', message = 'That is already their role.';
         end if;
         update public.profiles set role = p_role where id = p_user_id;
+        perform app_private.end_sessions(p_user_id);
         v_details := jsonb_build_object('from', v_target.role, 'to', p_role);
 
       when 'staff_deactivated' then
@@ -123,6 +155,7 @@ begin
           raise exception using errcode = 'PT409', message = 'That account is already deactivated.';
         end if;
         update public.profiles set deactivated_at = now() where id = p_user_id;
+        perform app_private.end_sessions(p_user_id);
         v_details := jsonb_build_object('role', v_target.role);
 
       when 'staff_reactivated' then
@@ -160,7 +193,13 @@ begin
           raise exception using errcode = 'PT403',
             message = 'A second administrator must confirm the reset you requested.';
         end if;
-        v_details := jsonb_build_object('request_id', v_request.id, 'requested_by', v_request.actor_name);
+        v_details := jsonb_build_object(
+          'request_id', v_request.id,
+          'requested_by', v_request.actor_name,
+          'authenticators_removed', app_private.remove_authenticators(p_user_id)
+        );
+        -- A lost phone may still be signed in.
+        perform app_private.end_sessions(p_user_id);
 
       else
         raise exception 'Unknown staff account change.';

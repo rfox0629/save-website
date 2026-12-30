@@ -1,9 +1,9 @@
 "use server";
 
-import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
+import { getInvitationUrl } from "@/lib/base-url";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdminPageAccess } from "@/lib/review";
 import type { DonorRequest } from "@/lib/supabase/types";
@@ -28,24 +28,6 @@ type ActionResult = {
   error?: string;
   success?: boolean;
 };
-
-function getBaseUrl() {
-  const headerList = headers();
-  const origin = headerList.get("origin");
-
-  if (origin) {
-    return origin;
-  }
-
-  const protocol = headerList.get("x-forwarded-proto") ?? "http";
-  const host = headerList.get("x-forwarded-host") ?? headerList.get("host");
-
-  if (host) {
-    return `${protocol}://${host}`;
-  }
-
-  return process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
-}
 
 export async function submitDonorAccessRequest(values: {
   email: string;
@@ -117,7 +99,7 @@ export async function approveDonorRequest(id: string): Promise<ActionResult> {
   }
 
   const invite = await admin.auth.admin.inviteUserByEmail(donorRequest.email, {
-    redirectTo: `${getBaseUrl()}/auth/confirm`,
+    redirectTo: getInvitationUrl(),
     data: {
       full_name: donorRequest.full_name,
       role: "donor",

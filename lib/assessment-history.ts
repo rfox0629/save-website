@@ -99,10 +99,11 @@ function describe(event: StaffAuditEvent): string | null {
 
   switch (event.action) {
     case "status_changed":
-    case "staff_role_changed":
       return change(details.from, details.to);
+    case "staff_role_changed":
+      return `${event.subject_label}: ${change(details.from, details.to)}`;
     case "staff_invited":
-      return label(details.role);
+      return `${event.subject_label}, as ${label(details.role)}`;
     case "decision_recorded":
       return `${label(details.decision)}, on Brief version ${details.brief_version}`;
     case "score_overridden":

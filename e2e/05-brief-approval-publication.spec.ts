@@ -775,11 +775,8 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
       expect(count ?? 0, table).toBeGreaterThan(0);
     }
 
-    const ministry = await signedInClient(
-      state.ministry.email,
-      state.ministry.password,
-    );
-    const donor = await signedInClient(state.donor.email, state.donor.password);
+    const ministry = await signedInClient(state.ministry);
+    const donor = await signedInClient(state.donor);
     const anonymous = createClient(supabaseUrl(), anonKey(), {
       auth: { persistSession: false },
     });
@@ -796,10 +793,7 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     }
 
     // Staff read them through their session, but cannot write or rewrite them.
-    const reviewer = await signedInClient(
-      state.reviewer.email,
-      state.reviewer.password,
-    );
+    const reviewer = await signedInClient(state.reviewer);
     const { data: staffRows } = await reviewer
       .from("brief_versions")
       .select("id")

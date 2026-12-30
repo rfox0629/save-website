@@ -493,7 +493,7 @@ test("the public can read the demonstration row only, and never change it", asyn
   expect(data).toHaveLength(1);
 
   const { signedInClient } = await import("./support/env");
-  const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+  const ministry = await signedInClient(state.ministry);
   for (const client of [anonymous, ministry]) {
     const update = await client
       .from("public_preview")

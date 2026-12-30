@@ -1,7 +1,13 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { ResetPasswordForm } from "@/components/auth/reset-password-form";
 import { SaveBrand } from "@/components/Nav";
+import {
+  getAuthenticators,
+  getStaffAccessPath,
+  hasPassedTwoStep,
+} from "@/lib/staff-session";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -9,12 +15,22 @@ export const dynamic = "force-dynamic";
 /**
  * Where a password reset link lands, after `/auth/confirm` has signed the
  * person in on this browser. Without that session there is nothing to reset.
+ * Someone with an authenticator gives a code first: an email alone never
+ * changes a staff password, and the auth service refuses it too.
  */
 export default async function ResetPasswordPage() {
   const supabase = createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
+
+  if (
+    user &&
+    getAuthenticators(user).length > 0 &&
+    !(await hasPassedTwoStep(supabase))
+  ) {
+    redirect(getStaffAccessPath("/reset-password"));
+  }
 
   return (
     <main className="min-h-screen bg-[#F9F6F0] px-6 py-8 md:px-[52px]">

@@ -188,7 +188,7 @@ test.describe.serial("inquiry approval and Complete Application", () => {
   test("a document SAVE holds cannot be replaced, before or after review", async () => {
     const state = loadRunState();
     const admin = adminClient();
-    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const ministry = await signedInClient(state.ministry);
     const bucket = "ministry-documents";
 
     const { data: document } = await admin

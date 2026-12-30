@@ -1,10 +1,10 @@
 "use server";
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { getPathForRole } from "@/lib/auth";
+import { getBaseUrl } from "@/lib/base-url";
 import {
   EMAIL_IN_USE_MESSAGE,
   provisionMinistry,
@@ -61,24 +61,6 @@ async function getRoleRedirect(userId: string) {
     .maybeSingle();
 
   return getPathForRole((profile as Pick<Profile, "role"> | null)?.role);
-}
-
-function getBaseUrl() {
-  const headerList = headers();
-  const origin = headerList.get("origin");
-
-  if (origin) {
-    return origin;
-  }
-
-  const protocol = headerList.get("x-forwarded-proto") ?? "http";
-  const host = headerList.get("x-forwarded-host") ?? headerList.get("host");
-
-  if (host) {
-    return `${protocol}://${host}`;
-  }
-
-  return "http://localhost:3000";
 }
 
 function normalizeAuthErrorMessage(message: string) {
@@ -165,6 +147,11 @@ export async function login(values: {
   redirect(destination);
 }
 
+/**
+ * Emails a sign-in link to someone who already has an account. It never
+ * creates one, and the answer is the same for an address nobody uses, so the
+ * form cannot be used to find out who has an account.
+ */
 export async function sendMagicLink(values: {
   email: string;
   redirectTo?: string;
@@ -183,10 +170,11 @@ export async function sendMagicLink(values: {
       emailRedirectTo: `${getBaseUrl()}/auth/confirm?next=${encodeURIComponent(
         nextPath,
       )}`,
+      shouldCreateUser: false,
     },
   });
 
-  if (error) {
+  if (error && error.code !== "otp_disabled") {
     return { error: normalizeAuthErrorMessage(error.message) };
   }
 

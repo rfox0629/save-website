@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
+import { ForbiddenError } from "@/lib/access-error";
 import {
   getAssessmentStage,
   getBriefProgress,
@@ -41,8 +42,12 @@ import {
   selectVettingForApplication,
   type VettingQueryBuilder,
 } from "@/lib/staff-vetting";
+import {
+  getSignedInProfile,
+  getStaffAccessPath,
+  STAFF_STEP_MESSAGE,
+} from "@/lib/staff-session";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createClient } from "@/lib/supabase/server";
 import type {
   Applications,
   Database,
@@ -346,28 +351,6 @@ export function getRecommendationLevel(score: Score | null) {
   return scoreIndicatedLevel(score.total_score) ?? "Not scored";
 }
 
-async function getCurrentProfile() {
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return null;
-  }
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("id, role, organization_id, deactivated_at, display_name")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  return {
-    profile: (profile as Profile | null) ?? null,
-    user,
-  };
-}
-
 function isDeactivated(profile: unknown) {
   return Boolean(
     (profile as { deactivated_at?: string | null } | null)?.deactivated_at,
@@ -375,7 +358,7 @@ function isDeactivated(profile: unknown) {
 }
 
 export async function requireReviewerPageAccess() {
-  const context = await getCurrentProfile();
+  const context = await getSignedInProfile();
 
   if (!context?.user) {
     redirect("/login");
@@ -397,11 +380,15 @@ export async function requireReviewerPageAccess() {
     redirect("/login");
   }
 
+  if (context.staffStep) {
+    redirect(getStaffAccessPath());
+  }
+
   return context;
 }
 
 export async function requireAdminPageAccess() {
-  const context = await getCurrentProfile();
+  const context = await getSignedInProfile();
 
   if (!context?.user) {
     redirect("/login");
@@ -427,11 +414,15 @@ export async function requireAdminPageAccess() {
     redirect("/dashboard");
   }
 
+  if (context.staffStep) {
+    redirect(getStaffAccessPath());
+  }
+
   return context;
 }
 
 export async function requireReviewerMutationAccess() {
-  const context = await getCurrentProfile();
+  const context = await getSignedInProfile();
 
   if (!context?.user) {
     throw new Error("Unauthorized");
@@ -448,6 +439,11 @@ export async function requireReviewerMutationAccess() {
     context.profile?.role !== "reviewer"
   ) {
     throw new Error("Forbidden");
+  }
+
+  // A password alone is not enough to act as staff.
+  if (context.staffStep) {
+    throw new ForbiddenError(STAFF_STEP_MESSAGE[context.staffStep]);
   }
 
   return context;
@@ -472,6 +468,7 @@ export async function getReviewerOptions() {
     .from("profiles")
     .select("id, role")
     .in("role", ["admin", "reviewer"])
+    .is("deactivated_at", null)
     .order("role", { ascending: true });
   const reviewerProfiles = (profiles ?? []) as Pick<Profile, "id" | "role">[];
   const emailMap = await getUserEmailMap(

@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { REQUEST_PATH_HEADER } from "@/lib/request-path";
 import type { Database } from "@/lib/supabase/types";
 
 const PROTECTED_PATHS = [
@@ -10,6 +11,7 @@ const PROTECTED_PATHS = [
   "/portal",
   "/donors",
   "/map",
+  "/staff-access",
 ];
 
 function isProtectedPath(pathname: string) {
@@ -27,6 +29,11 @@ function isProtectedPath(pathname: string) {
 }
 
 export async function updateSession(request: NextRequest) {
+  request.headers.set(
+    REQUEST_PATH_HEADER,
+    `${request.nextUrl.pathname}${request.nextUrl.search}`,
+  );
+
   let response = NextResponse.next({
     request: {
       headers: request.headers,

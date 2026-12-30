@@ -398,6 +398,23 @@ create function pg_temp.approve_call(p_basis jsonb default null) returns text la
 $$;
 
 select pg_temp.refused('approve: the author cannot', pg_temp.approve_call(), pg_temp.actor('author'), 'PT403', 'The author of a Brief%', pg_temp.plan());
+-- A Brief whose author is not on record has nobody for the approver to be
+-- independent of; and an author stays its author after their account is gone.
+do $$
+declare v_none text; v_snapshot text;
+begin
+  begin
+    update public.donor_briefs set generated_by = null, generated_actor_id = null where application_id = pg_temp.id('app');
+    begin perform pg_temp.run(pg_temp.approve_call(), 'reviewer'); exception when others then v_none := sqlstate || ': ' || sqlerrm; end;
+    update public.donor_briefs set generated_actor_id = pg_temp.id('reviewer') where application_id = pg_temp.id('app');
+    begin perform pg_temp.run(pg_temp.approve_call(), 'reviewer'); exception when others then v_snapshot := sqlstate || ': ' || sqlerrm; end;
+    raise exception 'E2E: roll back';
+  exception when others then
+    if sqlerrm <> 'E2E: roll back' then v_none := sqlstate || ': ' || sqlerrm; end if;
+  end;
+  perform pg_temp.report('approve: refused when no author is on record', v_none like 'PT403: %', v_none);
+  perform pg_temp.report('approve: the author on record cannot, even without a linked account', v_snapshot like 'PT403: The author of a Brief%', v_snapshot);
+end $$;
 select pg_temp.refused('approve: a reviewer with a declared conflict cannot', pg_temp.approve_call(), pg_temp.actor('conflicted'), 'PT403', 'You declared a conflict%', pg_temp.plan());
 select pg_temp.refused('approve: a deactivated reviewer cannot', pg_temp.approve_call(), pg_temp.actor('deactivated'), 'PT403', '%', pg_temp.plan());
 select pg_temp.refused('approve: refused when the score behind it has moved', pg_temp.approve_call(public.brief_approval_basis(pg_temp.id('app')) || '{"score": 60}'),
@@ -861,10 +878,22 @@ create function pg_temp.account(p_change text, p_who text, p_role text default n
 $$;
 select pg_temp.matrix('staff invited', 'admin', pg_temp.account('staff_invited', 'stranger', 'reviewer', null), null, false, 1,
   format('exists (select 1 from public.profiles where id = %L and role = ''reviewer'' and display_name = ''E2E New Person'' and invited_by = %L and invited_at is not null) and exists (select 1 from public.staff_audit_events where action = ''staff_invited'' and subject_label = ''E2E New Person'' and details = ''{"role": "reviewer"}'')', pg_temp.id('stranger'), pg_temp.id('admin')), false);
-select pg_temp.matrix('role changed', 'admin', pg_temp.account('staff_role_changed', 'reviewer', 'admin'), null, false, 1,
-  format('(select role from public.profiles where id = %L) = ''admin'' and exists (select 1 from public.staff_audit_events where action = ''staff_role_changed'' and details = ''{"from": "reviewer", "to": "admin"}'' and reason = ''E2E fixture reason'')', pg_temp.id('reviewer')), false);
-select pg_temp.matrix('staff deactivated', 'admin', pg_temp.account('staff_deactivated', 'reviewer'), null, false, 1,
-  format('(select deactivated_at is not null from public.profiles where id = %L)', pg_temp.id('reviewer')), false);
+insert into auth.sessions (id, user_id)
+  select gen_random_uuid(), pg_temp.id(who) from unnest(array['reviewer', 'reviewer', 'author']) who;
+insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at)
+  select gen_random_uuid(), pg_temp.id(who), who || n, 'totp', 'verified', now(), now()
+    from unnest(array['reviewer', 'reviewer', 'author']) with ordinality u(who, n);
+-- Each person's sessions and authenticators.
+create function pg_temp.sign_ins() returns text language sql as $$
+  select string_agg(format('%s %s %s', who,
+           (select count(*) from auth.sessions where user_id = pg_temp.id(who)),
+           (select count(*) from auth.mfa_factors where user_id = pg_temp.id(who))), ', ' order by who)
+    from unnest(array['reviewer', 'author']) who
+$$;
+select pg_temp.matrix('role changed, and signed out everywhere', 'admin', pg_temp.account('staff_role_changed', 'reviewer', 'admin'), null, false, 1,
+  format('pg_temp.sign_ins() = ''author 1 1, reviewer 0 2'' and (select role from public.profiles where id = %L) = ''admin'' and exists (select 1 from public.staff_audit_events where action = ''staff_role_changed'' and details = ''{"from": "reviewer", "to": "admin"}'' and reason = ''E2E fixture reason'')', pg_temp.id('reviewer')), false);
+select pg_temp.matrix('staff deactivated, and signed out everywhere', 'admin', pg_temp.account('staff_deactivated', 'reviewer'), null, false, 1,
+  format('pg_temp.sign_ins() = ''author 1 1, reviewer 0 2'' and (select deactivated_at is not null from public.profiles where id = %L)', pg_temp.id('reviewer')), false);
 select pg_temp.matrix('staff reactivated', 'admin', pg_temp.account('staff_reactivated', 'deactivated'), null, false, 1,
   format('(select deactivated_at is null from public.profiles where id = %L)', pg_temp.id('deactivated')), false);
 select pg_temp.refused('accounts: ' || n, pg_temp.account(c, w, r, y), pg_temp.actor(a), k)
@@ -883,18 +912,23 @@ select pg_temp.refused('accounts: ' || n, pg_temp.account(c, w, r, y), pg_temp.a
   ) v(n, c, w, r, y, a, k);
 
 do $$
-declare v_own text; v_ok boolean; v_again text; v_late text; v_error text;
+declare v_own text; v_ok boolean; v_again text; v_late text; v_error text; v_asked text; v_reset text;
 begin
   begin
     perform pg_temp.run(pg_temp.account('staff_mfa_reset_requested', 'reviewer', null, 'E2E: called on the number on file'), 'admin');
+    v_asked := pg_temp.sign_ins();
     begin perform pg_temp.run(pg_temp.account('staff_mfa_reset', 'reviewer'), 'admin'); exception when others then v_own := sqlstate; end;
     perform pg_temp.run(pg_temp.account('staff_mfa_reset', 'reviewer'), 'secondadmin');
-    v_ok := exists (select 1 from public.staff_audit_events where action = 'staff_mfa_reset' and actor_name = 'E2E secondadmin' and details ->> 'requested_by' = 'E2E admin');
+    v_reset := pg_temp.sign_ins();
+    v_ok := exists (select 1 from public.staff_audit_events where action = 'staff_mfa_reset' and actor_name = 'E2E secondadmin'
+      and details @> '{"requested_by": "E2E admin", "authenticators_removed": 2}');
     raise exception 'E2E: roll back';
   exception when others then v_error := sqlerrm;
   end;
   perform pg_temp.report('authenticator reset: whoever asked cannot also confirm it', v_own = 'PT403', v_own);
   perform pg_temp.report('authenticator reset: a second administrator confirms it, and both are on record', v_ok, v_error);
+  perform pg_temp.report('authenticator reset: removes that person''s authenticators and sessions, and only when confirmed',
+    v_asked = 'author 1 1, reviewer 2 2' and v_reset = 'author 1 1, reviewer 0 0', v_asked || ' / ' || v_reset);
 
   begin
     insert into public.staff_audit_events (occurred_at, action, actor_id, actor_name, subject_id, reason)
@@ -972,6 +1006,11 @@ select 'functions: only the server can call them (' || count(*) || ')',
     'assessment_set_relational_exception', 'voice_alignment_confirm_status', 'inquiry_decide', 'application_set_status',
     'application_assign_reviewer', 'staff_record_access', 'preview_link_create', 'preview_link_revoke', 'staff_account_change',
     'staff_record_own_security', 'voice_alignment_record_summary', 'brief_approve');
+insert into _results (check_name, ok, detail)
+select 'functions: only the server can end a person''s sign-ins', count(*) = 2 and bool_and(p.prosecdef and p.proconfig @> array['search_path=""']
+         and not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')
+         and has_function_privilege('service_role', p.oid, 'execute')), count(*)::text
+  from pg_proc p where p.pronamespace = 'app_private'::regnamespace and p.proname in ('end_sessions', 'remove_authenticators');
 insert into _results (check_name, ok, detail)
 select 'functions: run as the caller, with an empty search path', bool_and(not p.prosecdef and p.proconfig @> array['search_path=""']),
        string_agg(p.proname, ', ') filter (where p.prosecdef or not coalesce(p.proconfig @> array['search_path=""'], false))

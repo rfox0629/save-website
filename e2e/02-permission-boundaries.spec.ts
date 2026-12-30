@@ -15,7 +15,7 @@ import { signIn } from "./support/ui";
 test.describe("permission boundaries", () => {
   test("a ministry cannot approve itself or touch SAVE's fields", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const ministry = await signedInClient(state.ministry);
     const admin = adminClient();
 
     const approve = await ministry
@@ -58,7 +58,7 @@ test.describe("permission boundaries", () => {
 
   test("a submitted inquiry cannot be edited or deleted behind the form", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const ministry = await signedInClient(state.ministry);
     const admin = adminClient();
 
     const edit = await ministry
@@ -108,7 +108,7 @@ test.describe("permission boundaries", () => {
 
   test("a ministry cannot start the Complete Application before approval", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const ministry = await signedInClient(state.ministry);
 
     const early = await ministry
       .from("vetting_responses")
@@ -125,7 +125,7 @@ test.describe("permission boundaries", () => {
 
   test("documents stay inside the ministry's own folder and arrive unreviewed", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const ministry = await signedInClient(state.ministry);
 
     const otherFolder = await ministry.from("documents").insert({
       application_id: state.applicationId!,
@@ -161,7 +161,7 @@ test.describe("permission boundaries", () => {
 
   test("one ministry cannot see another ministry's records", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const ministry = await signedInClient(state.ministry);
 
     const { data: applications } = await ministry
       .from("applications")
@@ -178,7 +178,7 @@ test.describe("permission boundaries", () => {
 
   test("a donor cannot read applications or answers", async () => {
     const state = loadRunState();
-    const donor = await signedInClient(state.donor.email, state.donor.password);
+    const donor = await signedInClient(state.donor);
 
     const { data: applications } = await donor.from("applications").select("id");
     expect(applications ?? []).toHaveLength(0);
@@ -189,7 +189,7 @@ test.describe("permission boundaries", () => {
 
   test("a reviewer cannot write a donor brief directly", async () => {
     const state = loadRunState();
-    const reviewer = await signedInClient(state.reviewer.email, state.reviewer.password);
+    const reviewer = await signedInClient(state.reviewer);
 
     const forged = await reviewer.from("donor_briefs").insert({
       application_id: state.applicationId!,
@@ -244,7 +244,7 @@ test.describe("permission boundaries", () => {
         [state.ministry, 0],
         [state.donor, 0],
       ] as const) {
-        const session = await signedInClient(who.email, who.password);
+        const session = await signedInClient(who);
 
         for (const [table, id] of rows) {
           const { data } = await session.from(table).select("id").eq("id", id);
@@ -306,7 +306,7 @@ test.describe("permission boundaries", () => {
       expect(error).toBeNull();
 
       for (const who of [state.author, state.reviewer, state.ministry, state.donor]) {
-        const session = await signedInClient(who.email, who.password);
+        const session = await signedInClient(who);
         const table = () => session.from("voice_alignment_responses");
         const read = await table().select("id").eq("id", stored!.id);
         expect(read.data ?? [], `${who.displayName} read it`).toHaveLength(0);

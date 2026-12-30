@@ -1,5 +1,8 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
+import type { Identity } from "./identities";
+import { totpCode } from "./totp";
+
 /**
  * The E2E suite only ever talks to a local Supabase stack. Every helper goes
  * through here, so a misconfigured environment fails before anything is
@@ -49,25 +52,45 @@ const signedInClients = new Map<string, SupabaseClient>();
 
 /**
  * A client signed in as one test identity, for checks below the UI (RLS).
+ * Staff sign in fully, code included: see `passwordOnlyClient` for less.
  * Sessions are reused within a worker: Auth allows only 30 sign-ins per five
  * minutes per address, and the suite signs in through the UI as well.
  */
-export async function signedInClient(email: string, password: string) {
-  const cached = signedInClients.get(email);
+export async function signedInClient(identity: Identity) {
+  const cached = signedInClients.get(identity.email);
 
   if (cached) {
     return cached;
   }
 
+  const client = await passwordOnlyClient(identity);
+
+  if (identity.totpSecret) {
+    const { data } = await client.auth.mfa.listFactors();
+    const { error } = await client.auth.mfa.challengeAndVerify({
+      code: totpCode(identity.totpSecret),
+      factorId: data?.totp[0]?.id ?? "",
+    });
+
+    if (error) {
+      throw new Error(`Code for ${identity.email}: ${error.message}`);
+    }
+  }
+
+  signedInClients.set(identity.email, client);
+  return client;
+}
+
+/** Signed in with the password and nothing else, as a stolen password would. */
+export async function passwordOnlyClient(identity: Identity) {
   const client = createClient(supabaseUrl(), anonKey(), {
     auth: { autoRefreshToken: true, persistSession: false },
   });
-  const { error } = await client.auth.signInWithPassword({ email, password });
+  const { error } = await client.auth.signInWithPassword(identity);
 
   if (error) {
-    throw new Error(`Could not sign in ${email}: ${error.message}`);
+    throw new Error(`Could not sign in ${identity.email}: ${error.message}`);
   }
 
-  signedInClients.set(email, client);
   return client;
 }

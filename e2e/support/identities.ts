@@ -12,6 +12,8 @@ export type Identity = {
   password: string;
   displayName: string;
   role: "admin" | "reviewer" | "ministry" | "donor";
+  /** Staff only: the key their authenticator app would hold. */
+  totpSecret?: string;
   userId?: string;
 };
 

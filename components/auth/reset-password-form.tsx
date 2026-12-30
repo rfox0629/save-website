@@ -23,8 +23,15 @@ type Values = z.infer<typeof schema>;
 const inputClass =
   "w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 pr-14 text-[#1A4480] outline-none transition placeholder:text-[#7088A5] focus:border-[#1A4480] focus:ring-2 focus:ring-[#1A4480]/10";
 
-/** The new-password form, for a person signed in by a reset link. */
-export function ResetPasswordForm() {
+/** The new-password form, for a person signed in by a reset link or invited. */
+export function ResetPasswordForm({
+  beforeSave,
+  submitLabel = "Save new password",
+}: {
+  /** What has to happen first. Resolves to an error to show, or null. */
+  beforeSave?: () => Promise<string | null>;
+  submitLabel?: string;
+}) {
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [isPending, startTransition] = useTransition();
@@ -37,6 +44,13 @@ export function ResetPasswordForm() {
     setError(null);
 
     startTransition(async () => {
+      const problem = beforeSave ? await beforeSave() : null;
+
+      if (problem) {
+        setError(problem);
+        return;
+      }
+
       // On success the action redirects to the person's own home.
       const result = await updatePassword(values);
 
@@ -113,7 +127,7 @@ export function ResetPasswordForm() {
         disabled={isPending}
         type="submit"
       >
-        {isPending ? "Saving..." : "Save new password"}
+        {isPending ? "Saving..." : submitLabel}
       </button>
     </form>
   );
