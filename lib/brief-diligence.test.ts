@@ -7,9 +7,7 @@ import {
 
 const nothingOnRecord: BriefDiligenceFacts = {
   applicationStatus: "inquiry_submitted",
-  briefApproved: false,
-  completeApplicationSubmittedAt: null,
-  decisionRecorded: false,
+  completeApplicationReceived: false,
   documentCount: 0,
   externalCheckCount: 0,
   inquiryApprovalRecorded: false,
@@ -21,9 +19,7 @@ const nothingOnRecord: BriefDiligenceFacts = {
 
 const everythingOnRecord: BriefDiligenceFacts = {
   applicationStatus: "approved",
-  briefApproved: true,
-  completeApplicationSubmittedAt: "2026-11-02T15:00:00.000Z",
-  decisionRecorded: true,
+  completeApplicationReceived: true,
   documentCount: 6,
   externalCheckCount: 4,
   inquiryApprovalRecorded: true,
@@ -56,8 +52,6 @@ describe("buildBriefDiligence", () => {
       "Documents reviewed",
       "External checks run",
       "Reviewer notes recorded",
-      "Approved by a second reviewer",
-      "Formal decision recorded",
     ]);
   });
 
@@ -98,15 +92,5 @@ describe("buildBriefDiligence", () => {
     expect(
       doneLabels({ ...everythingOnRecord, unreviewedDocumentCount: 1 }),
     ).not.toContain("Documents reviewed");
-  });
-
-  it("keeps approval and the formal decision as separate lines", () => {
-    const approvedOnly = doneLabels({
-      ...everythingOnRecord,
-      decisionRecorded: false,
-    });
-
-    expect(approvedOnly).toContain("Approved by a second reviewer");
-    expect(approvedOnly).not.toContain("Formal decision recorded");
   });
 });

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -7,11 +8,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * or set by hand) must not put a staff member in the ministry's view.
  */
 
-const state = vi.hoisted(() => ({
-  cookie: undefined as string | undefined,
-  profile: null as Record<string, unknown> | null,
-}));
+const state = vi.hoisted(() => ({ cookie: undefined as string | undefined }));
 
+vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({
   cookies: () => ({
     get: (name: string) =>
@@ -19,43 +18,26 @@ vi.mock("next/headers", () => ({
         ? { name, value: state.cookie }
         : undefined,
   }),
+  headers: () => new Headers(),
 }));
+vi.mock("@/lib/supabase/server", async () => {
+  const { supabase } = await import("@/lib/supabase.fixture");
+  return { createClient: () => supabase.session };
+});
 
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: () => ({
-    auth: {
-      getUser: async () => ({
-        data: { user: { email: "fixture@example.test", id: "user-1" } },
-      }),
-    },
-    from: () => ({
-      select: () => ({
-        eq: () => ({ maybeSingle: async () => ({ data: state.profile }) }),
-      }),
-    }),
-  }),
-}));
-
+import { supabase } from "@/lib/supabase.fixture";
 import { getViewerContext } from "@/lib/view-mode";
-
-function signedInAs(role: string, organizationId: string | null = null) {
-  state.profile = {
-    deactivated_at: null,
-    organization_id: organizationId,
-    role,
-  };
-}
 
 describe("getViewerContext view mode", () => {
   beforeEach(() => {
     state.cookie = undefined;
-    state.profile = null;
+    supabase.reset();
   });
 
-  it.each(["admin", "reviewer"])(
+  it.each(["admin", "reviewer"] as const)(
     "keeps a %s in the staff workspace when the cookie says ministry",
     async (role) => {
-      signedInAs(role);
+      supabase.signInAs(role);
       state.cookie = "ministry";
 
       const viewer = await getViewerContext();
@@ -66,14 +48,24 @@ describe("getViewerContext view mode", () => {
   );
 
   it("lets staff look at the donor library as a donor", async () => {
-    signedInAs("admin");
+    supabase.signInAs("admin");
     state.cookie = "donor";
 
     expect((await getViewerContext()).currentViewMode).toBe("donor");
   });
 
+  it("shows staff no donor library before they have finished signing in", async () => {
+    supabase.signInAs("admin", { level: "aal1" });
+    state.cookie = "donor";
+
+    const viewer = await getViewerContext();
+
+    expect(viewer.canPreview).toBe(false);
+    expect(viewer.currentViewMode).toBe("admin");
+  });
+
   it("treats a missing or unknown cookie as the staff workspace", async () => {
-    signedInAs("reviewer");
+    supabase.signInAs("reviewer");
     expect((await getViewerContext()).currentViewMode).toBe("admin");
 
     state.cookie = "anything";
@@ -81,7 +73,7 @@ describe("getViewerContext view mode", () => {
   });
 
   it("still puts a ministry's own account in its ministry view", async () => {
-    signedInAs("ministry", "org-1");
+    supabase.signInAs("ministry");
     state.cookie = "admin";
 
     const viewer = await getViewerContext();
@@ -92,7 +84,7 @@ describe("getViewerContext view mode", () => {
   });
 
   it("still puts a donor in the donor view", async () => {
-    signedInAs("donor");
+    supabase.signInAs("donor");
     state.cookie = "ministry";
 
     const viewer = await getViewerContext();

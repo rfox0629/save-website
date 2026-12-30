@@ -1,10 +1,11 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
 import {
+  assertNoDeclaredConflict,
   DECLARATION_CONFLICT,
   DECLARATION_INTRO,
   DECLARATION_NO_CONFLICT,
@@ -13,81 +14,41 @@ import {
   DeclarationError,
   DeclaredConflictError,
   declarationErrorStatus,
+  isClearOfConflict,
   parseDeclaration,
-  requireClearDeclaration,
+  takeDeclaration,
   toDeclarationPayload,
 } from "@/lib/declarations";
+import { APP, supabase } from "@/lib/supabase.fixture";
 
 /**
  * Conflict-of-interest declarations (founder decision, December 2026). All
  * people and records here are fictional E2E fixtures.
  */
 
-type Row = Record<string, unknown>;
-
-/** A stand-in for the service-role client over one table. */
-function fakeAdmin(rows: Row[] = [], options: { insertError?: string } = {}) {
-  const inserted: Row[] = [];
-
-  const admin = {
-    from: (table: string) => {
-      expect(table).toBe("assessment_declarations");
-
-      return {
-        insert: async (row: Row) => {
-          if (options.insertError) {
-            return { error: { message: options.insertError } };
-          }
-
-          inserted.push(row);
-          rows.push(row);
-          return { error: null };
-        },
-        select: () => {
-          const filters: Array<[string, unknown]> = [];
-          const query = {
-            eq: (column: string, value: unknown) => {
-              filters.push([column, value]);
-              return query;
-            },
-            then: (resolve: (value: { count: number; error: null }) => void) =>
-              resolve({
-                count: rows.filter((row) =>
-                  filters.every(([column, value]) => row[column] === value),
-                ).length,
-                error: null,
-              }),
-          };
-          return query;
-        },
-      };
-    },
-  };
-
-  return { admin: admin as never, inserted, rows };
-}
-
 const user = { email: "lead@example.test", id: "user-1" } as never;
-const profile = { full_name: "E2E Lead", role: "admin" } as never;
+const profile = { display_name: "E2E Lead", role: "admin" } as never;
+const CLEAR = { has_disqualifying_conflict: false, relationships: " None " };
+const CONFLICT = {
+  has_disqualifying_conflict: true,
+  relationships: "E2E: I serve on its board (fixture).",
+};
 
-function call(
-  admin: never,
-  declaration: unknown,
-  overrides: Partial<Parameters<typeof requireClearDeclaration>[0]> = {},
-) {
-  return requireClearDeclaration({
-    admin,
-    applicationId: "app-1",
-    applicationStatus: "inquiry_submitted",
-    declaration,
-    everyTime: true,
-    profile,
-    role: "assessment_lead",
-    stage: "inquiry_approval",
-    user,
-    ...overrides,
-  });
+/** Earlier declarations: whose, on which application, and their answer. */
+function onRecord(...rows: Array<[string, string, boolean]>) {
+  supabase.tables.assessment_declarations = rows.map(
+    ([declarant_id, application_id, has_disqualifying_conflict]) => ({
+      application_id,
+      declarant_id,
+      has_disqualifying_conflict,
+    }),
+  );
 }
+
+beforeEach(() => {
+  supabase.reset();
+  supabase.tables.applications = [{ id: APP, status: "inquiry_submitted" }];
+});
 
 describe("the declaration's wording", () => {
   it("is exactly the approved text", () => {
@@ -167,109 +128,87 @@ describe("parseDeclaration", () => {
   });
 });
 
-describe("requireClearDeclaration", () => {
-  const clear = { has_disqualifying_conflict: false, relationships: "None" };
-  const conflict = {
-    has_disqualifying_conflict: true,
-    relationships: "E2E: I serve on its board (fixture).",
-  };
+describe("taking a declaration before an action", () => {
+  const take = (declaration: unknown, required = true) =>
+    takeDeclaration({
+      admin: supabase.admin,
+      applicationId: APP,
+      declaration,
+      profile,
+      required,
+      role: "assessment_lead",
+      stage: "inquiry_approval",
+      user,
+    });
 
-  it("records a clear declaration with an identity snapshot and lets the person act", async () => {
-    const { admin, inserted } = fakeAdmin();
-
-    await expect(call(admin, clear)).resolves.toBeUndefined();
-    expect(inserted).toEqual([
-      expect.objectContaining({
-        application_id: "app-1",
-        declarant_id: "user-1",
-        has_disqualifying_conflict: false,
-        relationships: "None",
-        role: "assessment_lead",
-        stage: "inquiry_approval",
-      }),
-    ]);
+  it("hands a clear one to the action, which records it with itself", async () => {
+    await expect(take(CLEAR)).resolves.toEqual({ relationships: "None" });
+    expect(supabase.writes).toEqual([]);
   });
 
-  it("records a declared conflict, then refuses", async () => {
-    const { admin, inserted } = fakeAdmin();
-
-    await expect(call(admin, conflict)).rejects.toBeInstanceOf(
-      DeclaredConflictError,
-    );
-    expect(inserted).toHaveLength(1);
-    expect(inserted[0].has_disqualifying_conflict).toBe(true);
-  });
-
-  it("keeps refusing after a conflict, whatever is declared later", async () => {
-    const { admin } = fakeAdmin([
+  it("records a declared conflict by itself, then refuses", async () => {
+    await expect(take(CONFLICT)).rejects.toBeInstanceOf(DeclaredConflictError);
+    expect(supabase.writes).toEqual([
       {
-        application_id: "app-1",
-        declarant_id: "user-1",
-        has_disqualifying_conflict: true,
-        role: "brief_author",
+        table: "assessment_declarations",
+        type: "insert",
+        values: expect.objectContaining({
+          application_id: APP,
+          application_status: "inquiry_submitted",
+          declarant_id: "user-1",
+          declarant_name: "E2E Lead",
+          has_disqualifying_conflict: true,
+          relationships: CONFLICT.relationships,
+          role: "assessment_lead",
+          stage: "inquiry_approval",
+        }),
       },
     ]);
-
-    await expect(call(admin, clear)).rejects.toBeInstanceOf(
-      DeclaredConflictError,
-    );
   });
 
-  it("does not carry a conflict on one application to another", async () => {
-    const { admin } = fakeAdmin([
-      {
-        application_id: "app-2",
-        declarant_id: "user-1",
-        has_disqualifying_conflict: true,
-        role: "assessment_lead",
-      },
-    ]);
+  it("refuses the action when the conflict cannot be recorded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    supabase.failing.add("assessment_declarations");
 
-    await expect(call(admin, clear)).resolves.toBeUndefined();
+    await expect(take(CONFLICT)).rejects.toThrow(/could not be recorded/);
   });
 
-  it("needs a declaration with every request when everyTime is set", async () => {
-    const { admin } = fakeAdmin([
-      {
-        application_id: "app-1",
-        declarant_id: "user-1",
-        has_disqualifying_conflict: false,
-        role: "assessment_lead",
-      },
-    ]);
+  it("needs one, unless the database will look for an earlier one", async () => {
+    await expect(take(undefined)).rejects.toBeInstanceOf(DeclarationError);
+    await expect(take(undefined, false)).resolves.toBeNull();
+  });
+});
 
-    await expect(call(admin, undefined)).rejects.toBeInstanceOf(
-      DeclarationError,
-    );
+describe("what a declaration on record means", () => {
+  const isClear = () => isClearOfConflict(supabase.admin, APP, "user-1");
+  const act = () => assertNoDeclaredConflict(supabase.admin, APP, "user-1");
+
+  it("someone who declared no conflict reads confidential answers", async () => {
+    onRecord(["user-1", APP, false], ["user-1", "app-2", true]);
+
+    expect(await isClear()).toBe(true);
+    await expect(act()).resolves.toBeUndefined();
   });
 
-  it("lets the author rely on their earlier clear declaration for this application", async () => {
-    const author = {
-      everyTime: false,
-      role: "brief_author" as const,
-      stage: "brief_authoring" as const,
-    };
+  it("someone who has not declared does not read them, and may work", async () => {
+    onRecord(["user-2", APP, false]);
 
-    await expect(
-      call(fakeAdmin().admin, undefined, author),
-    ).rejects.toBeInstanceOf(DeclarationError);
-
-    const { admin, inserted } = fakeAdmin([
-      {
-        application_id: "app-1",
-        declarant_id: "user-1",
-        has_disqualifying_conflict: false,
-        role: "brief_author",
-      },
-    ]);
-
-    await expect(call(admin, undefined, author)).resolves.toBeUndefined();
-    expect(inserted).toHaveLength(0);
+    expect(await isClear()).toBe(false);
+    await expect(act()).resolves.toBeUndefined();
   });
 
-  it("takes no action when the declaration cannot be recorded", async () => {
-    const { admin } = fakeAdmin([], { insertError: "E2E failure" });
+  it("someone who ever declared a conflict does neither, whatever they say later", async () => {
+    onRecord(["user-1", APP, true], ["user-1", APP, false]);
 
-    await expect(call(admin, clear)).rejects.toThrow(/could not be recorded/);
+    expect(await isClear()).toBe(false);
+    await expect(act()).rejects.toBeInstanceOf(DeclaredConflictError);
+  });
+
+  it("a record that cannot be read is a no", async () => {
+    onRecord(["user-1", APP, false]);
+    supabase.failing.add("assessment_declarations");
+
+    expect(await isClear()).toBe(false);
+    await expect(act()).rejects.toThrow(/could not be read/);
   });
 });

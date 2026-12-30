@@ -2,16 +2,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
-vi.mock("@/lib/diligence", () => ({
-  getRelationalDiligenceStatus: vi.fn(),
-}));
 
 import { hashBriefDocument } from "@/lib/brief-document-hash";
-import {
-  ensureBriefVersion,
-  getApprovedBriefDocument,
-} from "@/lib/brief-versions";
+import { getApprovedBriefDocument } from "@/lib/brief-versions";
 import { buildDonorBriefDocument } from "@/lib/donor-brief-view";
 
 /**
@@ -30,8 +23,6 @@ const document = buildDonorBriefDocument(
       location: "Springfield, IL",
       name: "E2E Fixture Ministry",
     },
-    relationalDiligence: null,
-    voiceAlignmentStatus: null,
   },
   {
     cautions: [],
@@ -40,6 +31,7 @@ const document = buildDonorBriefDocument(
     headline: null,
     include_voice_alignment: false,
     ministry_description: "E2E fixture summary.",
+    rationale: null,
     recommendation_level: "Recommended",
     voice_alignment_statement: null,
   },
@@ -60,33 +52,12 @@ function version(overrides: Record<string, unknown> = {}) {
 
 /** A stand-in client over `brief_versions`. */
 function fakeAdmin(row: Record<string, unknown> | null) {
-  const inserted: Array<Record<string, unknown>> = [];
-  const chain = {
-    eq: () => chain,
-    limit: () => chain,
+  const query = {
+    eq: () => query,
     maybeSingle: async () => ({ data: row, error: null }),
-    order: () => chain,
   };
 
-  return {
-    admin: {
-      from: () => ({
-        insert: (payload: Record<string, unknown>) => {
-          inserted.push(payload);
-          return {
-            select: () => ({
-              single: async () => ({
-                data: { ...payload, id: "version-new" },
-                error: null,
-              }),
-            }),
-          };
-        },
-        select: () => chain,
-      }),
-    } as never,
-    inserted,
-  };
+  return { from: () => ({ select: () => query }) } as never;
 }
 
 const published = {
@@ -99,7 +70,7 @@ const published = {
 describe("getApprovedBriefDocument", () => {
   it("returns the approved snapshot", async () => {
     const result = await getApprovedBriefDocument(
-      fakeAdmin(version()).admin,
+      fakeAdmin(version()),
       published,
     );
 
@@ -126,49 +97,12 @@ describe("getApprovedBriefDocument", () => {
 
     for (const [name, row, overrides] of cases) {
       expect(
-        await getApprovedBriefDocument(fakeAdmin(row).admin, {
+        await getApprovedBriefDocument(fakeAdmin(row), {
           ...published,
           ...overrides,
         }),
         name,
       ).toBeNull();
     }
-  });
-});
-
-describe("ensureBriefVersion", () => {
-  const params = {
-    actor: null,
-    brief: { application_id: "app-1", id: "brief-1" },
-    document,
-    hash,
-    reason: "E2E",
-  };
-
-  it("reuses the latest version when the document is unchanged", async () => {
-    const { admin, inserted } = fakeAdmin(version());
-    const result = await ensureBriefVersion({ ...params, admin });
-
-    expect(result.id).toBe("version-1");
-    expect(inserted).toHaveLength(0);
-  });
-
-  it("adds the next version when the document changed", async () => {
-    const { admin, inserted } = fakeAdmin(
-      version({ content_hash: "f".repeat(64), version: 3 }),
-    );
-    const result = await ensureBriefVersion({ ...params, admin });
-
-    expect(result.id).toBe("version-new");
-    expect(inserted).toEqual([
-      expect.objectContaining({ content_hash: hash, version: 4 }),
-    ]);
-  });
-
-  it("starts at version 1", async () => {
-    const { admin, inserted } = fakeAdmin(null);
-    await ensureBriefVersion({ ...params, admin });
-
-    expect(inserted[0].version).toBe(1);
   });
 });

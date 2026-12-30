@@ -30,7 +30,7 @@ type Details = Record<string, unknown>;
 
 const LIMIT = 200;
 
-const TITLE: Record<string, string> = {
+export const HISTORY_TITLE: Record<string, string> = {
   decision_recorded: "Formal decision recorded",
   document_opened: "Document opened",
   document_review_cleared: "Document marked unreviewed",
@@ -152,7 +152,7 @@ export function toHistoryEntry(event: StaffAuditEvent): HistoryEntry {
     detail: describe(event),
     id: event.id,
     reason: event.reason,
-    what: TITLE[event.action] ?? label(event.action),
+    what: HISTORY_TITLE[event.action] ?? label(event.action),
   };
 }
 

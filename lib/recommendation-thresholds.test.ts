@@ -5,6 +5,7 @@ import {
   SCORE_BANDS,
   SCORE_RANGE_FILTERS,
   isRecommendationLevel,
+  needsJustification,
   scoreIndicatedLevel,
   scoreTone,
 } from "@/lib/recommendation-thresholds";
@@ -60,5 +61,30 @@ describe("score thresholds (decision M-2)", () => {
     expect(isRecommendationLevel("Conditional")).toBe(false);
     expect(isRecommendationLevel("recommended")).toBe(false);
     expect(isRecommendationLevel(null)).toBe(false);
+  });
+});
+
+describe("when a Brief must explain its level (decision M-2)", () => {
+  const basis = { hard_stop: false, indicated_level: "Recommended" };
+
+  it("whenever it is not the one the score indicates, higher or lower", () => {
+    expect(
+      RECOMMENDATION_LEVELS.map((level) => needsJustification(level, basis)),
+    ).toEqual([true, false, true, true]);
+  });
+
+  it("always, when there is no valid score", () => {
+    for (const level of RECOMMENDATION_LEVELS) {
+      expect(
+        needsJustification(level, { hard_stop: false, indicated_level: null }),
+      ).toBe(true);
+    }
+  });
+
+  it("after a hard stop, for anything but Not Recommended", () => {
+    const stopped = { ...basis, hard_stop: true };
+
+    expect(needsJustification("Recommended", stopped)).toBe(true);
+    expect(needsJustification("Not Recommended", stopped)).toBe(false);
   });
 });
