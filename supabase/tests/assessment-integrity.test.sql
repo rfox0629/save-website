@@ -297,6 +297,29 @@ select pg_temp.refused('inquiry: it is decided once',
   format('select public.inquiry_decide(%L, ''decline'', ''E2E fixture reason'', null, 2026, null, {plan}, {actor})', pg_temp.id('app')),
   pg_temp.actor('reviewer'), 'PT409', '%no longer at the inquiry stage%');
 
+-- SAVE reopens an inquiry by asking for more: what was submitted is kept when
+-- the ministry changes it, and a draft it is still writing is its own.
+do $$
+declare v_app uuid := pg_temp.id('app'); v_error text; v_kept int; v_more int;
+begin
+  begin
+    update public.applications set status = 'more_info_requested' where id = v_app;
+    perform set_config('request.jwt.claims', json_build_object('sub', pg_temp.id('ministry'), 'role', 'authenticated', 'aal', 'aal1')::text, true);
+    perform set_config('role', 'authenticated', true);
+    update public.inquiry_responses set lead_name = 'E2E changed', submitted_at = null where application_id = v_app;
+    update public.inquiry_responses set lead_name = 'E2E changed again' where application_id = v_app;
+    perform set_config('role', 'none', true);
+    select count(*) filter (where previous ->> 'submitted_at' is not null and previous ->> 'lead_name' is distinct from 'E2E changed'), count(*)
+      into v_kept, v_more
+      from public.assessment_record_history where table_name = 'inquiry_responses' and application_id = v_app;
+    raise exception 'E2E: roll back';
+  exception when others then v_error := sqlerrm;
+  end;
+  perform set_config('role', 'none', true);
+  perform pg_temp.report('inquiry: the submitted answers are kept when a reopened inquiry changes, and drafts are not',
+    v_error = 'E2E: roll back' and v_kept = 1 and v_more = 1, format('%s kept %s of %s', v_error, v_kept, v_more));
+end $$;
+
 -- Its evidence, score and first draft.
 do $$
 declare v_app uuid := pg_temp.id('app'); v_org uuid := pg_temp.id('org'); r jsonb; v uuid; v_wording jsonb;
@@ -906,6 +929,9 @@ begin
 end $$;
 
 -- 7. Who can read the history, and staff sessions ------------------------------------------
+
+-- The row rules by themselves, whatever the grants.
+grant select on public.staff_audit_events, public.assessment_record_history, public.scores, public.assessment_declarations to authenticated;
 
 do $$
 declare n text; c text;

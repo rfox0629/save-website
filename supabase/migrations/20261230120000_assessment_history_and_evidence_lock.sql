@@ -6,7 +6,8 @@
 --     account, when and why. Append-only.
 --   * assessment_record_history (new): the row as it was, each time a check,
 --     flag, score, engagement, document, note or Voice Alignment synthesis is
---     changed or removed, whatever changed it. Append-only.
+--     changed or removed, whatever changed it, and the answers a ministry had
+--     submitted when it changes them. Append-only.
 --   * inquiry_events becomes append-only, like the other history tables.
 --   * brief_approval_events also records publication and unpublication, and the
 --     basis (score, indicated level) an approval was given on.
@@ -193,6 +194,19 @@ begin
       'create trigger %I after update or delete on public.%I '
       'for each row execute function app_private.keep_previous_record()',
       t || '_keep_previous', t
+    );
+  end loop;
+
+  -- What a ministry submitted. A draft is the ministry's own to change; an
+  -- inquiry SAVE reopened for more information keeps the answers it was
+  -- submitted with.
+  foreach t in array array['inquiry_responses', 'vetting_responses'] loop
+    execute format('drop trigger if exists %I on public.%I', t || '_keep_submitted', t);
+    execute format(
+      'create trigger %I after update or delete on public.%I '
+      'for each row when (old.submitted_at is not null) '
+      'execute function app_private.keep_previous_record()',
+      t || '_keep_submitted', t
     );
   end loop;
 end $$;
