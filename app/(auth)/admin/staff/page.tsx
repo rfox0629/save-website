@@ -67,9 +67,9 @@ export default async function StaffPage() {
           tone="brass"
         >
           <p>
-            Make it mandatory before you invite anyone: remove
-            STAFF_TWO_STEP_SIGN_IN from the site&apos;s settings and deploy
-            again.
+            Make it mandatory before you invite anyone: set
+            STAFF_TWO_STEP_SIGN_IN to &quot;required&quot; in the site&apos;s
+            settings and deploy again.
           </p>
         </Callout>
       )}

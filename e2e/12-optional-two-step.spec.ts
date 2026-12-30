@@ -9,12 +9,12 @@ import { totpCode } from "./support/totp";
 import { signInWithPassword, signOut } from "./support/ui";
 
 /**
- * Stage 12 — the same build with STAFF_TWO_STEP_SIGN_IN=optional.
+ * Stage 12 — the same build without STAFF_TWO_STEP_SIGN_IN=required.
  *
  * Staff may then sign in without an authenticator. Nothing else opens: whoever
  * has one still gives a code, the rules are still accepted, roles still hold,
  * and the database keeps asking for the second step. Where the setting is
- * absent the very same session is stopped, which is the default everywhere.
+ * "required" the very same session is stopped.
  */
 const REQUIRED = `http://127.0.0.1:${Number(process.env.E2E_PORT ?? 3100)}`;
 const OPTIONAL = `http://127.0.0.1:${Number(process.env.E2E_PORT ?? 3100) + 1}`;

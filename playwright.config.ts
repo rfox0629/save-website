@@ -66,6 +66,7 @@ export default defineConfig({
           env: {
             OPENAI_API_KEY: "e2e-fixture-key",
             OPENAI_BASE_URL: `http://127.0.0.1:${MOCK_OPENAI_PORT}/v1`,
+            STAFF_TWO_STEP_SIGN_IN: "required",
           },
           reuseExistingServer: false,
           timeout: 120_000,
@@ -75,7 +76,7 @@ export default defineConfig({
         {
           command: `npx next start -p ${OPTIONAL_PORT}`,
           url: `http://127.0.0.1:${OPTIONAL_PORT}/login`,
-          env: { STAFF_TWO_STEP_SIGN_IN: "optional" },
+          env: { STAFF_TWO_STEP_SIGN_IN: "" },
           reuseExistingServer: false,
           timeout: 120_000,
         },

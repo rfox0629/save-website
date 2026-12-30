@@ -77,6 +77,7 @@ async function call(name: string, body: unknown = {}, method?: string) {
 }
 
 beforeEach(() => {
+  vi.stubEnv("STAFF_TWO_STEP_SIGN_IN", "required");
   vi.clearAllMocks();
   supabase.reset();
 });

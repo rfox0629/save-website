@@ -30,11 +30,11 @@ to OpenAI in USA-133 Phase A.
 
 ## Staff two-step sign-in
 
-| Variable                 | Used by                | Notes                                                                                                                                         |
-| ------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `STAFF_TWO_STEP_SIGN_IN` | `lib/staff-session.ts` | Server only. Leave it unset: an authenticator is then mandatory for all staff. Only the exact value `optional` makes setting one up a choice. |
+| Variable                 | Used by                | Notes                                                                                                                                                            |
+| ------------------------ | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STAFF_TWO_STEP_SIGN_IN` | `lib/staff-session.ts` | Server only. `required` makes an authenticator mandatory for all staff. Unset, setting one up is a choice. Any other value than `optional` counts as `required`. |
 
-A change takes effect with the next deployment. It has to be unset before
+A change takes effect with the next deployment. It has to be `required` before
 public launch and before any reviewer is invited: `docs/staff-accounts.md`.
 
 ## Public preview

@@ -27,23 +27,22 @@ a few an hour: set up SMTP before inviting anyone outside the team.
 
 ## Two-step sign-in
 
-Staff enter a code from their authenticator app at every sign-in. Both the
+Staff with an authenticator app enter a code from it at every sign-in. Both the
 server (`lib/staff-session.ts`, `lib/review.ts`) and the database
 (`app_private.current_profile_role`) ask for it: a session that gave only the
 password reads nothing as staff, on any page, route or direct request.
 
-**Before launch it can be optional.** With `STAFF_TWO_STEP_SIGN_IN=optional` in
+**Before launch it is optional.** Until `STAFF_TWO_STEP_SIGN_IN=required` is in
 the server's environment, a staff member without an authenticator signs in with
 their password. Nothing else changes: whoever has set one up gives its code at
 every sign-in, the confidentiality rules are still accepted, roles hold, and
 the database still gives a password-only session nothing but that person's own
-profile. Unset, mistyped or empty, the setting leaves two-step sign-in
-mandatory. The Staff page says so while it is optional.
+profile. The Staff page says so while it is optional.
 
 Before public launch, and before inviting any reviewer: check that TOTP is on
 in Supabase, make sure each administrator can recover their account (below),
-set up SMTP, remove the variable and deploy. Everyone without an authenticator
-is then asked to set one up at their next page.
+set up SMTP, set the variable to `required` and deploy. Everyone without an
+authenticator is then asked to set one up at their next page.
 
 Each person sets up **two authenticators**, for example a phone and a second
 device, under **Security** (`/dashboard/security`). Supabase has no recovery

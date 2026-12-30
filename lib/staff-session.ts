@@ -10,17 +10,20 @@ import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/supabase/types";
 
 /**
- * Whether every staff member must have an authenticator. They must, unless
- * STAFF_TWO_STEP_SIGN_IN says exactly "optional": a missing or mistyped value
- * keeps the requirement on. Read on the server at each request, never by the
- * browser.
+ * Whether every staff member must have an authenticator. Before launch it is
+ * their choice; STAFF_TWO_STEP_SIGN_IN=required makes it mandatory, and has to
+ * be set before public launch (USA-378). Once the setting is there, anything
+ * but exactly "optional" counts as required, so a typing mistake never turns
+ * it off. Read on the server at each request, never by the browser.
  *
  * Optional covers the set-up alone. Whoever has an authenticator gives a code
  * from it at every sign-in, and the database's own rule for staff sessions
  * (`app_private.current_profile_role`) asks for the code either way.
  */
 export function isTwoStepRequired() {
-  return process.env.STAFF_TWO_STEP_SIGN_IN !== "optional";
+  const setting = process.env.STAFF_TWO_STEP_SIGN_IN;
+
+  return Boolean(setting) && setting !== "optional";
 }
 
 /**
