@@ -10,6 +10,8 @@ import { defineConfig, devices } from "@playwright/test";
  */
 const PORT = Number(process.env.E2E_PORT ?? 3100);
 const baseURL = process.env.E2E_BASE_URL ?? `http://127.0.0.1:${PORT}`;
+/** The same build, with two-step sign-in optional: 12-optional-two-step. */
+const OPTIONAL_PORT = PORT + 1;
 const MOCK_OPENAI_PORT = Number(process.env.MOCK_OPENAI_PORT ?? 3199);
 
 export default defineConfig({
@@ -69,6 +71,13 @@ export default defineConfig({
           timeout: 120_000,
           stdout: "pipe",
           stderr: "pipe",
+        },
+        {
+          command: `npx next start -p ${OPTIONAL_PORT}`,
+          url: `http://127.0.0.1:${OPTIONAL_PORT}/login`,
+          env: { STAFF_TWO_STEP_SIGN_IN: "optional" },
+          reuseExistingServer: false,
+          timeout: 120_000,
         },
       ],
 });

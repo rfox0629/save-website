@@ -12,6 +12,7 @@ import {
   getSignedInProfile,
   getStaffAccessPath,
   isStaffRole,
+  isTwoStepRequired,
   STAFF_STEP_MESSAGE,
 } from "@/lib/staff-session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -264,7 +265,7 @@ export async function removeAuthenticator(values: {
     return { error: "That authenticator is no longer on your account." };
   }
 
-  if (authenticators.length < 2) {
+  if (authenticators.length < 2 && isTwoStepRequired()) {
     return { error: "Add another authenticator before you remove this one." };
   }
 

@@ -13,7 +13,7 @@ is consumed by application code — do not add integration-synced variants
 Two Supabase settings must stay at their defaults, both under Authentication:
 
 - **Two-step sign-in by authenticator app (TOTP)**, under Multi-Factor: on.
-  Staff cannot sign in without it.
+  Staff cannot set up or use an authenticator without it.
 - **Confirm email**, under Sign In / Providers, Email: on. An account belongs to
   whoever can read its address's mail.
 
@@ -28,11 +28,20 @@ checks, document analysis) additionally require:
 `ANTHROPIC_API_KEY` is no longer read by any code path — the AI features moved
 to OpenAI in USA-133 Phase A.
 
+## Staff two-step sign-in
+
+| Variable                 | Used by                | Notes                                                                                                                                         |
+| ------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STAFF_TWO_STEP_SIGN_IN` | `lib/staff-session.ts` | Server only. Leave it unset: an authenticator is then mandatory for all staff. Only the exact value `optional` makes setting one up a choice. |
+
+A change takes effect with the next deployment. It has to be unset before
+public launch and before any reviewer is invited: `docs/staff-accounts.md`.
+
 ## Public preview
 
-| Variable                 | Used by                  | Notes                                                                                     |
-| ------------------------ | ------------------------ | ----------------------------------------------------------------------------------------- |
-| `PUBLIC_PREVIEW_ENABLED` | `lib/public-preview.ts`  | Optional. Set to `false` to turn off `/preview` and its perspectives (they answer 404).   |
+| Variable                 | Used by                 | Notes                                                                                   |
+| ------------------------ | ----------------------- | --------------------------------------------------------------------------------------- |
+| `PUBLIC_PREVIEW_ENABLED` | `lib/public-preview.ts` | Optional. Set to `false` to turn off `/preview` and its perspectives (they answer 404). |
 
 The preview can also be turned off without a deploy, from the database:
 `update public.public_preview set enabled = false;` (set it back to `true` to

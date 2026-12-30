@@ -8,6 +8,7 @@ import {
 import { StaffShell } from "@/components/dashboard/staff-shell";
 import {
   Badge,
+  Callout,
   Card,
   CardBody,
   CardHeader,
@@ -15,6 +16,7 @@ import {
   formatDate,
 } from "@/components/save/primitives";
 import { getStaffAccounts, type StaffAccount } from "@/lib/staff-accounts";
+import { isTwoStepRequired } from "@/lib/staff-session";
 
 export const metadata: Metadata = { title: "Staff" };
 
@@ -27,7 +29,8 @@ function StatusBadge({ account }: { account: StaffAccount }) {
     return <Badge tone="brass">Invited</Badge>;
   }
 
-  return account.authenticators > 0 && account.rulesAcceptedAt ? (
+  return account.rulesAcceptedAt &&
+    (account.authenticators > 0 || !isTwoStepRequired()) ? (
     <Badge tone="sage">Active</Badge>
   ) : (
     <Badge tone="brass">Setting up</Badge>
@@ -57,9 +60,23 @@ export default async function StaffPage() {
         Staff
       </PageTitle>
 
+      {isTwoStepRequired() ? null : (
+        <Callout
+          className="mt-7"
+          title="Two-step sign-in is optional right now"
+          tone="brass"
+        >
+          <p>
+            Make it mandatory before you invite anyone: remove
+            STAFF_TWO_STEP_SIGN_IN from the site&apos;s settings and deploy
+            again.
+          </p>
+        </Callout>
+      )}
+
       <Card className="mt-7">
         <CardHeader
-          description="They get an email with a link to choose a password. They see nothing until they have set up two-step sign-in and accepted the confidentiality rules."
+          description={`They get an email with a link to choose a password. They see nothing until they have ${isTwoStepRequired() ? "set up two-step sign-in and " : ""}accepted the confidentiality rules.`}
           title="Invite someone"
         />
         <CardBody>

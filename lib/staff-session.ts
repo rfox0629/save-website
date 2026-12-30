@@ -10,10 +10,24 @@ import { createClient } from "@/lib/supabase/server";
 import type { Profile } from "@/lib/supabase/types";
 
 /**
+ * Whether every staff member must have an authenticator. They must, unless
+ * STAFF_TWO_STEP_SIGN_IN says exactly "optional": a missing or mistyped value
+ * keeps the requirement on. Read on the server at each request, never by the
+ * browser.
+ *
+ * Optional covers the set-up alone. Whoever has an authenticator gives a code
+ * from it at every sign-in, and the database's own rule for staff sessions
+ * (`app_private.current_profile_role`) asks for the code either way.
+ */
+export function isTwoStepRequired() {
+  return process.env.STAFF_TWO_STEP_SIGN_IN !== "optional";
+}
+
+/**
  * What a staff member still has to do before SAVE opens to them:
  *
- *  - "enroll": set up an authenticator app;
- *  - "verify": give a code from it, once for each sign-in;
+ *  - "enroll": set up an authenticator app, while that is required;
+ *  - "verify": give a code from it, once for each sign-in, if they have one;
  *  - "acknowledge": accept the current confidentiality rules.
  *
  * Every staff page and every staff action goes through the guards in
@@ -60,10 +74,10 @@ async function getStaffStep(
   }
 
   if (getAuthenticators(user).length === 0) {
-    return "enroll";
-  }
-
-  if (!(await hasPassedTwoStep(supabase))) {
+    if (isTwoStepRequired()) {
+      return "enroll";
+    }
+  } else if (!(await hasPassedTwoStep(supabase))) {
     return "verify";
   }
 

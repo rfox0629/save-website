@@ -168,7 +168,7 @@ export async function StaffShell({
       >
         {active !== "security" &&
         signedIn &&
-        getAuthenticators(signedIn.user).length < 2 ? (
+        getAuthenticators(signedIn.user).length === 1 ? (
           <Callout
             className="mb-6"
             title="Add a second authenticator"

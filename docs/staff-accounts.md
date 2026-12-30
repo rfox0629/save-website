@@ -32,6 +32,19 @@ server (`lib/staff-session.ts`, `lib/review.ts`) and the database
 (`app_private.current_profile_role`) ask for it: a session that gave only the
 password reads nothing as staff, on any page, route or direct request.
 
+**Before launch it can be optional.** With `STAFF_TWO_STEP_SIGN_IN=optional` in
+the server's environment, a staff member without an authenticator signs in with
+their password. Nothing else changes: whoever has set one up gives its code at
+every sign-in, the confidentiality rules are still accepted, roles hold, and
+the database still gives a password-only session nothing but that person's own
+profile. Unset, mistyped or empty, the setting leaves two-step sign-in
+mandatory. The Staff page says so while it is optional.
+
+Before public launch, and before inviting any reviewer: check that TOTP is on
+in Supabase, make sure each administrator can recover their account (below),
+set up SMTP, remove the variable and deploy. Everyone without an authenticator
+is then asked to set one up at their next page.
+
 Each person sets up **two authenticators**, for example a phone and a second
 device, under **Security** (`/dashboard/security`). Supabase has no recovery
 codes, so the second one is what a lost phone falls back on. SAVE keeps asking
@@ -56,10 +69,37 @@ If they have none left, it takes two administrators, and never an email alone:
 
 **While SAVE has only one administrator** there is nobody to confirm a reset of
 their own account, or to confirm one they requested. The owner of the Supabase
-project then removes the lost factor in the Supabase dashboard (Authentication,
-Users, the person, their factors), after the same phone call. That leaves no
-entry in SAVE's history, so write down who, when and why. A second
-administrator, and two authenticators each, avoid this.
+project then runs this in its SQL editor, after the same phone call. It removes
+the person's authenticators, signs them out everywhere and writes the reset in
+the history. They must sign in and set up a new one straight away.
+
+```sql
+do $recovery$
+declare
+  v_email  text := 'THE-STAFF-SIGN-IN-EMAIL';
+  v_reason text := 'WHY, AND HOW THE PERSON WAS CONFIRMED';
+  v_id uuid; v_name text; v_removed bigint;
+begin
+  select p.id, coalesce(p.display_name, u.email) into strict v_id, v_name
+    from public.profiles p join auth.users u on u.id = p.id
+   where lower(u.email) = lower(btrim(v_email))
+     and p.role in ('admin', 'reviewer') and p.deactivated_at is null;
+  if v_reason like 'WHY,%' or length(btrim(v_reason)) < 10 then
+    raise exception 'Write the reason first. Nothing was changed.';
+  end if;
+  v_removed := app_private.remove_authenticators(v_id);
+  perform app_private.end_sessions(v_id);
+  perform app_private.record_staff_event(
+    'staff_mfa_reset', '{"name": "Supabase project owner"}'::jsonb, null, v_reason,
+    jsonb_build_object('authenticators_removed', v_removed,
+                       'method', 'single-administrator recovery'),
+    v_id, v_name);
+end $recovery$;
+```
+
+The Supabase account is then the last way in, so it needs two-step sign-in and
+saved recovery codes of its own. A second administrator, and two authenticators
+each, avoid all this.
 
 ## Changing a role, and leaving
 

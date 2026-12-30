@@ -13,7 +13,7 @@ import {
   formatDate,
 } from "@/components/save/primitives";
 import { requireReviewerPageAccess } from "@/lib/review";
-import { getAuthenticators } from "@/lib/staff-session";
+import { getAuthenticators, isTwoStepRequired } from "@/lib/staff-session";
 
 export const metadata: Metadata = { title: "Sign-in security" };
 
@@ -21,6 +21,7 @@ export const metadata: Metadata = { title: "Sign-in security" };
 export default async function SignInSecurityPage() {
   const { user } = await requireReviewerPageAccess();
   const authenticators = getAuthenticators(user);
+  const required = isTwoStepRequired();
 
   return (
     <StaffShell active="security">
@@ -31,7 +32,11 @@ export default async function SignInSecurityPage() {
       <div className="mt-7 grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader
-            description="A code from any of these signs you in."
+            description={
+              authenticators.length
+                ? "A code from any of these signs you in."
+                : "None yet. Setting one up is optional for now. Once you do, SAVE asks for a code from it at every sign-in."
+            }
             title="Your authenticators"
           />
           <CardBody flush>
@@ -49,7 +54,7 @@ export default async function SignInSecurityPage() {
                       Added {formatDate(factor.created_at)}
                     </p>
                   </div>
-                  {authenticators.length > 1 ? (
+                  {authenticators.length > 1 || !required ? (
                     <RemoveAuthenticatorButton
                       factorId={factor.id}
                       name={factor.friendly_name ?? "this authenticator"}
@@ -64,11 +69,13 @@ export default async function SignInSecurityPage() {
         <Card>
           <CardHeader
             description="On a second phone, a tablet, or a password manager on your computer."
-            title="Add another"
+            title={authenticators.length ? "Add another" : "Set one up"}
           />
           <CardBody>
             <AuthenticatorSetupForm
-              defaultName={authenticators.length > 1 ? "" : "Backup device"}
+              defaultName={
+                ["My phone", "Backup device"][authenticators.length] ?? ""
+              }
               // A finished set-up starts a new form.
               key={authenticators.length}
               next="/dashboard/security"

@@ -8,9 +8,13 @@ import { totpCode } from "./totp";
 /**
  * A staff account that has finished signing in for the first time, as
  * 09-staff-accounts.spec.ts does through the pages: a named profile, an
- * authenticator, and the confidentiality rules accepted.
+ * authenticator, and the confidentiality rules accepted. With
+ * `firstSignIn: false` only the named account exists.
  */
-export async function createStaff(identity: Identity) {
+export async function createStaff(
+  identity: Identity,
+  { firstSignIn = true } = {},
+) {
   const admin = adminClient();
   const { data, error } = await admin.auth.admin.createUser({
     email: identity.email,
@@ -31,6 +35,10 @@ export async function createStaff(identity: Identity) {
 
   if (profileError) {
     throw new Error(`Profile for ${identity.email}: ${profileError.message}`);
+  }
+
+  if (!firstSignIn) {
+    return identity;
   }
 
   const session = createClient(supabaseUrl(), anonKey(), {
