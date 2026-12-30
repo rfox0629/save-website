@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   INQUIRY_ACTION_TARGET,
-  INQUIRY_RESUBMISSION_STATUS,
   getInquiryAgeAnchor,
-  isBlockedInquiryTransition,
   isInquiryAction,
   isInquiryStageStatus,
   assertInquirySubmitted,
@@ -29,60 +27,11 @@ describe("inquiry stage", () => {
   });
 });
 
-describe("inquiry_approved is the required gateway", () => {
-  it("blocks a direct jump from inquiry to assessment", () => {
-    expect(
-      isBlockedInquiryTransition("inquiry_submitted", "under_review"),
-    ).toBe(true);
-    expect(
-      isBlockedInquiryTransition("more_info_requested", "under_review"),
-    ).toBe(true);
-  });
-
-  it("blocks every other later-stage status from the inquiry stage", () => {
-    for (const status of [
-      "vetting_submitted",
-      "approved",
-      "declined",
-      "hard_stop",
-    ]) {
-      expect(isBlockedInquiryTransition("inquiry_submitted", status)).toBe(
-        true,
-      );
-    }
-  });
-
-  it("allows the inquiry stage's own moves", () => {
-    for (const status of [
-      "inquiry_approved",
-      "inquiry_rejected",
-      "more_info_requested",
-      "inquiry_submitted",
-    ]) {
-      expect(isBlockedInquiryTransition("inquiry_submitted", status)).toBe(
-        false,
-      );
-    }
-  });
-
-  it("leaves later-stage transitions untouched", () => {
-    // Once past the inquiry stage this guard does not apply at all.
-    expect(isBlockedInquiryTransition("inquiry_approved", "under_review")).toBe(
-      false,
-    );
-    expect(isBlockedInquiryTransition("under_review", "approved")).toBe(false);
-    expect(
-      isBlockedInquiryTransition("vetting_submitted", "under_review"),
-    ).toBe(false);
-  });
-});
-
 describe("approve", () => {
-  it("advances into assessment and records the event", () => {
+  it("advances into assessment", () => {
     const plan = planInquiryAction("inquiry_submitted", "approve");
 
     expect(plan.status).toBe("inquiry_approved");
-    expect(plan.eventKind).toBe("approved");
   });
 
   it("can approve an inquiry that answered a request for information", () => {
@@ -118,14 +67,9 @@ describe("request more information", () => {
     });
 
     expect(plan.status).toBe("more_info_requested");
-    expect(plan.eventKind).toBe("more_info_requested");
     expect(plan.staffNote).toBe(
       "We need your most recent board-approved budget.",
     );
-  });
-
-  it("returns a ministry to the queue as a fresh submission", () => {
-    expect(INQUIRY_RESUBMISSION_STATUS).toBe("inquiry_submitted");
   });
 });
 
@@ -136,7 +80,6 @@ describe("decline", () => {
     });
 
     expect(plan.status).toBe("inquiry_rejected");
-    expect(plan.eventKind).toBe("rejected");
     expect(INQUIRY_ACTION_TARGET.decline).not.toBe("declined");
   });
 
@@ -200,6 +143,8 @@ describe("a decision needs a submitted inquiry", () => {
   });
 
   it("allows one the ministry submitted", () => {
-    expect(() => assertInquirySubmitted("2026-12-01T10:00:00.000Z")).not.toThrow();
+    expect(() =>
+      assertInquirySubmitted("2026-12-01T10:00:00.000Z"),
+    ).not.toThrow();
   });
 });

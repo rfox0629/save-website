@@ -12,6 +12,7 @@ export async function POST(
 
     await updateApplicationStatus({
       applicationId: params.id,
+      expectedStatus: body?.expected_status,
       status: body?.status,
     });
 

@@ -324,6 +324,8 @@ alter table public.donor_briefs
 
 alter table public.voice_alignment_summaries
   add column if not exists confirmed_status text,
+  -- The generated_at of the synthesis the reviewer had read.
+  add column if not exists confirmed_generated_at timestamptz,
   add column if not exists confirmed_at timestamptz,
   add column if not exists confirmed_by uuid references auth.users (id) on delete set null,
   add column if not exists confirmed_actor_id uuid,
@@ -336,9 +338,15 @@ alter table public.voice_alignment_summaries
 alter table public.voice_alignment_summaries
   add constraint voice_alignment_summaries_confirmed_status_check
   check (
-    (confirmed_status is null and confirmed_at is null and confirmed_actor_id is null)
+    (
+      confirmed_status is null
+      and confirmed_generated_at is null
+      and confirmed_at is null
+      and confirmed_actor_id is null
+    )
     or (
       confirmed_status in ('aligned', 'partially_aligned', 'misaligned', 'insufficient_data')
+      and confirmed_generated_at is not null
       and confirmed_at is not null
       and confirmed_actor_id is not null
     )

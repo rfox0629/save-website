@@ -3,10 +3,9 @@
 import { revalidatePath } from "next/cache";
 
 import { ForbiddenError } from "@/lib/access-error";
-import {
-  generatePreviewToken,
-  hashPreviewToken,
-} from "@/lib/preview-links";
+import { toAssessmentChangeError } from "@/lib/assessment-change";
+import { toActorIdentity } from "@/lib/attribution";
+import { generatePreviewToken, hashPreviewToken } from "@/lib/preview-links";
 import {
   isPreviewScope,
   previewLifetimeHours,
@@ -23,7 +22,7 @@ type PreviewActionResult =
 /**
  * Generating and revoking preview links is an administrator's act: a reviewer
  * cannot hand out views of a ministry. The check runs on the server before
- * the input is read.
+ * the input is read, and again in the database, which records who did it.
  */
 async function requireAdministrator() {
   const context = await requireReviewerMutationAccess();
@@ -70,30 +69,26 @@ export async function createPreviewLink(input: {
 
   const token = generatePreviewToken();
   const expiresAt = new Date(Date.now() + hours * 3_600_000).toISOString();
-  const { data: link, error } = await admin
-    .from("preview_links")
-    .insert({
-      created_by: context.user.id,
-      created_by_name:
-        context.profile?.display_name ?? context.user.email ?? null,
+  const { data: linkId, error } = await admin.rpc("preview_link_create", {
+    p_actor: toActorIdentity(context.user, context.profile),
+    p_link: {
       expires_at: expiresAt,
       label: organization.legal_name,
       organization_id: organization.id,
       scope: input.scope,
       token_hash: hashPreviewToken(token),
-    })
-    .select("id")
-    .single();
+    },
+  });
 
-  if (error || !link) {
-    return { error: "The preview link could not be created." };
+  if (error) {
+    return { error: toAssessmentChangeError(error).message };
   }
 
   revalidatePath("/dashboard");
 
   return {
     expiresAt,
-    id: link.id,
+    id: linkId,
     url: `${getRequestBaseUrl()}${previewLinkPath(token)}`,
   };
 }
@@ -108,15 +103,13 @@ export async function revokePreviewLink(
     return refusal(error, "Not allowed.");
   }
 
-  const admin = createAdminClient();
-  const { error } = await admin
-    .from("preview_links")
-    .update({ revoked_at: new Date().toISOString(), revoked_by: context.user.id })
-    .eq("id", String(linkId ?? ""))
-    .is("revoked_at", null);
+  const { error } = await createAdminClient().rpc("preview_link_revoke", {
+    p_actor: toActorIdentity(context.user, context.profile),
+    p_link_id: String(linkId ?? ""),
+  });
 
   if (error) {
-    return { error: "The preview link could not be revoked." };
+    return { error: toAssessmentChangeError(error).message };
   }
 
   revalidatePath("/dashboard");

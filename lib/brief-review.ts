@@ -1,107 +1,32 @@
+import type { RecommendationLevel } from "@/lib/brief-shared";
+
 /**
- * The outcome of an independent review, kept distinct from approval.
- *
- * `approved_by` alone cannot express what a reviewer did. A null approver means
- * either "nobody has looked at this yet" or "a reviewer looked and asked for
- * changes", and those are not the same thing — the second is a review that
- * happened. `review_outcome` carries that distinction.
+ * Pure helpers for the second reviewer's screen and the routes behind it. The
+ * rules themselves (who may approve, what an approval, a decision and a
+ * publication need) are enforced in the database, in one transaction with the
+ * change: supabase/migrations/20261230130000_atomic_assessment_changes.sql.
  */
 
-export const REVIEW_OUTCOMES = ["approved", "changes_requested"] as const;
-
-export type ReviewOutcome = (typeof REVIEW_OUTCOMES)[number];
-
-export type BriefReviewState = {
-  approved_at?: string | null;
-  review_note?: string | null;
-  review_outcome?: string | null;
-  reviewed_at?: string | null;
+/**
+ * What an approval rests on besides the Brief itself, as the database reads it
+ * (`brief_approval_basis`). The reviewer is shown it and sends it back; if any
+ * of it has changed since, nothing is approved. It is kept with the approval.
+ */
+export type BriefApprovalBasis = {
+  hard_stop: boolean;
+  in_person_engagements: number;
+  in_person_exception: string | null;
+  indicated_level: RecommendationLevel | null;
+  score: number | null;
+  score_id: string | null;
+  voice_alignment_confirmed_at: string | null;
+  /** False when nothing is confirmed, or a newer synthesis replaced it. */
+  voice_alignment_current: boolean;
+  voice_alignment_status: string | null;
 };
-
-export type ReviewStatus = "approved" | "changes_requested" | "not_reviewed";
-
-export function getReviewStatus(brief: BriefReviewState | null): ReviewStatus {
-  if (brief?.review_outcome === "changes_requested") {
-    return "changes_requested";
-  }
-
-  if (brief?.approved_at) {
-    return "approved";
-  }
-
-  return "not_reviewed";
-}
-
-/**
- * Requesting changes without saying why is not a review — the author has
- * nothing to act on, and nothing is recorded about what was wrong.
- */
-export function assertReviewNote(note: unknown): string {
-  const trimmed = typeof note === "string" ? note.trim() : "";
-
-  if (trimmed.length === 0) {
-    throw new Error("Requesting changes needs a reason the author can act on.");
-  }
-
-  return trimmed;
-}
-
-/**
- * Whether SAVE may record its formal assessment decision yet.
- *
- * A decision is SAVE's own judgement about the ministry, so it waits for the
- * second reviewer. It is never inferred from the score or from the first
- * reviewer's proposed recommendation.
- */
-export function canRecordDecision(brief: BriefReviewState | null): {
-  allowed: boolean;
-  reason?: string;
-} {
-  if (getReviewStatus(brief) !== "approved") {
-    return {
-      allowed: false,
-      reason:
-        "A second reviewer must approve the donor brief before SAVE records a formal decision.",
-    };
-  }
-
-  return { allowed: true };
-}
-
-/**
- * Publication needs both gates: an independently approved brief, and a formal
- * decision. Neither one implies the other, and neither publishes on its own.
- */
-export function canPublish(input: {
-  brief: BriefReviewState | null;
-  decision: string | null | undefined;
-}): { allowed: boolean; reason?: string } {
-  if (getReviewStatus(input.brief) !== "approved") {
-    return {
-      allowed: false,
-      reason:
-        "A second reviewer must approve this brief before it is published.",
-    };
-  }
-
-  if (!input.decision) {
-    return {
-      allowed: false,
-      reason:
-        "SAVE has not recorded a formal assessment decision for this application yet.",
-    };
-  }
-
-  return { allowed: true };
-}
-
-/* Second-reviewer approval refusals (decisions F-5 and F-7). */
 
 export const BRIEF_CHANGED_MESSAGE =
   "The Brief changed while you were reviewing it. Reload and review it again.";
-
-export const CONCERN_WITHOUT_CAUTION_MESSAGE =
-  "The external checks show a potential concern, but Areas for donor awareness is empty. The author must address each potential concern there before the Brief can be approved.";
 
 export const CONCERNS_NOT_CONFIRMED_MESSAGE =
   "Confirm that each potential concern is addressed in Areas for donor awareness before approving.";

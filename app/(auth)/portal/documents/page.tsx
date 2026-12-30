@@ -42,6 +42,7 @@ export default async function PortalDocumentsPage() {
           applicationId={context.application?.id ?? null}
           documents={context.documents}
           organizationId={context.organization.id}
+          uploadsClosed={context.uploadsClosed}
           userId={context.userId}
         />
       </div>

@@ -463,13 +463,13 @@ select pg_temp.approval_rule('approve: a level without a score needs a justifica
 select pg_temp.approval_rule('approve: a potential concern must be explained to donors', '{"cautions": ["  "]}', null, 'PT400: The external checks show a potential concern%');
 select pg_temp.approval_rule('approve: Voice Alignment needs a status a reviewer confirmed',
   '{"include_voice_alignment": true, "voice_alignment_statement": "E2E fixture statement"}', null, 'PT400: The Brief includes Voice Alignment%');
-select pg_temp.approval_rule('approve: a confirmation older than the latest responses does not count',
+select pg_temp.approval_rule('approve: a confirmation of an earlier synthesis does not count, however recent',
   '{"include_voice_alignment": true, "voice_alignment_statement": "E2E fixture statement"}',
-  format('update public.voice_alignment_summaries set confirmed_status = ''aligned'', confirmed_at = generated_at - interval ''1 minute'', confirmed_actor_id = %L where application_id = %L', pg_temp.id('admin'), pg_temp.id('app')),
+  format('update public.voice_alignment_summaries set confirmed_status = ''aligned'', confirmed_generated_at = generated_at - interval ''1 minute'', confirmed_at = now(), confirmed_actor_id = %L where application_id = %L', pg_temp.id('admin'), pg_temp.id('app')),
   'PT400: The Brief includes Voice Alignment%');
 select pg_temp.approval_rule('approve: a current confirmation counts',
   '{"include_voice_alignment": true, "voice_alignment_statement": "E2E fixture statement"}',
-  format('update public.voice_alignment_summaries set confirmed_status = ''aligned'', confirmed_at = now(), confirmed_actor_id = %L where application_id = %L', pg_temp.id('admin'), pg_temp.id('app')),
+  format('update public.voice_alignment_summaries set confirmed_status = ''aligned'', confirmed_generated_at = generated_at, confirmed_at = now(), confirmed_actor_id = %L where application_id = %L', pg_temp.id('admin'), pg_temp.id('app')),
   'approved: %');
 -- Boundaries of the founder's thresholds, as the database reads them.
 select pg_temp.report('thresholds: ' || coalesce(s::text, 'no score') || ' indicates ' || coalesce(l, 'no level'),
@@ -678,7 +678,7 @@ select pg_temp.matrix('exception recorded', 'admin',
 select pg_temp.matrix('Voice Alignment status confirmed', 'reviewer',
   format('select public.voice_alignment_confirm_status(%L, ''partially_aligned'', ''2026-12-02T10:00:00.500Z'', ''E2E: two responses disagree'', {plan}, {actor})', pg_temp.id('app')),
   null, true, 1,
-  format($$exists (select 1 from public.voice_alignment_summaries where application_id = %L and status = 'aligned' and confirmed_status = 'partially_aligned' and confirmed_actor_name = 'E2E reviewer')
+  format($$exists (select 1 from public.voice_alignment_summaries where application_id = %L and status = 'aligned' and confirmed_status = 'partially_aligned' and confirmed_generated_at = generated_at and confirmed_actor_name = 'E2E reviewer')
     and exists (select 1 from public.staff_audit_events where action = 'voice_alignment_status_confirmed' and details @> '{"suggested": "aligned", "to": "partially_aligned"}')$$, pg_temp.id('app')));
 
 select pg_temp.matrix('evidence reopened', 'reviewer',

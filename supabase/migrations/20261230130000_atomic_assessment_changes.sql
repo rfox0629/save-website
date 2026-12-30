@@ -352,8 +352,8 @@ as $$
     'in_person_exception', nullif(btrim(coalesce(a.relational_diligence_exception, '')), ''),
     'voice_alignment_status', v.confirmed_status,
     'voice_alignment_confirmed_at', app_private.iso_ms(v.confirmed_at),
-    -- False when newer responses were summarized after the confirmation.
-    'voice_alignment_current', coalesce(v.confirmed_at >= v.generated_at, false)
+    -- False once a newer synthesis stands in place of the one confirmed.
+    'voice_alignment_current', coalesce(v.confirmed_generated_at = v.generated_at, false)
   )
   from public.applications a
   left join lateral (
@@ -1774,6 +1774,7 @@ begin
 
   update public.voice_alignment_summaries set
     confirmed_status = p_status,
+    confirmed_generated_at = v_summary.generated_at,
     confirmed_at = now(),
     confirmed_by = v_actor_id,
     confirmed_actor_id = v_actor_id,

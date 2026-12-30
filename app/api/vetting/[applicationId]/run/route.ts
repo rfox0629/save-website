@@ -2,10 +2,13 @@ import { waitUntil } from "@vercel/functions";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 
-import { revokeBriefApprovalForMaterialChange } from "@/lib/brief-approval";
+import { toActorIdentity } from "@/lib/attribution";
+import { assertNoDeclaredConflict } from "@/lib/declarations";
 import { runFullVetting } from "@/lib/external/orchestrator";
 import { isValidVettingRunToken } from "@/lib/internal-token";
 import { requireReviewerMutationAccess } from "@/lib/review";
+import { staffErrorResponse } from "@/lib/staff-route";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const maxDuration = 60;
 
@@ -21,64 +24,42 @@ export const maxDuration = 60;
  * calls, writes new score and check rows, and moves the application's status,
  * so a ministry could otherwise re-score itself at will.
  */
-async function verifyAccess(applicationId: string) {
-  const requestToken = headers().get("x-save-background-token");
+async function requireStaffRunner(applicationId: string) {
+  const { profile, user } = await requireReviewerMutationAccess();
+  await assertNoDeclaredConflict(createAdminClient(), applicationId, user.id);
 
-  if (isValidVettingRunToken(applicationId, requestToken)) {
-    return { status: 200 as const };
-  }
-
-  try {
-    await requireReviewerMutationAccess();
-    return { status: 200 as const };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Unauthorized";
-    return message === "Unauthorized"
-      ? { error: "Authentication required.", status: 401 as const }
-      : { error: "Only SAVE staff can run evaluation checks.", status: 403 as const };
-  }
+  return toActorIdentity(user, profile);
 }
 
+/**
+ * Nothing changes until the run has its results: they are recorded, and an
+ * approval they make stale is withdrawn, in one transaction at the end.
+ */
 export async function POST(
   _request: Request,
   { params }: { params: { applicationId: string } },
 ) {
-  const access = await verifyAccess(params.applicationId);
+  const { applicationId } = params;
 
-  if ("error" in access) {
-    return NextResponse.json(
-      { error: access.error },
-      { status: access.status },
-    );
-  }
-
-  // A run rewrites the external checks and the score, which a published
-  // Brief shows donors (External Signals, the score). An approval given
-  // before the run no longer describes what donors would read, so it is
-  // revoked, and the Brief unpublished, before anything changes (review item
-  // N23). With no approved Brief this changes nothing. If it cannot be
-  // revoked, nothing runs.
   try {
-    await revokeBriefApprovalForMaterialChange(
-      params.applicationId,
-      "the evaluation checks were run again",
+    const actor = isValidVettingRunToken(
+      applicationId,
+      headers().get("x-save-background-token"),
+    )
+      ? null
+      : await requireStaffRunner(applicationId);
+
+    waitUntil(
+      runFullVetting(applicationId, actor).catch((error) => {
+        console.error(
+          `The evaluation of application ${applicationId} failed, and nothing was recorded.`,
+          error,
+        );
+      }),
     );
+
+    return NextResponse.json({ applicationId, started: true });
   } catch (error) {
-    console.error("Could not revoke brief approval before the run", error);
-    return NextResponse.json(
-      { error: "Unable to start the evaluation run." },
-      { status: 500 },
-    );
+    return staffErrorResponse(error, "Unable to start the evaluation run.");
   }
-
-  waitUntil(
-    runFullVetting(params.applicationId).catch((error) => {
-      console.error("runFullVetting failed", error);
-    }),
-  );
-
-  return NextResponse.json({
-    applicationId: params.applicationId,
-    started: true,
-  });
 }

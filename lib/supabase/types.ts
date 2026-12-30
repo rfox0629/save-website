@@ -11,6 +11,13 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
+export type BriefApprovalEventKind =
+  | "approved"
+  | "changes_requested"
+  | "published"
+  | "unpublished"
+  | "withdrawn";
+
 export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
@@ -99,37 +106,40 @@ export type Database = {
       };
       brief_approval_events: {
         Row: {
+          basis: Json | null;
           actor_email: string | null;
           actor_id: string | null;
           actor_name: string | null;
           application_id: string;
           brief_id: string;
           created_at: string;
-          event: "approved" | "withdrawn" | "changes_requested";
+          event: BriefApprovalEventKind;
           id: string;
           reason: string | null;
           version_id: string | null;
         };
         Insert: {
+          basis?: Json | null;
           actor_email?: string | null;
           actor_id?: string | null;
           actor_name?: string | null;
           application_id: string;
           brief_id: string;
           created_at?: string;
-          event: "approved" | "withdrawn" | "changes_requested";
+          event: BriefApprovalEventKind;
           id?: string;
           reason?: string | null;
           version_id?: string | null;
         };
         Update: {
+          basis?: Json | null;
           actor_email?: string | null;
           actor_id?: string | null;
           actor_name?: string | null;
           application_id?: string;
           brief_id?: string;
           created_at?: string;
-          event?: "approved" | "withdrawn" | "changes_requested";
+          event?: BriefApprovalEventKind;
           id?: string;
           reason?: string | null;
           version_id?: string | null;
@@ -217,6 +227,7 @@ export type Database = {
       };
       applications: {
         Row: {
+          evidence_reopened_at: string | null;
           ai_summary: string | null;
           ai_summary_generated_at: string | null;
           created_at: string;
@@ -238,6 +249,7 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
+          evidence_reopened_at?: string | null;
           ai_summary?: string | null;
           ai_summary_generated_at?: string | null;
           created_at?: string;
@@ -259,6 +271,7 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          evidence_reopened_at?: string | null;
           ai_summary?: string | null;
           ai_summary_generated_at?: string | null;
           created_at?: string;
@@ -992,6 +1005,10 @@ export type Database = {
       };
       profiles: {
         Row: {
+          confidentiality_acknowledged_at: string | null;
+          confidentiality_version: string | null;
+          invited_at: string | null;
+          invited_by: string | null;
           created_at: string;
           display_name: string | null;
           deactivated_at: string | null;
@@ -1001,6 +1018,10 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
+          confidentiality_acknowledged_at?: string | null;
+          confidentiality_version?: string | null;
+          invited_at?: string | null;
+          invited_by?: string | null;
           created_at?: string;
           display_name?: string | null;
           deactivated_at?: string | null;
@@ -1010,6 +1031,10 @@ export type Database = {
           updated_at?: string;
         };
         Update: {
+          confidentiality_acknowledged_at?: string | null;
+          confidentiality_version?: string | null;
+          invited_at?: string | null;
+          invited_by?: string | null;
           created_at?: string;
           display_name?: string | null;
           deactivated_at?: string | null;
@@ -1317,6 +1342,26 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      staff_audit_events: {
+        Row: {
+          action: string;
+          actor_email: string | null;
+          actor_id: string | null;
+          actor_name: string | null;
+          application_id: string | null;
+          details: Json;
+          id: string;
+          occurred_at: string;
+          organization_id: string | null;
+          reason: string | null;
+          subject_id: string | null;
+          subject_label: string | null;
+        };
+        /** Written only by the database functions, and never changed. */
+        Insert: never;
+        Update: never;
+        Relationships: [];
       };
       vetting_responses: {
         Row: {
@@ -1641,6 +1686,14 @@ export type Database = {
       };
       voice_alignment_summaries: {
         Row: {
+          confirmed_actor_email: string | null;
+          confirmed_actor_id: string | null;
+          confirmed_actor_name: string | null;
+          confirmed_at: string | null;
+          confirmed_by: string | null;
+          confirmed_generated_at: string | null;
+          confirmed_note: string | null;
+          confirmed_status: string | null;
           application_id: string;
           generated_at: string;
           id: string;
@@ -1653,6 +1706,14 @@ export type Database = {
           summary: Json;
         };
         Insert: {
+          confirmed_actor_email?: string | null;
+          confirmed_actor_id?: string | null;
+          confirmed_actor_name?: string | null;
+          confirmed_at?: string | null;
+          confirmed_by?: string | null;
+          confirmed_generated_at?: string | null;
+          confirmed_note?: string | null;
+          confirmed_status?: string | null;
           application_id: string;
           generated_at?: string;
           id?: string;
@@ -1665,6 +1726,14 @@ export type Database = {
           summary: Json;
         };
         Update: {
+          confirmed_actor_email?: string | null;
+          confirmed_actor_id?: string | null;
+          confirmed_actor_name?: string | null;
+          confirmed_at?: string | null;
+          confirmed_by?: string | null;
+          confirmed_generated_at?: string | null;
+          confirmed_note?: string | null;
+          confirmed_status?: string | null;
           application_id?: string;
           generated_at?: string;
           id?: string;
@@ -1698,27 +1767,170 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
-      brief_approve: {
+      application_assign_reviewer: {
         Args: {
-          p_actor_email: string | null;
-          p_actor_id: string;
-          p_actor_name: string | null;
-          p_brief_id: string;
-          p_expected_hash: string;
-          p_version_id: string;
+          p_actor: Json;
+          p_application_id: string;
+          p_reviewer_id: string;
         };
-        Returns: string;
+        Returns: undefined;
       };
-      brief_send_back: {
+      application_set_status: {
         Args: {
-          p_actor_email: string | null;
-          p_actor_id: string;
-          p_actor_name: string | null;
-          p_brief_id: string;
-          p_note: string;
-          p_version_id: string;
+          p_actor: Json;
+          p_application_id: string;
+          p_expected_status: string | null;
+          p_plan: Json | null;
+          p_status: string;
         };
-        Returns: string;
+        Returns: Json;
+      };
+      assessment_add_note: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_ministry_facing: boolean;
+          p_note: string;
+          p_plan: Json | null;
+          p_section: string | null;
+        };
+        Returns: Json;
+      };
+      assessment_decide: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_decision: string;
+          p_declaration: Json | null;
+          p_notes: string;
+          p_plan: Json | null;
+        };
+        Returns: Json;
+      };
+      assessment_override_score: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_category: string;
+          p_plan: Json | null;
+          p_reason: string;
+          p_score: number;
+        };
+        Returns: Json;
+      };
+      assessment_record_evaluation: {
+        Args: {
+          p_actor: Json | null;
+          p_application_id: string;
+          p_plan: Json | null;
+          p_results: Json;
+        };
+        Returns: Json;
+      };
+      assessment_resolve_flag: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_flag_id: string;
+          p_note: string;
+          p_plan: Json | null;
+        };
+        Returns: Json;
+      };
+      assessment_review_document: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_document_id: string;
+          p_plan: Json | null;
+          p_reviewed: boolean;
+        };
+        Returns: Json;
+      };
+      assessment_save_check: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_check: Json;
+          p_plan: Json | null;
+        };
+        Returns: Json;
+      };
+      assessment_save_engagement: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_engagement_id: string | null;
+          p_fields: Json;
+          p_plan: Json | null;
+        };
+        Returns: Json;
+      };
+      assessment_set_relational_exception: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_exception: string | null;
+          p_plan: Json | null;
+          p_reason: string | null;
+        };
+        Returns: Json;
+      };
+      brief_approval_basis: {
+        Args: {
+          p_application_id: string;
+        };
+        Returns: Json;
+      };
+      brief_document_inputs: {
+        Args: {
+          p_application_id: string;
+        };
+        Returns: Json;
+      };
+      brief_review_approve: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_basis: Json | null;
+          p_declaration: Json | null;
+          p_plan: Json | null;
+        };
+        Returns: Json;
+      };
+      brief_review_send_back: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_declaration: Json | null;
+          p_note: string;
+          p_plan: Json | null;
+        };
+        Returns: Json;
+      };
+      brief_save: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_declaration: Json | null;
+          p_expected: Json | null;
+          p_plan: Json | null;
+          p_reason: string;
+          p_slug: string;
+          p_wording: Json;
+        };
+        Returns: Json;
+      };
+      brief_set_published: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_declaration: Json | null;
+          p_plan: Json | null;
+          p_published: boolean;
+          p_reason: string | null;
+        };
+        Returns: Json;
       };
       brief_withdraw_approval: {
         Args: {
@@ -1730,29 +1942,81 @@ export type Database = {
         };
         Returns: Json;
       };
-      brief_save_edit: {
+      evidence_collection_set: {
         Args: {
-          p_actor_email: string | null;
-          p_actor_id: string | null;
-          p_actor_name: string | null;
-          p_brief_id: string;
-          p_document: Json;
-          p_expected_version_id: string | null;
-          p_fields: Json;
-          p_hash: string;
+          p_actor: Json;
+          p_application_id: string;
+          p_open: boolean;
+          p_plan: Json | null;
           p_reason: string;
         };
         Returns: Json;
       };
-      voice_alignment_record_summary: {
+      inquiry_decide: {
         Args: {
+          p_action: string;
+          p_actor: Json;
           p_application_id: string;
-          p_brief_id: string | null;
-          p_document: Json | null;
-          p_expected_version_id: string | null;
-          p_hash: string | null;
+          p_cycle_year: number | null;
+          p_declaration: Json | null;
+          p_ministry_message: string | null;
+          p_plan: Json | null;
+          p_staff_note: string | null;
+        };
+        Returns: Json;
+      };
+      preview_link_create: {
+        Args: {
+          p_actor: Json;
+          p_link: Json;
+        };
+        Returns: string;
+      };
+      preview_link_revoke: {
+        Args: {
+          p_actor: Json;
+          p_link_id: string;
+        };
+        Returns: undefined;
+      };
+      staff_account_change: {
+        Args: {
+          p_actor: Json;
+          p_change: string;
+          p_display_name: string | null;
+          p_email: string | null;
+          p_reason: string | null;
+          p_role: string | null;
+          p_user_id: string;
+        };
+        Returns: undefined;
+      };
+      staff_record_access: {
+        Args: {
+          p_action: string;
+          p_actor: Json;
+          p_application_id: string;
+          p_details: Json;
+        };
+        Returns: undefined;
+      };
+      staff_record_own_security: {
+        Args: {
+          p_action: string;
+          p_actor: Json;
+          p_display_name: string | null;
+          p_version: string | null;
+        };
+        Returns: undefined;
+      };
+      voice_alignment_confirm_status: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_generated_at: string;
+          p_note: string | null;
+          p_plan: Json | null;
           p_status: string;
-          p_summary: Json;
         };
         Returns: Json;
       };
@@ -1913,6 +2177,8 @@ export type BriefVersion =
   Database["public"]["Tables"]["brief_versions"]["Row"];
 export type BriefApprovalEvent =
   Database["public"]["Tables"]["brief_approval_events"]["Row"];
+export type StaffAuditEvent =
+  Database["public"]["Tables"]["staff_audit_events"]["Row"];
 export type AssessmentDeclaration =
   Database["public"]["Tables"]["assessment_declarations"]["Row"];
 export type DonorRequest =

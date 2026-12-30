@@ -1,4 +1,5 @@
-import type { DonorBrief, Organizations } from "@/lib/supabase/types";
+import type { BriefWording } from "@/lib/brief-document-inputs";
+import type { Organizations } from "@/lib/supabase/types";
 
 export const RECOMMENDATION_LEVELS = [
   "Strongly Recommended",
@@ -15,13 +16,17 @@ export type BriefFormData = {
   headline: string;
   include_voice_alignment: boolean;
   ministry_description: string;
-  published: boolean;
-  recommendation_level: RecommendationLevel;
+  /** Why this level: required when it departs from the score (decision M-2). */
+  rationale: string;
+  /** Null until the author chooses one: a level is never pre-selected. */
+  recommendation_level: RecommendationLevel | null;
   /** The author's Voice Alignment statement for donors (decision F-4). */
   voice_alignment_statement: string;
 };
 
-export function getOrganizationLocation(org: Organizations) {
+export function getOrganizationLocation(
+  org: Pick<Organizations, "countries" | "state_of_incorporation">,
+) {
   if (org.countries.length > 0) {
     return org.countries.join(", ");
   }
@@ -75,7 +80,7 @@ export function getRecommendationBadgeClass(level: string | null) {
   return "border-slate-400/20 bg-slate-400/10 text-slate-200";
 }
 
-export function toBriefFormData(brief: DonorBrief | null): BriefFormData {
+export function toBriefFormData(brief: BriefWording | null): BriefFormData {
   return {
     // Every stored entry is loaded. A fixed slice here silently discarded
     // material findings on open and persisted the loss on the next save, so a
@@ -91,10 +96,94 @@ export function toBriefFormData(brief: DonorBrief | null): BriefFormData {
     headline: brief?.headline ?? "",
     include_voice_alignment: brief?.include_voice_alignment ?? false,
     ministry_description: brief?.ministry_description ?? "",
-    published: brief?.published ?? false,
+    rationale: brief?.rationale ?? "",
     recommendation_level:
-      (brief?.recommendation_level as RecommendationLevel | null) ??
-      "Recommended",
+      (brief?.recommendation_level as RecommendationLevel | null) ?? null,
     voice_alignment_statement: brief?.voice_alignment_statement ?? "",
+  };
+}
+
+/** The wording as it is saved: blank entries dropped, blank texts empty. */
+export function toBriefWording(form: BriefWording): BriefWording {
+  const entries = (items: string[] | null) =>
+    (items ?? []).filter((item) => item.trim());
+
+  return {
+    cautions: entries(form.cautions),
+    commendations: entries(form.commendations),
+    headline: form.headline,
+    include_voice_alignment: form.include_voice_alignment,
+    ministry_description: form.ministry_description,
+    rationale: form.rationale?.trim() || null,
+    recommendation_level: form.recommendation_level,
+    voice_alignment_statement: form.voice_alignment_statement?.trim() || null,
+  };
+}
+
+export type BriefField = keyof BriefWording;
+
+/** Every field of the wording is material: donors read all of it. */
+export const BRIEF_FIELD_LABEL: Record<BriefField, string> = {
+  headline: "headline",
+  ministry_description: "ministry description",
+  commendations: "commendations",
+  cautions: "cautions",
+  recommendation_level: "recommendation level",
+  rationale: "recommendation rationale",
+  include_voice_alignment: "voice alignment inclusion",
+  voice_alignment_statement: "voice alignment statement",
+};
+
+const EMPTY_WORDING: BriefWording = {
+  cautions: null,
+  commendations: null,
+  headline: null,
+  include_voice_alignment: false,
+  ministry_description: null,
+  rationale: null,
+  recommendation_level: null,
+  voice_alignment_statement: null,
+};
+
+/** The fields two wordings differ in. An empty field and no field are the same. */
+export function getBriefChanges(
+  before: BriefWording | null,
+  after: BriefWording,
+): BriefField[] {
+  const value = (wording: BriefWording, field: BriefField) =>
+    JSON.stringify(wording[field] || null);
+  const left = toBriefWording(before ?? EMPTY_WORDING);
+  const right = toBriefWording(after);
+
+  return (Object.keys(BRIEF_FIELD_LABEL) as BriefField[]).filter(
+    (field) => value(left, field) !== value(right, field),
+  );
+}
+
+/**
+ * A colleague saved the Brief while this person was editing it. What only the
+ * colleague changed is taken over. Where both changed a field, this person's
+ * text is kept and the field is named, so that they choose knowingly.
+ */
+export function mergeBriefWording(input: {
+  /** What this person started from. */
+  base: BriefWording | null;
+  mine: BriefWording;
+  saved: BriefWording;
+}) {
+  const mine = new Set(getBriefChanges(input.base, input.mine));
+  const differs = new Set(getBriefChanges(input.saved, input.mine));
+  const theirs = getBriefChanges(input.base, input.saved).filter((field) =>
+    differs.has(field),
+  );
+  const adopted = theirs.filter((field) => !mine.has(field));
+
+  return {
+    adopted,
+    conflicts: theirs.filter((field) => mine.has(field)),
+    wording: adopted.reduce<BriefWording>(
+      (wording, field) => ({ ...wording, [field]: input.saved[field] }),
+      input.mine,
+    ),
   };
 }

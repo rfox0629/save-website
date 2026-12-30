@@ -47,7 +47,10 @@ const NOT_SHARED: MinistryFindingsView = {
 };
 
 export async function getMinistryFindings(
-  application: Applications | null,
+  application: Pick<
+    Applications,
+    "findings_shared_at" | "id" | "organization_id"
+  > | null,
   organizationId: string,
 ): Promise<MinistryFindingsView> {
   // Nothing reaches a ministry until a reviewer shares it, and the application

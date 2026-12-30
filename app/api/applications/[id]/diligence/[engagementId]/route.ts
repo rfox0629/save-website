@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { updateDiligenceEngagement } from "@/lib/diligence";
+import { saveDiligenceEngagement } from "@/lib/diligence";
 import { runStaffRoute } from "@/lib/staff-route";
 
 export async function POST(
@@ -10,7 +10,7 @@ export async function POST(
   return runStaffRoute("Unable to update the engagement.", async () => {
     const body = await request.json().catch(() => null);
 
-    await updateDiligenceEngagement(
+    await saveDiligenceEngagement(
       params.id,
       params.engagementId,
       body ?? { kind: undefined },

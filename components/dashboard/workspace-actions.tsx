@@ -15,27 +15,44 @@ import {
 /**
  * Reviewer workspace actions, on the approved design system.
  *
- * These call the exact same API routes and payloads as the legacy dark
- * workspace — only the interface changed. Backend behaviour (scoring,
- * overrides, flags, documents, notes, status, assignment, the vetting
- * pipeline) is untouched.
+ * Every action here is one server route, and behind it one database change
+ * that is saved whole or not at all (USA-381). Text typed into a form stays in
+ * it when a request is refused.
  */
 
 type ApiResult = { error?: string };
 
-export async function postJson(
+/** A written reason, as the database requires one (at least 10 characters). */
+export function isReason(value: string) {
+  return value.trim().length >= 10;
+}
+
+export const REASON_HELP =
+  "At least 10 characters. Kept in the assessment's history with your name.";
+
+class RequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function postJson<Result = ApiResult>(
   url: string,
   body: Record<string, unknown> = {},
+  method: "PATCH" | "POST" = "POST",
 ) {
   const response = await fetch(url, {
     body: JSON.stringify(body),
     headers: { "Content-Type": "application/json" },
-    method: "POST",
+    method,
   });
-  const data = (await response.json().catch(() => ({}))) as ApiResult;
+  const data = (await response.json().catch(() => ({}))) as ApiResult & Result;
 
   if (!response.ok) {
-    throw new Error(data.error ?? "Request failed.");
+    throw new RequestError(data.error ?? "Request failed.", response.status);
   }
 
   return data;
@@ -56,6 +73,10 @@ export function useAction() {
       return true;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : fallback);
+      // The record changed meanwhile: show it as it is now, around the form.
+      if (caught instanceof RequestError && caught.status === 409) {
+        startTransition(() => router.refresh());
+      }
       return false;
     } finally {
       setPending(false);
@@ -161,7 +182,10 @@ export function StatusForm({
         onClick={() =>
           run(
             () =>
-              postJson(`/api/applications/${applicationId}/status`, { status }),
+              postJson(`/api/applications/${applicationId}/status`, {
+                expected_status: current,
+                status,
+              }),
             "Unable to update status.",
           )
         }
@@ -253,10 +277,10 @@ export function OverrideScoreForm({
   const [score, setScore] = useState("");
   const [note, setNote] = useState("");
 
-  const ready = Boolean(category && score && note.trim());
+  const ready = Boolean(category && score && isReason(note));
 
   return (
-    <div className="grid gap-4 md:grid-cols-[180px_110px_1fr_auto] md:items-end">
+    <div className="grid gap-4 md:grid-cols-[180px_110px_1fr]">
       <Field label="Category">
         <Select
           onChange={(event) => setCategory(event.target.value)}
@@ -276,14 +300,14 @@ export function OverrideScoreForm({
           value={score}
         />
       </Field>
-      <Field label="Override reason" required>
+      <Field help={REASON_HELP} label="Override reason" required>
         <Input
           onChange={(event) => setNote(event.target.value)}
           placeholder="Why the evidence supports a different score"
           value={note}
         />
       </Field>
-      <div>
+      <div className="md:col-span-3">
         <Btn
           disabled={pending || !ready}
           onClick={async () => {
@@ -305,8 +329,6 @@ export function OverrideScoreForm({
         >
           {pending ? "Saving…" : "Apply override"}
         </Btn>
-      </div>
-      <div className="md:col-span-4">
         <ErrorText>{error}</ErrorText>
       </div>
     </div>
@@ -336,7 +358,7 @@ export function ResolveFlagForm({
 
   return (
     <div className="w-full max-w-md">
-      <Field label="Resolution note" required>
+      <Field help={REASON_HELP} label="Resolution note" required>
         <Textarea
           onChange={(event) => setNote(event.target.value)}
           rows={3}
@@ -345,7 +367,7 @@ export function ResolveFlagForm({
       </Field>
       <div className="mt-2.5 flex gap-2">
         <Btn
-          disabled={pending || !note.trim()}
+          disabled={pending || !isReason(note)}
           onClick={async () => {
             const ok = await run(
               () =>
@@ -450,6 +472,7 @@ export function ExternalCheckForm({
             <option value="pending">Pending</option>
             <option value="pass">Pass</option>
             <option value="flag">Flag</option>
+            <option value="fail">Fail</option>
             <option value="not_applicable">Not applicable</option>
           </Select>
         </Field>

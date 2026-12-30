@@ -4,7 +4,9 @@ import { useState } from "react";
 
 import {
   ErrorText,
+  isReason,
   postJson,
+  REASON_HELP,
   useAction,
 } from "@/components/dashboard/workspace-actions";
 import {
@@ -21,7 +23,9 @@ import {
   Field,
   Select,
   Textarea,
+  formatDate,
 } from "@/components/save/primitives";
+import type { BriefApprovalBasis } from "@/lib/brief-review";
 
 /**
  * The Brief's review state on the application workspace. Approval itself
@@ -121,16 +125,17 @@ export function BriefApprovalControls({
 
 /**
  * The second reviewer's controls on the Brief review screen (decisions F-4,
- * F-5, F-7). The reviewer approves the document shown beside these controls:
- * its hash travels with the approval, so a Brief that changed meanwhile is
- * not approved. Each approval and send-back carries the reviewer's
- * conflict-of-interest declaration. Where the external checks show a
- * potential concern, the reviewer confirms it is addressed in Areas for donor
- * awareness (unchecked by default).
+ * F-5, F-7, M-2). The reviewer approves the document shown beside these
+ * controls, on the score and record shown above them: both travel with the
+ * approval, so nothing that changed meanwhile is approved. Each approval and
+ * send-back carries the reviewer's conflict-of-interest declaration. Where the
+ * external checks show a potential concern, the reviewer confirms it is
+ * addressed in Areas for donor awareness (unchecked by default).
  */
 export function BriefReviewControls({
   applicationId,
   approved,
+  basis,
   contentHash,
   hasConcern,
   hasCautions,
@@ -138,6 +143,7 @@ export function BriefReviewControls({
 }: {
   applicationId: string;
   approved: boolean;
+  basis: BriefApprovalBasis;
   contentHash: string;
   hasCautions: boolean;
   hasConcern: boolean;
@@ -146,7 +152,9 @@ export function BriefReviewControls({
   const { error, pending, run } = useAction();
   const [declaration, setDeclaration] =
     useState<DeclarationState>(EMPTY_DECLARATION);
-  const [concernsAddressed, setConcernsAddressed] = useState(false);
+  // Confirmed for the Brief on screen: a changed Brief needs it again.
+  const [confirmedHash, setConfirmedHash] = useState<string | null>(null);
+  const concernsAddressed = confirmedHash === contentHash;
   const [reason, setReason] = useState("");
   const declared = isDeclarationComplete(declaration);
 
@@ -188,7 +196,9 @@ export function BriefReviewControls({
               checked={concernsAddressed}
               className="save-focus-ring mt-1"
               data-concerns-addressed=""
-              onChange={(event) => setConcernsAddressed(event.target.checked)}
+              onChange={(event) =>
+                setConfirmedHash(event.target.checked ? contentHash : null)
+              }
               type="checkbox"
             />
             <span>
@@ -211,6 +221,7 @@ export function BriefReviewControls({
               () =>
                 postJson("/api/brief/approve", {
                   application_id: applicationId,
+                  basis,
                   concerns_addressed: hasConcern
                     ? concernsAddressed
                     : undefined,
@@ -317,7 +328,9 @@ export function LibraryVisibilityToggle({
  *
  * Deliberately its own action rather than a status change or an inference from
  * the score. The notes reach the ministry, so the field says so — internal
- * reasoning belongs in a reviewer note.
+ * reasoning belongs in a reviewer note. Once recorded it stands until evidence
+ * collection is reopened and the Brief is approved again; a new decision then
+ * replaces it, and the earlier one stays in the history.
  */
 export function DecisionControls({
   applicationId,
@@ -326,6 +339,7 @@ export function DecisionControls({
   decisionActorEmail,
   decisionDate,
   decisionNotes,
+  evidenceReopened,
 }: {
   applicationId: string;
   briefApproved: boolean;
@@ -333,6 +347,7 @@ export function DecisionControls({
   decisionActorEmail: string | null;
   decisionDate: string | null;
   decisionNotes: string | null;
+  evidenceReopened: boolean;
 }) {
   const { error, pending, run } = useAction();
   const [choice, setChoice] = useState("approved");
@@ -340,34 +355,45 @@ export function DecisionControls({
   const [declaration, setDeclaration] =
     useState<DeclarationState>(EMPTY_DECLARATION);
 
-  if (decision) {
-    return (
-      <Callout
-        title={`SAVE decision recorded: ${decision === "approved" ? "Approved" : "Declined"}`}
-        tone={decision === "approved" ? "sage" : "clay"}
-      >
-        Recorded by {decisionActorEmail ?? "a SAVE administrator"}
-        {decisionDate
-          ? ` on ${new Date(decisionDate).toLocaleDateString()}`
-          : ""}
-        .{decisionNotes ? ` “${decisionNotes}”` : ""}
-      </Callout>
-    );
+  const recorded = decision ? (
+    <Callout
+      title={`SAVE decision recorded: ${decision === "approved" ? "Approved" : "Declined"}`}
+      tone={decision === "approved" ? "sage" : "clay"}
+    >
+      Recorded by {decisionActorEmail ?? "a SAVE administrator"}
+      {decisionDate ? ` on ${formatDate(decisionDate)}` : ""}.
+      {decisionNotes ? ` “${decisionNotes}”` : ""}
+    </Callout>
+  ) : null;
+
+  if (recorded && !evidenceReopened) {
+    return recorded;
   }
 
   if (!briefApproved) {
     return (
-      <Callout title="Not ready for a decision" tone="ink">
-        SAVE records its formal decision once a second reviewer has approved the
-        donor brief. The score does not decide this, and neither does the first
-        reviewer&rsquo;s proposed recommendation.
-      </Callout>
+      <>
+        {recorded}
+        <Callout
+          title={
+            recorded
+              ? "Not ready for a new decision"
+              : "Not ready for a decision"
+          }
+          tone="ink"
+        >
+          SAVE records its formal decision once a second reviewer has approved
+          the donor brief. The score does not decide this, and neither does the
+          first reviewer&rsquo;s proposed recommendation.
+        </Callout>
+      </>
     );
   }
 
   return (
     <div>
-      <Field label="SAVE decision" required>
+      {recorded ? <div className="mb-4">{recorded}</div> : null}
+      <Field label={recorded ? "New SAVE decision" : "SAVE decision"} required>
         <Select
           onChange={(event) => setChoice(event.target.value)}
           value={choice}
@@ -378,7 +404,7 @@ export function DecisionControls({
       </Field>
       <div className="mt-3">
         <Field
-          help="The ministry reads this. Say what SAVE decided and why, in terms the ministry can act on. Internal reasoning belongs in a reviewer note."
+          help="The ministry reads this. Say what SAVE decided and why, in terms the ministry can act on (at least 10 characters). Internal reasoning belongs in a reviewer note."
           label="Decision notes for the ministry"
           required
         >
@@ -399,7 +425,7 @@ export function DecisionControls({
       <Btn
         className="mt-3"
         disabled={
-          pending || !notes.trim() || !isDeclarationComplete(declaration)
+          pending || !isReason(notes) || !isDeclarationComplete(declaration)
         }
         onClick={() =>
           run(
@@ -415,6 +441,83 @@ export function DecisionControls({
         size="sm"
       >
         {pending ? "Recording…" : "Record SAVE decision"}
+      </Btn>
+      <ErrorText>{error}</ErrorText>
+    </div>
+  );
+}
+
+/**
+ * Document uploads after a decision (decision M-11). They close when SAVE
+ * records its decision; a reviewer who needs more reopens them, with a reason.
+ * What was reviewed for the earlier decision stays exactly as it was.
+ */
+export function EvidenceCollectionControls({
+  applicationId,
+  reopenedAt,
+}: {
+  applicationId: string;
+  reopenedAt: string | null;
+}) {
+  const { error, pending, run } = useAction();
+  const [reason, setReason] = useState("");
+  const reopening = reopenedAt === null;
+
+  return (
+    <div data-evidence-collection={reopening ? "closed" : "open"}>
+      {reopening ? (
+        <Callout title="Document uploads are closed" tone="ink">
+          They closed when SAVE recorded its decision. Reopening lets the
+          ministry add documents. It withdraws the Brief&rsquo;s approval and
+          takes a published Brief down until it is approved again.
+        </Callout>
+      ) : (
+        <Callout title="Evidence collection is open again" tone="clay">
+          Since {formatDate(reopenedAt)} the ministry can add documents. The
+          Brief cannot be published until a new decision is recorded or
+          collection is closed, and it is approved again. Recording a new
+          decision closes uploads.
+        </Callout>
+      )}
+      <div className="mt-3">
+        <Field
+          help={REASON_HELP}
+          label={
+            reopening
+              ? "Reason for reopening evidence collection"
+              : "Reason for closing evidence collection"
+          }
+          required
+        >
+          <Textarea
+            onChange={(event) => setReason(event.target.value)}
+            rows={3}
+            value={reason}
+          />
+        </Field>
+      </div>
+      <Btn
+        className="mt-3"
+        disabled={pending || !isReason(reason)}
+        onClick={async () => {
+          const ok = await run(
+            () =>
+              postJson(`/api/applications/${applicationId}/evidence`, {
+                open: reopening,
+                reason,
+              }),
+            "Unable to change evidence collection.",
+          );
+          if (ok) setReason("");
+        }}
+        size="sm"
+        variant="secondary"
+      >
+        {pending
+          ? "Saving…"
+          : reopening
+            ? "Reopen evidence collection"
+            : "Close evidence collection"}
       </Btn>
       <ErrorText>{error}</ErrorText>
     </div>

@@ -4,7 +4,9 @@ import { useState } from "react";
 
 import {
   ErrorText,
+  isReason,
   postJson,
+  REASON_HELP,
   useAction,
 } from "@/components/dashboard/workspace-actions";
 import {
@@ -400,60 +402,69 @@ export function RelationalDiligenceExceptionForm({
   current: string | null;
 }) {
   const { error, pending, run } = useAction();
-  const [reason, setReason] = useState(current ?? "");
+  const [exception, setException] = useState(current ?? "");
+  const [reason, setReason] = useState("");
+  const send = (body: Record<string, unknown>, fallback: string) =>
+    run(
+      () => postJson(`/api/applications/${applicationId}/diligence`, body),
+      fallback,
+    );
 
   return (
     <div>
       <Field
-        help="Recorded against the assessment and shown wherever the recommendation is shown."
+        help="At least 10 characters. Recorded against the assessment and shown wherever the recommendation is shown."
         label="Documented exception"
       >
         <Textarea
-          onChange={(event) => setReason(event.target.value)}
+          onChange={(event) => setException(event.target.value)}
           placeholder="Why SAVE is willing to allow Strongly Recommended without in-person time."
           rows={3}
-          value={reason}
+          value={exception}
         />
       </Field>
-      <div className="mt-2.5 flex flex-wrap gap-2.5">
-        <Btn
-          disabled={pending || !reason.trim()}
-          onClick={() =>
-            run(
-              () =>
-                postJson(`/api/applications/${applicationId}/diligence`, {
-                  action: "set_exception",
-                  reason,
-                }),
-              "Unable to record the exception.",
-            )
-          }
-          size="sm"
-          variant="secondary"
-        >
-          {pending ? "Saving…" : "Record exception"}
-        </Btn>
-        {current ? (
+      <Btn
+        className="mt-2.5"
+        disabled={pending || !isReason(exception)}
+        onClick={() =>
+          send(
+            { action: "set_exception", reason: exception },
+            "Unable to record the exception.",
+          )
+        }
+        size="sm"
+        variant="secondary"
+      >
+        {pending ? "Saving…" : "Record exception"}
+      </Btn>
+      {current ? (
+        <div className="mt-4 border-t border-hairline pt-4">
+          <Field help={REASON_HELP} label="Reason for clearing the exception">
+            <Input
+              onChange={(event) => setReason(event.target.value)}
+              value={reason}
+            />
+          </Field>
           <Btn
-            disabled={pending}
+            className="mt-2.5"
+            disabled={pending || !isReason(reason)}
             onClick={async () => {
-              const ok = await run(
-                () =>
-                  postJson(`/api/applications/${applicationId}/diligence`, {
-                    action: "set_exception",
-                    reason: null,
-                  }),
+              const ok = await send(
+                { action: "clear_exception", reason },
                 "Unable to clear the exception.",
               );
-              if (ok) setReason("");
+              if (ok) {
+                setException("");
+                setReason("");
+              }
             }}
             size="sm"
             variant="ghost"
           >
-            Clear
+            Clear exception
           </Btn>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       <ErrorText>{error}</ErrorText>
     </div>
   );

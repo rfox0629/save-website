@@ -6,20 +6,11 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
+import type { MinistryDocument } from "@/lib/ministry";
 import {
   buildUploadPath,
   STORAGE_UPLOAD_OPTIONS,
 } from "@/lib/vetting-documents";
-
-type ExistingDocument = {
-  document_type: string;
-  file_name: string;
-  id: string;
-  reviewed: boolean;
-  signedUrl: string | null;
-  statusLabel: string;
-  uploaded_at: string;
-};
 
 const DOCUMENT_TYPE_OPTIONS = [
   "990",
@@ -45,13 +36,14 @@ export function MinistryDocumentCenter({
   applicationId,
   documents,
   organizationId,
-  readOnly = false,
+  uploadsClosed,
   userId,
 }: {
   applicationId: string | null;
-  documents: ExistingDocument[];
+  documents: MinistryDocument[];
   organizationId: string;
-  readOnly?: boolean;
+  /** SAVE has recorded its decision. The database refuses uploads then too. */
+  uploadsClosed: boolean;
   userId: string;
 }) {
   const router = useRouter();
@@ -77,11 +69,6 @@ export function MinistryDocumentCenter({
   async function handleUpload() {
     if (!applicationId) {
       setMessage("No application is available yet.");
-      return;
-    }
-
-    if (readOnly) {
-      setMessage("Document uploads are disabled in preview mode.");
       return;
     }
 
@@ -120,7 +107,12 @@ export function MinistryDocumentCenter({
         .upload(storagePath, file, STORAGE_UPLOAD_OPTIONS);
 
       if (uploadError) {
-        throw new Error(uploadError.message);
+        // Storage says only that a policy refused the file.
+        throw new Error(
+          /row-level security/i.test(uploadError.message)
+            ? "This document was not accepted. Uploads close when SAVE records its decision: reload this page to see whether they are open."
+            : uploadError.message,
+        );
       }
 
       const { error: insertError } = await db.from("documents").insert({
@@ -255,79 +247,86 @@ export function MinistryDocumentCenter({
         >
           Upload New Document
         </h2>
-        <p className="mt-3 max-w-2xl text-sm leading-7 text-[#4F6357]">
-          {readOnly
-            ? "Preview mode keeps this document center read-only. Uploads are disabled while you preview the ministry experience."
-            : "Upload PDF documents up to 10MB. New files are added to your review record immediately and appear above once saved."}
-        </p>
-
-        <div className="mt-8 grid gap-5 md:grid-cols-[220px,1fr]">
-          <label className="space-y-2 text-sm font-medium text-[#1A4480]">
-            <span>Document type</span>
-            <select
-              className="w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480] outline-none transition focus:border-[#1A4480] focus:ring-2 focus:ring-[#1A4480]/20 disabled:cursor-not-allowed disabled:bg-[#F4EFE4] disabled:text-[#7088A5]"
-              disabled={readOnly}
-              onChange={(event) =>
-                setSelectedType(
-                  event.target.value as (typeof DOCUMENT_TYPE_OPTIONS)[number],
-                )
-              }
-              value={selectedType}
-            >
-              {DOCUMENT_TYPE_OPTIONS.map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="space-y-2 text-sm font-medium text-[#1A4480]">
-            <span>Choose file</span>
-            <input
-              accept=".pdf,application/pdf"
-              className="w-full rounded-2xl border border-dashed border-[#CDBFA3] bg-[#FFFDF8] px-4 py-3 text-sm text-[#4F6357] file:mr-4 file:rounded-full file:border-0 file:bg-[#1A4480] file:px-4 file:py-2 file:font-medium file:text-white disabled:cursor-not-allowed disabled:bg-[#F4EFE4] disabled:text-[#7088A5]"
-              disabled={readOnly}
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              type="file"
-            />
-          </label>
-        </div>
-
-        {progress > 0 ? (
-          <div className="mt-6 space-y-2">
-            <div className="h-3 overflow-hidden rounded-full bg-[#E5DDD0]">
-              <div
-                className="h-full rounded-full bg-[#1A4480] transition-all duration-200"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-            <p className="text-sm text-[#4F6357]">
-              {pending ? "Uploading document..." : "Upload complete."}
-            </p>
-          </div>
-        ) : null}
-
-        {message ? (
-          <div className="mt-6 rounded-2xl border border-[#E6D4A7] bg-[#FFF8E8] px-4 py-3 text-sm text-[#6C5A2F]">
-            {message}
-          </div>
-        ) : null}
-
-        <div className="mt-8">
-          <Button
-            className="min-w-[180px] bg-[#1A4480] text-white hover:bg-[#2A5FA0]"
-            disabled={pending || readOnly}
-            onClick={() => void handleUpload()}
-            type="button"
+        {uploadsClosed ? (
+          <p
+            className="mt-3 max-w-2xl text-sm leading-7 text-[#4F6357]"
+            data-uploads-closed=""
           >
-            {pending
-              ? "Uploading..."
-              : readOnly
-                ? "Preview only"
-                : "Upload document"}
-          </Button>
-        </div>
+            Uploads are closed because SAVE has recorded its decision. The
+            documents you shared stay on record above. If SAVE needs anything
+            more, your reviewer will reopen uploads and tell you.
+          </p>
+        ) : (
+          <>
+            <p className="mt-3 max-w-2xl text-sm leading-7 text-[#4F6357]">
+              Upload PDF documents up to 10MB. New files are added to your
+              review record immediately and appear above once saved.
+            </p>
+
+            <div className="mt-8 grid gap-5 md:grid-cols-[220px,1fr]">
+              <label className="space-y-2 text-sm font-medium text-[#1A4480]">
+                <span>Document type</span>
+                <select
+                  className="w-full rounded-2xl border border-[#D8D1C3] bg-[#FFFDF8] px-4 py-3 text-[#1A4480] outline-none transition focus:border-[#1A4480] focus:ring-2 focus:ring-[#1A4480]/20 disabled:cursor-not-allowed disabled:bg-[#F4EFE4] disabled:text-[#7088A5]"
+                  onChange={(event) =>
+                    setSelectedType(
+                      event.target
+                        .value as (typeof DOCUMENT_TYPE_OPTIONS)[number],
+                    )
+                  }
+                  value={selectedType}
+                >
+                  {DOCUMENT_TYPE_OPTIONS.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="space-y-2 text-sm font-medium text-[#1A4480]">
+                <span>Choose file</span>
+                <input
+                  accept=".pdf,application/pdf"
+                  className="w-full rounded-2xl border border-dashed border-[#CDBFA3] bg-[#FFFDF8] px-4 py-3 text-sm text-[#4F6357] file:mr-4 file:rounded-full file:border-0 file:bg-[#1A4480] file:px-4 file:py-2 file:font-medium file:text-white disabled:cursor-not-allowed disabled:bg-[#F4EFE4] disabled:text-[#7088A5]"
+                  onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                  type="file"
+                />
+              </label>
+            </div>
+
+            {progress > 0 ? (
+              <div className="mt-6 space-y-2">
+                <div className="h-3 overflow-hidden rounded-full bg-[#E5DDD0]">
+                  <div
+                    className="h-full rounded-full bg-[#1A4480] transition-all duration-200"
+                    style={{ width: `${progress}%` }}
+                  />
+                </div>
+                <p className="text-sm text-[#4F6357]">
+                  {pending ? "Uploading document..." : "Upload complete."}
+                </p>
+              </div>
+            ) : null}
+
+            {message ? (
+              <div className="mt-6 rounded-2xl border border-[#E6D4A7] bg-[#FFF8E8] px-4 py-3 text-sm text-[#6C5A2F]">
+                {message}
+              </div>
+            ) : null}
+
+            <div className="mt-8">
+              <Button
+                className="min-w-[180px] bg-[#1A4480] text-white hover:bg-[#2A5FA0]"
+                disabled={pending}
+                onClick={() => void handleUpload()}
+                type="button"
+              >
+                {pending ? "Uploading..." : "Upload document"}
+              </Button>
+            </div>
+          </>
+        )}
       </section>
     </div>
   );

@@ -7,14 +7,20 @@ import {
   getVoiceAlignmentProgress,
   type AssessmentStagePosition,
 } from "@/lib/assessment-stages";
-import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
-import { revokeBriefApprovalForMaterialChange } from "@/lib/brief-approval";
+import {
+  AssessmentChangeError,
+  changeAssessment,
+  revalidateAssessment,
+  toAssessmentChangeError,
+} from "@/lib/assessment-change";
+import { toActorIdentity } from "@/lib/attribution";
+import { sortChecks, withRecord } from "@/lib/brief-document-inputs";
 import {
   getVoiceAlignmentSummary,
   type VoiceAlignmentSummary,
 } from "@/lib/voice-alignment";
-import { buildStatusUpdate } from "@/lib/cycle-year";
-import { requireClearDeclaration } from "@/lib/declarations";
+import { resolveCycleYear } from "@/lib/cycle-year";
+import { takeDeclaration } from "@/lib/declarations";
 import { isEvaluationStalled } from "@/lib/evaluation-run";
 import {
   SCORE_RANGE_FILTERS,
@@ -24,7 +30,6 @@ import {
 import { CATEGORY_MAX_POINTS, parseScoreOverride } from "@/lib/score-override";
 import {
   assertInquirySubmitted,
-  isBlockedInquiryTransition,
   planInquiryAction,
   type InquiryAction,
 } from "@/lib/inquiry-workflow";
@@ -52,7 +57,6 @@ import type {
   ScoreComponent,
 } from "@/lib/supabase/types";
 
-type ApplicationStatus = Applications["status"];
 type FlagSeverity = RiskFlag["severity"];
 
 export type ReviewerOption = {
@@ -105,7 +109,6 @@ export type ApplicationDetailData = {
   briefApproverEmail: string | null;
   documents: Array<
     Document & {
-      signedUrl: string | null;
       uploadedByEmail: string | null;
     }
   >;
@@ -267,13 +270,6 @@ function matchesFlagSeverity(severity: FlagSeverity | null, filter?: string) {
 
   return severity === filter;
 }
-
-/**
- * Statuses that only SAVE's formal decision may set. `hard_stop` is excluded:
- * it is a scoring outcome the pipeline records, not a judgement a person makes
- * in this form.
- */
-export const DECISION_OWNED_STATUSES = new Set(["approved", "declined"]);
 
 export function getStatusLabel(status: string) {
   return status
@@ -527,21 +523,17 @@ export async function getDashboardData(
     admin.from("vetting_responses").select("application_id, submitted_at"),
     admin
       .from("voice_alignment_summaries")
-      .select("application_id, status")
-      .order("generated_at", { ascending: true }),
+      .select("application_id, confirmed_status"),
     admin
       .from("donor_briefs")
       .select("application_id, approved_by, published")
       .order("generated_at", { ascending: true }),
   ]);
-  // Oldest first, so the latest row for an application is the one kept.
   const voiceAlignmentStatusMap = new Map(
-    (
-      (voiceAlignmentRows ?? []) as Array<{
-        application_id: string;
-        status: string;
-      }>
-    ).map((row) => [row.application_id, row.status]),
+    (voiceAlignmentRows ?? []).map((row) => [
+      row.application_id,
+      row.confirmed_status,
+    ]),
   );
   const briefMap = new Map(
     (
@@ -792,22 +784,6 @@ export async function getApplicationDetail(
     ...(resolvedBrief?.approved_by ? [resolvedBrief.approved_by] : []),
   ]);
 
-  const signedDocuments = await Promise.all(
-    resolvedDocuments.map(async (document) => {
-      const { data } = await admin.storage
-        .from("ministry-documents")
-        .createSignedUrl(document.storage_path, 60 * 30);
-
-      return {
-        ...document,
-        signedUrl: data?.signedUrl ?? null,
-        uploadedByEmail: document.uploaded_by
-          ? (actorEmailMap.get(document.uploaded_by) ?? null)
-          : null,
-      };
-    }),
-  );
-
   const scoreSummary = {
     doctrine: latestScore?.doctrine_score ?? 0,
     external: latestScore?.external_trust_score ?? 0,
@@ -828,7 +804,12 @@ export async function getApplicationDetail(
     briefApproverEmail: resolvedBrief?.approved_by
       ? (actorEmailMap.get(resolvedBrief.approved_by) ?? null)
       : null,
-    documents: signedDocuments,
+    documents: resolvedDocuments.map((document) => ({
+      ...document,
+      uploadedByEmail: document.uploaded_by
+        ? (actorEmailMap.get(document.uploaded_by) ?? null)
+        : null,
+    })),
     externalChecks: [
       ...resolvedExternalChecks,
       ...EXTERNAL_CHECK_SOURCES.filter(
@@ -905,87 +886,40 @@ export async function getApplicationDetail(
   };
 }
 
-async function getLatestScoreOrThrow(applicationId: string) {
-  const admin = createAdminClient();
-  const { data: scores } = await admin
-    .from("scores")
-    .select("*")
-    .eq("application_id", applicationId)
-    .order("calculated_at", { ascending: false })
-    .limit(1);
-  const score = ((scores ?? []) as Score[])[0];
+/** The signed-in staff member, as the database functions record them. */
+async function requireStaffActor() {
+  const { profile, user } = await requireReviewerMutationAccess();
 
-  if (!score) {
-    throw new Error("No score found for this application.");
-  }
-
-  return score;
+  return { actor: toActorIdentity(user, profile), profile, user };
 }
 
-function revalidateReviewPaths(applicationId: string) {
-  revalidatePath("/dashboard");
-  revalidatePath(`/applications/${applicationId}`);
-}
-
+/**
+ * Moves an application between assessment stages by hand. The inquiry stage is
+ * left only through the inquiry actions, and a decision is recorded only by
+ * the decision action: the database refuses both here, whatever a form offers.
+ */
 export async function updateApplicationStatus(params: {
   applicationId: string;
-  status: ApplicationStatus;
+  /** The status the person was looking at. */
+  expectedStatus: unknown;
+  status: unknown;
 }) {
-  await requireReviewerMutationAccess();
+  const { actor } = await requireStaffActor();
   const admin = createAdminClient();
-  const db = admin;
+  const text = (value: unknown) => (typeof value === "string" ? value : "");
+  const status = text(params.status);
 
-  // Advancing an inquiry into assessment is the one transition that assigns the
-  // SAVE assessment cycle year. Reading the current value first means an
-  // application that already carries one keeps it through every later status
-  // change, including a re-advance or a status correction.
-  const { data: existingApplication } = await admin
-    .from("applications")
-    .select("cycle_year")
-    .eq("id", params.applicationId)
-    .maybeSingle();
-
-  const existingCycleYear =
-    (existingApplication as Pick<Applications, "cycle_year"> | null)
-      ?.cycle_year ?? null;
-
-  // An inquiry leaves its stage through the inquiry actions, never by picking a
-  // later status here — `inquiry_approved` is the required gateway into
-  // assessment. Enforced server-side, so hiding options is not what protects it.
-  const { data: statusRow } = await admin
-    .from("applications")
-    .select("status")
-    .eq("id", params.applicationId)
-    .maybeSingle();
-  const currentStatus =
-    (statusRow as Pick<Applications, "status"> | null)?.status ?? null;
-
-  if (isBlockedInquiryTransition(currentStatus, params.status)) {
-    throw new Error(
-      "An inquiry must be approved before it can move into assessment. Use the inquiry actions to approve, request more information, or decline.",
-    );
-  }
-
-  // `approved` and `declined` are outcomes of SAVE's formal decision, not
-  // stages a reviewer moves through. They are written by the decision action,
-  // which requires an independently approved brief and an administrator. A
-  // dropdown must not be able to stand in for that.
-  if (DECISION_OWNED_STATUSES.has(params.status)) {
-    throw new Error(
-      "Approving or declining an assessment is a formal SAVE decision, not a status change. Record it in the decision section, which requires an approved donor brief.",
-    );
-  }
-
-  const { error } = await db
-    .from("applications")
-    .update(buildStatusUpdate(params.status, existingCycleYear))
-    .eq("id", params.applicationId);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  revalidateReviewPaths(params.applicationId);
+  await changeAssessment(admin, params.applicationId, (inputs) => ({
+    call: (plan) =>
+      admin.rpc("application_set_status", {
+        p_actor: actor,
+        p_application_id: params.applicationId,
+        p_expected_status: text(params.expectedStatus),
+        p_plan: plan,
+        p_status: status,
+      }),
+    inputs: withRecord(inputs, { application_status: status }),
+  }));
 }
 
 /**
@@ -1000,216 +934,192 @@ export async function recordInquiryDecision(params: {
   ministryMessage?: string | null;
   staffNote?: string | null;
 }) {
-  const { profile, user } = await requireReviewerMutationAccess();
+  const { actor, profile, user } = await requireStaffActor();
   const admin = createAdminClient();
-  const db = admin;
-
   const { data: application } = await admin
     .from("applications")
-    .select("cycle_year, status")
+    .select("status, inquiry_responses(submitted_at)")
     .eq("id", params.applicationId)
     .maybeSingle();
-  const resolvedApplication = application as Pick<
-    Applications,
-    "cycle_year" | "status"
-  > | null;
 
-  if (!resolvedApplication) {
-    throw new Error("This application could not be found.");
+  if (!application) {
+    throw new AssessmentChangeError(
+      "This application could not be found.",
+      404,
+    );
   }
 
   // Throws with a reviewer-readable message when the action does not apply.
-  const plan = planInquiryAction(resolvedApplication.status, params.action, {
+  const plan = planInquiryAction(application.status, params.action, {
     ministryMessage: params.ministryMessage,
     staffNote: params.staffNote,
   });
 
   // Nothing to decide until the ministry has actually submitted its inquiry.
-  const { data: inquiry, error: inquiryError } = await admin
-    .from("inquiry_responses")
-    .select("submitted_at")
-    .eq("application_id", params.applicationId)
-    .maybeSingle();
-
-  if (inquiryError) {
-    throw new Error(inquiryError.message);
-  }
-
-  assertInquirySubmitted(
-    (inquiry as { submitted_at: string | null } | null)?.submitted_at,
-  );
+  assertInquirySubmitted(application.inquiry_responses?.submitted_at);
 
   // Approving the inquiry opens the assessment: the assessment lead declares
   // any conflict of interest first, every time.
-  if (params.action === "approve") {
-    await requireClearDeclaration({
-      admin,
-      applicationId: params.applicationId,
-      applicationStatus: resolvedApplication.status,
-      declaration: params.declaration,
-      everyTime: true,
-      profile,
-      role: "assessment_lead",
-      stage: "inquiry_approval",
-      user,
-    });
-  }
+  const declaration =
+    params.action === "approve"
+      ? await takeDeclaration({
+          admin,
+          applicationId: params.applicationId,
+          declaration: params.declaration,
+          profile,
+          required: true,
+          role: "assessment_lead",
+          stage: "inquiry_approval",
+          user,
+        })
+      : null;
 
-  const { error: statusError } = await db
-    .from("applications")
-    .update(buildStatusUpdate(plan.status, resolvedApplication.cycle_year))
-    .eq("id", params.applicationId);
-
-  if (statusError) {
-    throw new Error(statusError.message);
-  }
-
-  const { error: eventError } = await db.from("inquiry_events").insert({
-    actor_id: user.id,
-    actor_snapshot_email: toActorIdentity(user, profile).email,
-    actor_snapshot_id: user.id,
-    actor_snapshot_name: toActorIdentity(user, profile).name,
-    application_id: params.applicationId,
-    kind: plan.eventKind,
-    ministry_message: plan.ministryMessage,
-    staff_note: plan.staffNote,
-  });
-
-  if (eventError) {
-    throw new Error(eventError.message);
-  }
+  await changeAssessment(admin, params.applicationId, (inputs) => ({
+    call: (briefPlan) =>
+      admin.rpc("inquiry_decide", {
+        p_action: params.action,
+        p_actor: actor,
+        p_application_id: params.applicationId,
+        p_cycle_year: resolveCycleYear(),
+        p_declaration: declaration,
+        p_ministry_message: plan.ministryMessage,
+        p_plan: briefPlan,
+        p_staff_note: plan.staffNote,
+      }),
+    inputs: withRecord(inputs, {
+      application_status: plan.status,
+      inquiry_approved:
+        inputs.record.inquiry_approved || params.action === "approve",
+    }),
+  }));
 
   revalidatePath("/portal");
-  revalidateReviewPaths(params.applicationId);
 }
 
 export async function assignReviewer(params: {
   applicationId: string;
-  reviewerId: string;
+  reviewerId: unknown;
 }) {
-  await requireReviewerMutationAccess();
-  const admin = createAdminClient();
-  const db = admin;
-  const { data: application } = await admin
-    .from("applications")
-    .select("organization_id")
-    .eq("id", params.applicationId)
-    .maybeSingle();
-
-  const organizationId = (
-    application as Pick<Applications, "organization_id"> | null
-  )?.organization_id;
-
-  if (!organizationId) {
-    throw new Error("Application organization could not be found.");
-  }
-
-  const { error } = await db
-    .from("organizations")
-    .update({ assigned_reviewer_id: params.reviewerId })
-    .eq("id", organizationId);
+  const { actor } = await requireStaffActor();
+  const { error } = await createAdminClient().rpc(
+    "application_assign_reviewer",
+    {
+      p_actor: actor,
+      p_application_id: params.applicationId,
+      p_reviewer_id:
+        typeof params.reviewerId === "string" ? params.reviewerId : "",
+    },
+  );
 
   if (error) {
-    throw new Error(error.message);
+    throw toAssessmentChangeError(error);
   }
 
-  revalidateReviewPaths(params.applicationId);
+  revalidateAssessment(params.applicationId);
 }
 
+/**
+ * Replaces the engine's figure for one category (decision M-2). The reason and
+ * the figure it replaces stay in the history, and any approval is withdrawn.
+ */
 export async function overrideCategoryScore(params: {
   applicationId: string;
   category: unknown;
-  note: string;
+  note: unknown;
   score: unknown;
 }) {
-  const { profile, user } = await requireReviewerMutationAccess();
-  // Checked here, on the server, rather than trusted from the form: every
-  // caller (route, server action) reaches the database through this function.
+  const { actor } = await requireStaffActor();
   const { category, score } = parseScoreOverride(params);
   const admin = createAdminClient();
-  const db = admin;
-  const latestScore = await getLatestScoreOrThrow(params.applicationId);
 
-  const fieldMap = {
-    doctrine: "doctrine_score",
-    external: "external_trust_score",
-    financial: "financial_score",
-    fruit: "fruit_score",
-    governance: "governance_score",
-    leadership: "leadership_score",
-  } as const;
-  const scoreField = fieldMap[category];
-  const currentTotals = {
-    doctrine: latestScore.doctrine_score ?? 0,
-    external: latestScore.external_trust_score ?? 0,
-    financial: latestScore.financial_score ?? 0,
-    fruit: latestScore.fruit_score ?? 0,
-    governance: latestScore.governance_score ?? 0,
-    leadership: latestScore.leadership_score ?? 0,
-  };
-  currentTotals[category] = score;
-
-  // Withdraw any approval FIRST, atomically with its history event. If that
-  // fails, the change below is not made; if the change then fails, the Brief
-  // is merely withdrawn, which is the safe side.
-  // A score override moves the composite, which informs the recommendation
-  // level, so it is a material change: any standing second-reviewer
-  // approval is revoked and must be sought again.
-  await revokeBriefApprovalForMaterialChange(
-    params.applicationId,
-    `the ${category} score is being overridden`,
-  );
-
-  const { error } = await db
-    .from("scores")
-    .update({
-      [scoreField]: score,
-      override_by: user.id,
-      ...buildActorSnapshot("override", toActorIdentity(user, profile)),
-      override_notes: `[${category}] ${params.note}`,
-      total_score:
-        currentTotals.leadership +
-        currentTotals.doctrine +
-        currentTotals.governance +
-        currentTotals.financial +
-        currentTotals.fruit +
-        currentTotals.external,
-    })
-    .eq("id", latestScore.id);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  revalidateReviewPaths(params.applicationId);
+  await changeAssessment(admin, params.applicationId, () => ({
+    call: (plan) =>
+      admin.rpc("assessment_override_score", {
+        p_actor: actor,
+        p_application_id: params.applicationId,
+        p_category: category,
+        p_plan: plan,
+        p_reason: typeof params.note === "string" ? params.note : "",
+        p_score: score,
+      }),
+  }));
 }
 
 export async function resolveRiskFlag(params: {
   applicationId: string;
   flagId: string;
-  resolutionNotes: string;
+  resolutionNotes: unknown;
 }) {
-  const { profile, user } = await requireReviewerMutationAccess();
+  const { actor } = await requireStaffActor();
   const admin = createAdminClient();
-  const db = admin;
 
-  const { error } = await db
-    .from("risk_flags")
-    .update({
-      resolution_notes: params.resolutionNotes,
-      resolved: true,
-      resolved_at: new Date().toISOString(),
-      resolved_by: user.id,
-      ...buildActorSnapshot("resolved", toActorIdentity(user, profile)),
-    })
-    .eq("id", params.flagId)
-    .eq("application_id", params.applicationId);
+  await changeAssessment(admin, params.applicationId, (inputs) => ({
+    call: (plan) =>
+      admin.rpc("assessment_resolve_flag", {
+        p_actor: actor,
+        p_application_id: params.applicationId,
+        p_flag_id: params.flagId,
+        p_note:
+          typeof params.resolutionNotes === "string"
+            ? params.resolutionNotes
+            : "",
+        p_plan: plan,
+      }),
+    inputs: withRecord(inputs, { open_flags: inputs.record.open_flags - 1 }),
+  }));
+}
 
-  if (error) {
-    throw new Error(error.message);
+/** Long enough for the browser to follow the link, and no longer. */
+const DOCUMENT_LINK_SECONDS = 60;
+
+/**
+ * A link to one of the ministry's documents, for the reviewer who asked for
+ * it. The opening is recorded first: if it cannot be, there is no link.
+ */
+export async function openDocument(params: {
+  applicationId: string;
+  documentId: string;
+}) {
+  const { actor } = await requireStaffActor();
+  const admin = createAdminClient();
+  const { data: document } = await admin
+    .from("documents")
+    .select("id, document_type, file_name, storage_path")
+    .eq("id", params.documentId)
+    .eq("application_id", params.applicationId)
+    .maybeSingle();
+
+  if (!document) {
+    throw new AssessmentChangeError("That document could not be found.", 404);
   }
 
-  revalidateReviewPaths(params.applicationId);
+  const { error } = await admin.rpc("staff_record_access", {
+    p_action: "document_opened",
+    p_actor: actor,
+    p_application_id: params.applicationId,
+    p_details: {
+      document_id: document.id,
+      document_type: document.document_type,
+      file_name: document.file_name,
+    },
+  });
+
+  if (error) {
+    throw toAssessmentChangeError(error);
+  }
+
+  const { data: link } = await admin.storage
+    .from("ministry-documents")
+    .createSignedUrl(document.storage_path, DOCUMENT_LINK_SECONDS);
+
+  if (!link?.signedUrl) {
+    throw new AssessmentChangeError(
+      "The file could not be found in SAVE's storage.",
+      404,
+    );
+  }
+
+  return link.signedUrl;
 }
 
 export async function markDocumentReviewed(params: {
@@ -1217,112 +1127,113 @@ export async function markDocumentReviewed(params: {
   documentId: string;
   reviewed: boolean;
 }) {
-  const { profile, user } = await requireReviewerMutationAccess();
+  const { actor } = await requireStaffActor();
   const admin = createAdminClient();
-  const db = admin;
 
-  const { error } = await db
-    .from("documents")
-    .update({
-      reviewed: params.reviewed,
-      reviewer_id: params.reviewed ? user.id : null,
-      // Un-reviewing clears the attribution too: it records who reviewed the
-      // document, and after this nobody has.
-      ...(params.reviewed
-        ? buildActorSnapshot("reviewer", toActorIdentity(user, profile))
-        : {
-            reviewer_actor_email: null,
-            reviewer_actor_id: null,
-            reviewer_actor_name: null,
-          }),
-    })
-    .eq("id", params.documentId)
-    .eq("application_id", params.applicationId);
+  await changeAssessment(admin, params.applicationId, async (inputs) => {
+    const { data: document } = await admin
+      .from("documents")
+      .select("reviewed")
+      .eq("id", params.documentId)
+      .eq("application_id", params.applicationId)
+      .maybeSingle();
+    const changes = document && document.reviewed !== params.reviewed;
 
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  revalidateReviewPaths(params.applicationId);
+    return {
+      call: (plan) =>
+        admin.rpc("assessment_review_document", {
+          p_actor: actor,
+          p_application_id: params.applicationId,
+          p_document_id: params.documentId,
+          p_plan: plan,
+          p_reviewed: params.reviewed,
+        }),
+      inputs: changes
+        ? withRecord(inputs, {
+            unreviewed_documents:
+              inputs.record.unreviewed_documents + (params.reviewed ? -1 : 1),
+          })
+        : inputs,
+    };
+  });
 }
 
+/** The results staff may record for an external check. */
+const CHECK_STATUSES = new Set([
+  "pending",
+  "pass",
+  "flag",
+  "fail",
+  "not_applicable",
+]);
+
+/**
+ * Records what a reviewer found for one external check: on the check named, or
+ * else on the newest one from the same source, or else as a new check.
+ */
 export async function saveExternalCheck(params: {
   applicationId: string;
   checkId?: string;
   note?: string;
-  rawResult?: Database["public"]["Tables"]["external_checks"]["Row"]["raw_result"];
   scoreImpact?: number | null;
-  source: string;
-  status: string;
-  summary: string;
+  source: unknown;
+  status: unknown;
+  summary: unknown;
 }) {
-  const { profile, user } = await requireReviewerMutationAccess();
-  const admin = createAdminClient();
-  const db = admin;
-  const { data: existing } = await admin
-    .from("external_checks")
-    .select("*")
-    .eq("application_id", params.applicationId)
-    .eq(params.checkId ? "id" : "source", params.checkId ?? params.source)
-    .order("checked_at", { ascending: false })
-    .limit(1);
-  const existingRow = ((existing ?? []) as ExternalCheck[])[0] ?? null;
-  const existingRawResult =
-    existingRow?.raw_result &&
-    typeof existingRow.raw_result === "object" &&
-    !Array.isArray(existingRow.raw_result)
-      ? (existingRow.raw_result as Record<string, unknown>)
-      : {};
+  const { actor } = await requireStaffActor();
+  const source = typeof params.source === "string" ? params.source.trim() : "";
+  const status = typeof params.status === "string" ? params.status : "";
 
-  const payload: Database["public"]["Tables"]["external_checks"]["Insert"] = {
-    application_id: params.applicationId,
-    checked_at: new Date().toISOString(),
-    checked_by: user.id,
-    ...buildActorSnapshot("checked", toActorIdentity(user, profile)),
-    raw_result: {
-      ...existingRawResult,
-      ...(params.rawResult &&
-      typeof params.rawResult === "object" &&
-      !Array.isArray(params.rawResult)
-        ? params.rawResult
-        : {}),
-      ...(params.note?.trim()
-        ? {
-            reviewer_override: {
-              note: params.note.trim(),
-              overridden_at: new Date().toISOString(),
-              overridden_by: user.id,
-            },
-          }
-        : {}),
-    },
-    score_impact: params.scoreImpact ?? null,
-    source: params.source,
-    status: params.status,
-    summary: params.summary,
-  };
-
-  // Withdraw any approval FIRST, atomically with its history event. If that
-  // fails, the change below is not made; if the change then fails, the Brief
-  // is merely withdrawn, which is the safe side.
-  // External Signals on a published Brief come from these checks, so a
-  // changed check after approval is a material change (review item N23).
-  await revokeBriefApprovalForMaterialChange(
-    params.applicationId,
-    `the ${params.source} external check is being changed`,
-  );
-
-  const query = existingRow?.id
-    ? db.from("external_checks").update(payload).eq("id", existingRow.id)
-    : db.from("external_checks").insert(payload);
-
-  const { error } = await query;
-
-  if (error) {
-    throw new Error(error.message);
+  if (!source || !CHECK_STATUSES.has(status)) {
+    throw new Error("A check needs its source and one of the listed results.");
   }
 
-  revalidateReviewPaths(params.applicationId);
+  const admin = createAdminClient();
+
+  await changeAssessment(admin, params.applicationId, (inputs) => {
+    const existing = inputs.checks.find((check) =>
+      params.checkId ? check.id === params.checkId : check.source === source,
+    );
+
+    if (params.checkId && !existing) {
+      throw new AssessmentChangeError("That check could not be found.", 404);
+    }
+
+    const id = existing?.id ?? crypto.randomUUID();
+    const checkedAt = new Date().toISOString();
+
+    return {
+      call: (plan) =>
+        admin.rpc("assessment_save_check", {
+          p_actor: actor,
+          p_application_id: params.applicationId,
+          p_check: {
+            checked_at: checkedAt,
+            id,
+            note: params.note ?? null,
+            score_impact: params.scoreImpact ?? null,
+            source,
+            status,
+            summary: typeof params.summary === "string" ? params.summary : null,
+          },
+          p_plan: plan,
+        }),
+      inputs: {
+        ...inputs,
+        checks: sortChecks([
+          ...inputs.checks.filter((check) => check.id !== id),
+          {
+            checked_at: checkedAt,
+            id,
+            raw_status: existing?.raw_status ?? null,
+            recorded_by_reviewer: true,
+            source,
+            status,
+          },
+        ]),
+      },
+    };
+  });
 }
 
 export async function createReviewerNote(params: {
@@ -1332,27 +1243,22 @@ export async function createReviewerNote(params: {
    * ministry. Defaulting to internal keeps an unconsidered note private.
    */
   ministryFacing?: boolean;
-  note: string;
-  section: string;
+  note: unknown;
+  section?: unknown;
 }) {
-  const { profile, user } = await requireReviewerMutationAccess();
+  const { actor } = await requireStaffActor();
   const admin = createAdminClient();
-  const db = admin;
 
-  const { error } = await db.from("reviewer_notes").insert({
-    application_id: params.applicationId,
-    is_internal: params.ministryFacing !== true,
-    note: params.note,
-    reviewer_id: user.id,
-    section: params.section,
-    // The note outlives the reviewer: the live id resolves them today, the
-    // snapshot says who wrote it once they have gone.
-    ...buildActorSnapshot("reviewer", toActorIdentity(user, profile)),
-  });
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  revalidateReviewPaths(params.applicationId);
+  await changeAssessment(admin, params.applicationId, (inputs) => ({
+    call: (plan) =>
+      admin.rpc("assessment_add_note", {
+        p_actor: actor,
+        p_application_id: params.applicationId,
+        p_ministry_facing: params.ministryFacing === true,
+        p_note: typeof params.note === "string" ? params.note : "",
+        p_plan: plan,
+        p_section: typeof params.section === "string" ? params.section : null,
+      }),
+    inputs: withRecord(inputs, { notes: inputs.record.notes + 1 }),
+  }));
 }

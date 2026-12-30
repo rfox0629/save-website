@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import {
@@ -25,11 +26,23 @@ import {
   Textarea,
   formatDate,
 } from "@/components/save/primitives";
-import { RECOMMENDATION_LEVELS, type BriefFormData } from "@/lib/brief-shared";
+import type { BriefWording } from "@/lib/brief-document-inputs";
+import type { BriefApprovalBasis } from "@/lib/brief-review";
+import {
+  BRIEF_FIELD_LABEL,
+  getBriefChanges,
+  mergeBriefWording,
+  RECOMMENDATION_LEVELS,
+  toBriefFormData,
+  toBriefWording,
+  type BriefField,
+  type BriefFormData,
+} from "@/lib/brief-shared";
 import {
   buildDonorBriefDocument,
   type BriefDocumentContext,
 } from "@/lib/donor-brief-view";
+import { needsJustification } from "@/lib/recommendation-thresholds";
 
 /**
  * The SAVE Brief editor.
@@ -40,33 +53,67 @@ import {
  * understands why publishing is unavailable. The author declares any conflict
  * of interest before first saving the Brief's wording, and whoever publishes
  * declares before publishing.
+ *
+ * Saving sends the wording the author started from. If a colleague has saved
+ * the Brief since, nothing is overwritten and nothing typed here is lost: the
+ * editor takes over what only the colleague changed, and asks about the rest.
  */
 
+type SaveAction = "publish" | "save" | "unpublish";
+
 type SaveResult = {
+  /** With a 409: the wording as it is saved now, and who saved it. */
+  current?: BriefWording | null;
   error?: string;
-  published?: boolean;
-  public_slug?: string | null;
   public_url?: string | null;
   revocation?: { message: string } | null;
+  updatedAt?: string | null;
+  updatedBy?: string;
+  wording?: BriefWording;
+};
+
+type Collision = {
+  adopted: BriefField[];
+  at: string | null;
+  by: string;
+  conflicts: BriefField[];
+  saved: BriefWording;
+};
+
+const DEMONSTRATION_MESSAGE: Record<SaveAction, string> = {
+  publish:
+    "Simulated: the Brief would now be published to donors. Nothing was saved or published.",
+  save: "Simulated: the draft would now be saved. Nothing was saved.",
+  unpublish:
+    "Simulated: the Brief would now be unpublished. Nothing was saved.",
+};
+
+const DONE_MESSAGE: Record<SaveAction, string> = {
+  publish: "Donor brief published.",
+  save: "Draft saved.",
+  unpublish: "Donor brief unpublished.",
 };
 
 export function BriefEditor({
   applicationId,
   approvedAt,
-  approvedByEmail,
+  approvedBy,
+  basis,
   context,
   demonstration,
   hasAuthorDeclaration = false,
-  initialData,
   initialGeneratedAt,
   initialPublicUrl,
+  initialWording,
   isAuthor,
   reviewHref,
   voiceAlignmentDraft = null,
 }: {
   applicationId: string;
   approvedAt: string | null;
-  approvedByEmail: string | null;
+  approvedBy: string | null;
+  /** The score the level is read against (decision M-2). */
+  basis?: Pick<BriefApprovalBasis, "hard_stop" | "indicated_level" | "score">;
   /**
    * Set only by the public preview. Saving and publishing are simulated in
    * the browser: nothing is sent to the server, and "publishing" links to the
@@ -77,16 +124,20 @@ export function BriefEditor({
   context: BriefDocumentContext | null;
   /** The signed-in person already declared, as this Brief's author. */
   hasAuthorDeclaration?: boolean;
-  initialData: BriefFormData;
   initialGeneratedAt: string | null;
   initialPublicUrl: string | null;
+  /** The wording exactly as stored: null before the first draft. */
+  initialWording: BriefWording | null;
   isAuthor: boolean;
   /** The second reviewer's screen, with the version history. */
   reviewHref?: string;
   /** The AI Voice Alignment insight, offered as a starting point only. */
   voiceAlignmentDraft?: string | null;
 }) {
-  const [form, setForm] = useState(initialData);
+  const router = useRouter();
+  const [form, setForm] = useState(() => toBriefFormData(initialWording));
+  const [saved, setSaved] = useState(initialWording);
+  const [collision, setCollision] = useState<Collision | null>(null);
   const [publicUrl, setPublicUrl] = useState(initialPublicUrl);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -98,7 +149,12 @@ export function BriefEditor({
     useState<DeclarationState>(EMPTY_DECLARATION);
   const [authorDeclared, setAuthorDeclared] = useState(hasAuthorDeclaration);
   const generatedAt = initialGeneratedAt ?? new Date().toISOString();
-  const isPublished = Boolean(publicUrl) || form.published;
+  const isPublished = Boolean(publicUrl);
+  const unsaved = getBriefChanges(saved, form).length > 0;
+  const justify =
+    basis !== undefined &&
+    form.recommendation_level !== null &&
+    needsJustification(form.recommendation_level, basis);
   const approved = Boolean(approvedAt);
   const needsAuthorDeclaration = !demonstration && !authorDeclared;
 
@@ -112,6 +168,7 @@ export function BriefEditor({
             headline: form.headline,
             include_voice_alignment: form.include_voice_alignment,
             ministry_description: form.ministry_description,
+            rationale: form.rationale,
             recommendation_level: form.recommendation_level,
             voice_alignment_statement: form.voice_alignment_statement,
           })
@@ -119,53 +176,40 @@ export function BriefEditor({
     [context, form, generatedAt],
   );
 
-  async function saveBrief(publishedOverride?: boolean) {
+  async function send(action: SaveAction) {
     setPending(true);
     setMessage(null);
     setError(null);
     setCopyMessage(null);
 
-    const published =
-      typeof publishedOverride === "boolean"
-        ? publishedOverride
-        : form.published;
-
     if (demonstration) {
-      setForm((current) => ({ ...current, published }));
-      setPublicUrl(published ? demonstration.publishedHref : null);
+      if (action !== "save") {
+        setPublicUrl(action === "publish" ? demonstration.publishedHref : null);
+      }
       setMessage(
         demonstration.quiet
-          ? publishedOverride === true
-            ? "Donor brief published."
-            : publishedOverride === false
-              ? "Donor brief unpublished."
-              : "Draft saved."
-          : publishedOverride === true
-            ? "Simulated: the Brief would now be published to donors. Nothing was saved or published."
-            : publishedOverride === false
-              ? "Simulated: the Brief would now be unpublished. Nothing was saved."
-              : "Simulated: the draft would now be saved. Nothing was saved.",
+          ? DONE_MESSAGE[action]
+          : DEMONSTRATION_MESSAGE[action],
       );
       setPending(false);
       return;
     }
 
-    const isPublishing = publishedOverride === true;
-    const declaration = isPublishing
-      ? isDeclarationComplete(publishDeclaration)
+    const wording = toBriefWording(form);
+    const declaration =
+      action === "publish"
         ? declarationPayload(publishDeclaration)
-        : undefined
-      : needsAuthorDeclaration && isDeclarationComplete(authorDeclaration)
-        ? declarationPayload(authorDeclaration)
-        : undefined;
+        : action === "save" && isDeclarationComplete(authorDeclaration)
+          ? declarationPayload(authorDeclaration)
+          : undefined;
 
     try {
       const response = await fetch("/api/brief", {
         body: JSON.stringify({
+          action,
           application_id: applicationId,
-          ...form,
           declaration,
-          published,
+          ...(action === "save" ? { expected: saved, wording } : {}),
         }),
         headers: {
           "Content-Type": "application/json",
@@ -175,34 +219,41 @@ export function BriefEditor({
       const result = (await response.json()) as SaveResult;
 
       if (!response.ok) {
+        if (response.status === 409 && result.current) {
+          const { adopted, conflicts, ...merged } = mergeBriefWording({
+            base: saved,
+            mine: wording,
+            saved: result.current,
+          });
+
+          setForm(toBriefFormData(merged.wording));
+          setSaved(result.current);
+          setCollision({
+            adopted,
+            at: result.updatedAt ?? null,
+            by: result.updatedBy ?? "A SAVE reviewer",
+            conflicts,
+            saved: result.current,
+          });
+          router.refresh();
+        }
+
         throw new Error(result.error ?? "Unable to save brief.");
+      }
+
+      if (action === "save") {
+        setSaved(result.wording ?? wording);
+        setCollision(null);
+        if (declaration) setAuthorDeclared(true);
+      } else {
+        setPublishDeclaration(EMPTY_DECLARATION);
       }
 
       // The server decides what is live: an edit to a published brief's
       // donor-facing content revokes its approval and takes it down.
-      const isLive = result.published ?? published;
-
-      if (!isPublishing && declaration) {
-        setAuthorDeclared(true);
-      }
-      if (isPublishing) {
-        setPublishDeclaration(EMPTY_DECLARATION);
-      }
-
-      setForm((current) => ({
-        ...current,
-        published: isLive,
-      }));
       setPublicUrl(result.public_url ?? null);
-      setMessage(
-        result.revocation
-          ? result.revocation.message
-          : publishedOverride === true
-            ? "Donor brief published."
-            : publishedOverride === false
-              ? "Donor brief unpublished."
-              : "Draft saved.",
-      );
+      setMessage(result.revocation?.message ?? DONE_MESSAGE[action]);
+      router.refresh();
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : "Unable to save brief.",
@@ -301,23 +352,49 @@ export function BriefEditor({
               />
             </Field>
 
-            <Field label="Recommendation level" required>
+            <Field
+              help={basis ? describeScore(basis) : undefined}
+              label="Recommendation level"
+              required
+            >
               <Select
                 onChange={(event) =>
                   setForm((current) => ({
                     ...current,
-                    recommendation_level: event.target
-                      .value as BriefFormData["recommendation_level"],
+                    recommendation_level: (event.target.value ||
+                      null) as BriefFormData["recommendation_level"],
                   }))
                 }
-                value={form.recommendation_level}
+                value={form.recommendation_level ?? ""}
               >
+                <option value="">Choose a level</option>
                 {RECOMMENDATION_LEVELS.map((level) => (
                   <option key={level} value={level}>
                     {level}
                   </option>
                 ))}
               </Select>
+            </Field>
+
+            <Field
+              help={
+                justify
+                  ? "This level is not the one the score indicates, so explain why in at least 20 characters. Donors read this, and the second reviewer approves it."
+                  : "Donors read this below the level. Left empty, they read SAVE's standard sentence for the level."
+              }
+              label="Recommendation rationale"
+              required={justify}
+            >
+              <Textarea
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    rationale: event.target.value,
+                  }))
+                }
+                rows={4}
+                value={form.rationale}
+              />
             </Field>
           </CardBody>
         </Card>
@@ -486,7 +563,7 @@ export function BriefEditor({
           <CardBody className="space-y-5">
             {approved ? (
               <Callout title="Approved for donors" tone="sage">
-                Approved by {approvedByEmail ?? "another reviewer"} on{" "}
+                Approved by {approvedBy ?? "another reviewer"} on{" "}
                 {formatDate(approvedAt)}. Publishing is available.
               </Callout>
             ) : (
@@ -530,6 +607,32 @@ export function BriefEditor({
               </div>
             ) : null}
 
+            {collision ? (
+              <CollisionNotice
+                collision={collision}
+                onUseSaved={(field) => {
+                  setForm(
+                    toBriefFormData({
+                      ...toBriefWording(form),
+                      [field]: collision.saved[field],
+                    }),
+                  );
+                  setCollision({
+                    ...collision,
+                    adopted: [...collision.adopted, field],
+                    conflicts: collision.conflicts.filter(
+                      (item) => item !== field,
+                    ),
+                  });
+                }}
+              />
+            ) : null}
+            {approved && !isPublished && unsaved ? (
+              <p className="text-caption text-clay-700">
+                You have unsaved changes. Publishing never carries an edit: save
+                first, and a second reviewer approves the new version.
+              </p>
+            ) : null}
             {message ? (
               <p className="text-caption text-sage-700">{message}</p>
             ) : null}
@@ -549,7 +652,7 @@ export function BriefEditor({
                   (needsAuthorDeclaration &&
                     !isDeclarationComplete(authorDeclaration))
                 }
-                onClick={() => void saveBrief()}
+                onClick={() => void send("save")}
                 size="sm"
                 variant="secondary"
               >
@@ -585,7 +688,7 @@ export function BriefEditor({
                   </Btn>
                   <Btn
                     disabled={pending}
-                    onClick={() => void saveBrief(false)}
+                    onClick={() => void send("unpublish")}
                     size="sm"
                     variant="danger"
                   >
@@ -598,9 +701,9 @@ export function BriefEditor({
                     pending ||
                     !approved ||
                     (!demonstration &&
-                      !isDeclarationComplete(publishDeclaration))
+                      (unsaved || !isDeclarationComplete(publishDeclaration)))
                   }
-                  onClick={() => void saveBrief(true)}
+                  onClick={() => void send("publish")}
                   size="sm"
                 >
                   {pending ? "Publishing…" : "Publish to donors"}
@@ -629,5 +732,75 @@ export function BriefEditor({
         </Card>
       </aside>
     </div>
+  );
+}
+
+function describeScore({
+  hard_stop,
+  indicated_level,
+  score,
+}: Pick<BriefApprovalBasis, "hard_stop" | "indicated_level" | "score">) {
+  if (!indicated_level) {
+    return "There is no valid score yet, so any level needs your reasons below.";
+  }
+
+  return hard_stop
+    ? `The score is ${score} out of 100 with a hard stop, which indicates Not Recommended. It informs your judgment; it does not decide.`
+    : `The score is ${score} out of 100, which indicates ${indicated_level}. It informs your judgment; it does not decide.`;
+}
+
+function describeSaved(value: BriefWording[BriefField]) {
+  if (typeof value === "boolean") return value ? "Included" : "Not included";
+  const text = Array.isArray(value) ? value.join("\n") : value;
+  return text?.trim() ? text : "(empty)";
+}
+
+/** What a colleague saved while this person was editing. */
+function CollisionNotice({
+  collision,
+  onUseSaved,
+}: {
+  collision: Collision;
+  onUseSaved: (field: BriefField) => void;
+}) {
+  const { adopted, at, by, conflicts, saved } = collision;
+
+  return (
+    <Callout
+      title={`${by} saved this Brief${at ? ` on ${formatDate(at)}` : ""} while you were editing`}
+      tone="clay"
+    >
+      <div className="space-y-3" data-brief-collision="">
+        <p>
+          Nothing of yours was saved or lost: your text is still in the form.
+        </p>
+        {adopted.length > 0 ? (
+          <p>
+            Now in the form from the saved Brief:{" "}
+            {adopted.map((field) => BRIEF_FIELD_LABEL[field]).join(", ")}.
+          </p>
+        ) : null}
+        {conflicts.map((field) => (
+          <div key={field}>
+            <p>
+              You both changed the {BRIEF_FIELD_LABEL[field]}. The form has
+              yours. The saved version is:
+            </p>
+            <blockquote className="mt-1.5 whitespace-pre-wrap border-l-2 border-hairline-strong pl-3">
+              {describeSaved(saved[field])}
+            </blockquote>
+            <Btn
+              className="mt-2"
+              onClick={() => onUseSaved(field)}
+              size="sm"
+              variant="secondary"
+            >
+              Use the saved {BRIEF_FIELD_LABEL[field]}
+            </Btn>
+          </div>
+        ))}
+        <p>Read the form through, then save again.</p>
+      </div>
+    </Callout>
   );
 }

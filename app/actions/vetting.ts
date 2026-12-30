@@ -11,7 +11,6 @@ import type {
   Applications,
   Document as DocumentRow,
   InquiryResponse,
-  Organizations,
   VettingResponse,
 } from "@/lib/supabase/types";
 import { getViewerContext } from "@/lib/view-mode";
@@ -174,7 +173,9 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
       .maybeSingle(),
     supabase
       .from("organizations")
-      .select("*")
+      .select(
+        "legal_name, dba_name, ein, year_founded, state_of_incorporation, entity_type, primary_focus, countries, geographic_scope, website_url",
+      )
       .eq("id", organizationId)
       .maybeSingle(),
   ]);
@@ -194,7 +195,7 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
   ] = reads;
   const inquiryContext = buildInquiryContext({
     inquiry: inquiry as InquiryResponse | null,
-    organization: organization as Organizations | null,
+    organization,
     vetting: vetting as VettingResponse | null,
   });
 

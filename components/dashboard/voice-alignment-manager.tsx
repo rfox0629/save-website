@@ -16,21 +16,29 @@ import {
   EmptyState,
   Field,
   Input,
+  Select,
+  Textarea,
   formatDate,
 } from "@/components/save/primitives";
+import {
+  ErrorText,
+  isReason,
+  postJson,
+  REASON_HELP,
+  useAction,
+} from "@/components/dashboard/workspace-actions";
 import { AiTag } from "@/components/save/evidence";
 import type {
-  VoiceAlignmentInsight,
+  StoredVoiceAlignmentInsight,
+  VoiceAlignmentFinding,
   VoiceAlignmentSummary,
 } from "@/lib/voice-alignment";
 
 /**
  * Voice alignment — collecting what the people around a ministry actually say.
  *
- * Restyled onto the approved SAVE design system in Phase B Stage 4. Every
- * behaviour is preserved from the original manager: the same invite endpoints,
- * the same synthesis endpoint and its insufficient-data handling, the same
- * invite copy, and the same clipboard helpers. Only the interface changed.
+ * The AI compares the responses and suggests a status. It is a finding only
+ * once a reviewer has read the synthesis and confirmed what it shows (P-2).
  */
 
 type VoiceAlignmentManagerProps = {
@@ -43,34 +51,22 @@ type VoiceAlignmentManagerProps = {
 type RequestType = "external" | "internal";
 type SummaryState = "generated" | "insufficient_data";
 
-async function postJson(url: string, body: Record<string, unknown> = {}) {
-  const response = await fetch(url, {
-    body: JSON.stringify(body),
-    headers: {
-      "Content-Type": "application/json",
-    },
-    method: "POST",
-  });
-  const data = (await response.json().catch(() => ({}))) as {
-    error?: string;
-    inviteUrl?: string;
-    minimums?: {
-      external: number;
-      internal: number;
-    };
-    state?: SummaryState;
+type SummaryResponse = {
+  minimums?: {
+    external: number;
+    internal: number;
   };
+  state?: SummaryState;
+};
 
-  if (!response.ok) {
-    throw new Error(data.error ?? "Request failed.");
-  }
+const FINDINGS: VoiceAlignmentFinding[] = [
+  "aligned",
+  "partially_aligned",
+  "misaligned",
+  "insufficient_data",
+];
 
-  return data;
-}
-
-function getAlignmentTone(
-  status: VoiceAlignmentInsight["alignment_status"],
-): BadgeTone {
+function getAlignmentTone(status: VoiceAlignmentFinding): BadgeTone {
   switch (status) {
     case "aligned":
       return "sage";
@@ -83,9 +79,7 @@ function getAlignmentTone(
   }
 }
 
-function formatAlignmentStatus(
-  status: VoiceAlignmentInsight["alignment_status"],
-) {
+function formatAlignmentStatus(status: VoiceAlignmentFinding) {
   return status
     .split("_")
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
@@ -219,7 +213,7 @@ function RequestForm({
     setMessage(null);
 
     try {
-      const result = await postJson(
+      const result = await postJson<{ inviteUrl?: string }>(
         `/api/applications/${applicationId}/voice-alignment/requests`,
         {
           relationship,
@@ -551,7 +545,7 @@ function AlignmentSummaryCard({
     setInsufficientMessage(null);
 
     try {
-      const result = await postJson(
+      const result = await postJson<SummaryResponse>(
         `/api/applications/${applicationId}/voice-alignment/summary`,
       );
 
@@ -614,8 +608,8 @@ function AlignmentSummaryCard({
         {stored ? (
           <>
             <div className="flex flex-wrap items-center gap-2.5">
-              <Badge tone={getAlignmentTone(stored.status)}>
-                {formatAlignmentStatus(stored.status)}
+              <Badge tone="neutral">
+                AI suggestion: {formatAlignmentStatus(stored.status)}
               </Badge>
               <span className="save-numeric text-caption text-ink-400">
                 Generated {formatDate(stored.generatedAt)}
@@ -655,6 +649,8 @@ function AlignmentSummaryCard({
                 items={stored.summary.follow_up_questions}
               />
             </div>
+
+            <ConfirmStatusForm applicationId={applicationId} stored={stored} />
           </>
         ) : (
           <EmptyState
@@ -664,6 +660,103 @@ function AlignmentSummaryCard({
         )}
       </CardBody>
     </Card>
+  );
+}
+
+/** A reviewer's own conclusion: only this is SAVE's finding (P-2). */
+function ConfirmStatusForm({
+  applicationId,
+  stored,
+}: {
+  applicationId: string;
+  stored: StoredVoiceAlignmentInsight;
+}) {
+  const { error, pending, run } = useAction();
+  const [status, setStatus] = useState("");
+  const [note, setNote] = useState("");
+  const { confirmation } = stored;
+  const differs = status !== "" && status !== stored.status;
+
+  return (
+    <div className="space-y-4 border-t border-hairline pt-5">
+      {confirmation?.isCurrent ? (
+        <Callout
+          title={
+            <span className="flex flex-wrap items-center gap-2.5">
+              Confirmed status
+              <Badge tone={getAlignmentTone(confirmation.status)}>
+                {formatAlignmentStatus(confirmation.status)}
+              </Badge>
+            </span>
+          }
+          tone="sage"
+        >
+          Confirmed by {confirmation.by} on {formatDate(confirmation.at)}.
+          {confirmation.note ? ` “${confirmation.note}”` : ""}
+        </Callout>
+      ) : (
+        <Callout title="Not confirmed by a reviewer yet" tone="clay">
+          {confirmation
+            ? `${confirmation.by} confirmed ${formatAlignmentStatus(confirmation.status)} for an earlier synthesis. Read this one and confirm the status again.`
+            : "The status above is the AI's suggestion, not a finding. Read the synthesis and confirm what the responses show. Disagreement is not by itself evidence of wrongdoing."}
+        </Callout>
+      )}
+
+      <div className="grid gap-4 md:grid-cols-[220px_1fr]">
+        <Field label="Status you confirm" required>
+          <Select
+            onChange={(event) => setStatus(event.target.value)}
+            value={status}
+          >
+            <option value="">Choose a status</option>
+            {FINDINGS.map((finding) => (
+              <option key={finding} value={finding}>
+                {formatAlignmentStatus(finding)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          help={
+            differs
+              ? `Required because it differs from the AI suggestion. ${REASON_HELP}`
+              : "Optional. Never quote or name a respondent."
+          }
+          label="Why"
+          required={differs}
+        >
+          <Textarea
+            onChange={(event) => setNote(event.target.value)}
+            rows={2}
+            value={note}
+          />
+        </Field>
+      </div>
+      <div>
+        <Btn
+          disabled={pending || !status || (differs && !isReason(note))}
+          onClick={async () => {
+            const ok = await run(
+              () =>
+                postJson(
+                  `/api/applications/${applicationId}/voice-alignment/summary`,
+                  { generated_at: stored.generatedAt, note, status },
+                  "PATCH",
+                ),
+              "Unable to confirm the status.",
+            );
+            if (ok) {
+              setStatus("");
+              setNote("");
+            }
+          }}
+          size="sm"
+        >
+          {pending ? "Saving…" : "Confirm status"}
+        </Btn>
+        <ErrorText>{error}</ErrorText>
+      </div>
+    </div>
   );
 }
 

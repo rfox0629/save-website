@@ -10,14 +10,32 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getViewerContext } from "@/lib/view-mode";
 import type {
   Applications,
-  Document,
   DonorBrief,
   Organizations,
   Profile,
 } from "@/lib/supabase/types";
 
+/** A ministry's own document, as its portal shows it. */
+export type MinistryDocument = {
+  document_type: string;
+  file_name: string;
+  id: string;
+  reviewed: boolean;
+  signedUrl: string | null;
+  statusLabel: string;
+  uploaded_at: string;
+};
+
+/** What the portal shows a ministry about its own assessment. */
 export type MinistryPortalContext = {
-  application: Applications | null;
+  application: Pick<
+    Applications,
+    | "decision_notes"
+    | "findings_shared_at"
+    | "id"
+    | "organization_id"
+    | "status"
+  > | null;
   canPreview: boolean;
   currentViewMode: "admin" | "donor" | "ministry";
   /**
@@ -42,17 +60,14 @@ export type MinistryPortalContext = {
    * then `submittedAt` stays null until it is submitted.
    */
   inquiry: { submittedAt: string | null } | null;
-  documents: Array<
-    Document & {
-      signedUrl: string | null;
-      statusLabel: string;
-    }
-  >;
-  organization: Organizations;
-  publishedBrief: DonorBrief | null;
+  documents: MinistryDocument[];
+  organization: Pick<Organizations, "id" | "legal_name">;
+  publishedBrief: Pick<DonorBrief, "slug"> | null;
   /** Where the application stands in the five stages (M-9). */
   stage: AssessmentStagePosition;
   realRole: Profile["role"] | null;
+  /** SAVE has decided, and no reviewer has reopened evidence collection (M-11). */
+  uploadsClosed: boolean;
   userId: string;
 };
 
@@ -76,45 +91,28 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
   }
 
   const admin = createAdminClient();
-  const [
-    { data: organization },
-    { data: application },
-    { data: publishedBrief },
-  ] = await Promise.all([
+  const [{ data: organization }, { data: application }] = await Promise.all([
     admin
       .from("organizations")
-      .select("*")
-      .eq("id", viewer.organizationId!)
+      .select("id, legal_name")
+      .eq("id", viewer.organizationId)
       .maybeSingle(),
     admin
       .from("applications")
-      .select("*")
-      .eq("organization_id", viewer.organizationId!)
+      .select(
+        "id, organization_id, status, decision, decision_notes, evidence_reopened_at, findings_shared_at",
+      )
+      .eq("organization_id", viewer.organizationId)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle(),
-    admin
-      .from("donor_briefs")
-      .select("*")
-      .eq("published", true)
-      .order("generated_at", { ascending: false }),
   ]);
 
-  const resolvedOrganization = organization as Organizations | null;
-
-  if (!resolvedOrganization) {
+  if (!organization) {
     redirect("/dashboard");
   }
 
-  const resolvedApplication = application as Applications | null;
-  const resolvedPublishedBriefs = (publishedBrief ?? []) as DonorBrief[];
-  const briefForApplication = resolvedApplication
-    ? (resolvedPublishedBriefs.find(
-        (brief) => brief.application_id === resolvedApplication.id,
-      ) ?? null)
-    : null;
-
-  if (!resolvedApplication) {
+  if (!application) {
     return {
       application: null,
       canPreview: viewer.canPreview,
@@ -123,10 +121,11 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
       inquiry: null,
       latestInquiryDecline: null,
       latestInquiryRequest: null,
-      organization: resolvedOrganization,
+      organization,
       publishedBrief: null,
       realRole: viewer.realRole,
       stage: getAssessmentStage({ status: null }),
+      uploadsClosed: false,
       userId: viewer.userId,
     };
   }
@@ -137,13 +136,14 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
     { data: inquiryRequest },
     { data: inquiryDecline },
     { data: inquiryResponse },
-    { data: voiceAlignmentRow },
-    { data: briefRow },
+    { data: voiceAlignment },
+    { data: brief },
+    { data: documents },
   ] = await Promise.all([
     admin
       .from("inquiry_events")
       .select("ministry_message, occurred_at")
-      .eq("application_id", resolvedApplication.id)
+      .eq("application_id", application.id)
       .eq("kind", "more_info_requested")
       .order("occurred_at", { ascending: false })
       .limit(1)
@@ -151,7 +151,7 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
     admin
       .from("inquiry_events")
       .select("ministry_message, occurred_at")
-      .eq("application_id", resolvedApplication.id)
+      .eq("application_id", application.id)
       .eq("kind", "rejected")
       .order("occurred_at", { ascending: false })
       .limit(1)
@@ -159,91 +159,73 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
     admin
       .from("inquiry_responses")
       .select("submitted_at")
-      .eq("application_id", resolvedApplication.id)
+      .eq("application_id", application.id)
       .maybeSingle(),
     // Progress facts only, for the stage indicator: nothing of the Voice
     // Alignment synthesis or the Brief's wording is read here.
     admin
       .from("voice_alignment_summaries")
-      .select("status")
-      .eq("application_id", resolvedApplication.id)
-      .order("generated_at", { ascending: false })
-      .limit(1)
+      .select("confirmed_status")
+      .eq("application_id", application.id)
       .maybeSingle(),
     admin
       .from("donor_briefs")
-      .select("approved_by, published")
-      .eq("application_id", resolvedApplication.id)
-      .order("generated_at", { ascending: false })
-      .limit(1)
+      .select("approved_by, published, slug")
+      .eq("application_id", application.id)
       .maybeSingle(),
+    admin
+      .from("documents")
+      .select(
+        "id, document_type, file_name, reviewed, storage_path, uploaded_at",
+      )
+      .eq("application_id", application.id)
+      .order("uploaded_at", { ascending: false }),
   ]);
-
-  const stage = getAssessmentStage({
-    brief: getBriefProgress(
-      briefRow as Pick<DonorBrief, "approved_by" | "published"> | null,
-    ),
-    status: resolvedApplication.status,
-    voiceAlignment: getVoiceAlignmentProgress(
-      (voiceAlignmentRow as { status: string } | null)?.status,
-    ),
-  });
-
-  type MinistryFacingEvent = {
-    ministry_message: string | null;
-    occurred_at: string;
-  } | null;
-  const resolvedInquiryRequest = inquiryRequest as MinistryFacingEvent;
-  const resolvedInquiryDecline = inquiryDecline as MinistryFacingEvent;
-
-  const { data: documents } = await admin
-    .from("documents")
-    .select("*")
-    .eq("application_id", resolvedApplication.id)
-    .order("uploaded_at", { ascending: false });
-  const resolvedDocuments = (documents ?? []) as Document[];
-
-  const signedDocuments = await Promise.all(
-    resolvedDocuments.map(async (document) => {
-      const { data } = await admin.storage
-        .from("ministry-documents")
-        .createSignedUrl(document.storage_path, 60 * 30);
-
-      return {
-        ...document,
-        signedUrl: data?.signedUrl ?? null,
-        statusLabel: document.reviewed ? "Reviewed" : "Pending Review",
-      };
-    }),
-  );
+  const { decision, evidence_reopened_at: reopenedAt, ...shown } = application;
 
   return {
-    application: resolvedApplication,
+    application: shown,
     canPreview: viewer.canPreview,
     currentViewMode: viewer.currentViewMode,
-    documents: signedDocuments,
+    documents: await Promise.all(
+      (documents ?? []).map(async ({ storage_path: path, ...document }) => {
+        const { data: link } = await admin.storage
+          .from("ministry-documents")
+          .createSignedUrl(path, 60 * 30);
+
+        return {
+          ...document,
+          signedUrl: link?.signedUrl ?? null,
+          statusLabel: document.reviewed ? "Reviewed" : "Pending Review",
+        };
+      }),
+    ),
     inquiry: inquiryResponse
+      ? { submittedAt: inquiryResponse.submitted_at }
+      : null,
+    latestInquiryDecline: inquiryDecline
       ? {
-          submittedAt: (inquiryResponse as { submitted_at: string | null })
-            .submitted_at,
+          message: inquiryDecline.ministry_message,
+          occurredAt: inquiryDecline.occurred_at,
         }
       : null,
-    latestInquiryDecline: resolvedInquiryDecline
+    latestInquiryRequest: inquiryRequest
       ? {
-          message: resolvedInquiryDecline.ministry_message,
-          occurredAt: resolvedInquiryDecline.occurred_at,
+          message: inquiryRequest.ministry_message,
+          occurredAt: inquiryRequest.occurred_at,
         }
       : null,
-    latestInquiryRequest: resolvedInquiryRequest
-      ? {
-          message: resolvedInquiryRequest.ministry_message,
-          occurredAt: resolvedInquiryRequest.occurred_at,
-        }
-      : null,
-    organization: resolvedOrganization,
-    publishedBrief: briefForApplication,
+    organization,
+    publishedBrief: brief?.published ? { slug: brief.slug } : null,
     realRole: viewer.realRole,
-    stage,
+    stage: getAssessmentStage({
+      brief: getBriefProgress(brief),
+      status: application.status,
+      voiceAlignment: getVoiceAlignmentProgress(
+        voiceAlignment?.confirmed_status,
+      ),
+    }),
+    uploadsClosed: decision !== null && reopenedAt === null,
     userId: viewer.userId,
   };
 }

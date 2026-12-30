@@ -1,13 +1,12 @@
 import "server-only";
 
+import type { CheckRow } from "@/lib/external/check-row";
 import {
   fetchPublicPage,
   PublicFetchError,
   type PublicFetchOptions,
   toWebsiteUrl,
 } from "@/lib/external/public-fetch";
-import { createAdminClient } from "@/lib/supabase/admin";
-import type { Database } from "@/lib/supabase/types";
 
 const DOCTRINAL_TERMS = [
   "statement of faith",
@@ -24,20 +23,18 @@ const FINANCIAL_TERMS = [
 ] as const;
 const STAFF_TERMS = ["staff", "team", "leadership", "board"] as const;
 
-type WebsiteCheckResult = {
+type TermsFound = {
   doctrinal_found: boolean;
   financial_found: boolean;
   gospel_found: boolean;
   staff_found: boolean;
-  status: "fail" | "flag" | "pass";
-  summary: string;
 };
 
 function containsAnyTerm(haystack: string, terms: readonly string[]) {
   return terms.some((term) => haystack.includes(term));
 }
 
-function buildSummary(result: Omit<WebsiteCheckResult, "status" | "summary">) {
+function buildSummary(result: TermsFound) {
   const found: string[] = [];
   const missing: string[] = [];
 
@@ -62,52 +59,32 @@ const NOT_PUBLIC_SUMMARY =
 
 export async function checkWebsite(
   websiteUrl: string,
-  applicationId: string,
   // Tests only: lets a local server stand in for a public website.
   fetchOptions?: PublicFetchOptions,
-): Promise<WebsiteCheckResult> {
-  const admin = createAdminClient();
-  const db = admin;
-  const normalizedUrl = toWebsiteUrl(websiteUrl);
-
-  await db
-    .from("external_checks")
-    .delete()
-    .eq("application_id", applicationId)
-    .eq("source", "website");
-
-  const recordFlag = async (
+): Promise<CheckRow[]> {
+  const url = toWebsiteUrl(websiteUrl);
+  const flagged = (
     summary: string,
-    rawResult: Record<string, string | number | boolean>,
-  ): Promise<WebsiteCheckResult> => {
-    await db.from("external_checks").insert({
-      application_id: applicationId,
-      raw_result: { url: normalizedUrl, ...rawResult },
+    detail: Record<string, string | number>,
+  ): CheckRow[] => [
+    {
+      raw_result: { url, ...detail },
       score_impact: null,
       source: "website",
       status: "flag",
       summary,
-    } satisfies Database["public"]["Tables"]["external_checks"]["Insert"]);
-
-    return {
-      doctrinal_found: false,
-      financial_found: false,
-      gospel_found: false,
-      staff_found: false,
-      status: "flag",
-      summary,
-    };
-  };
+    },
+  ];
 
   // The address is the ministry's own input: only a public website is ever
   // fetched (see lib/external/public-fetch.ts).
   let page: Awaited<ReturnType<typeof fetchPublicPage>>;
 
   try {
-    page = await fetchPublicPage(normalizedUrl, fetchOptions);
+    page = await fetchPublicPage(url, fetchOptions);
   } catch (error) {
     if (error instanceof PublicFetchError) {
-      return recordFlag(
+      return flagged(
         error.reason === "not_public" || error.reason === "invalid_url"
           ? NOT_PUBLIC_SUMMARY
           : UNREACHABLE_SUMMARY,
@@ -115,54 +92,32 @@ export async function checkWebsite(
       );
     }
 
-    return recordFlag(UNREACHABLE_SUMMARY, { reason: "network" });
+    return flagged(UNREACHABLE_SUMMARY, { reason: "network" });
   }
 
   if (!page.ok) {
-    return recordFlag(UNREACHABLE_SUMMARY, { status: page.status });
+    return flagged(UNREACHABLE_SUMMARY, { status: page.status });
   }
 
-  const lowerHtml = page.body.toLowerCase();
-  const doctrinal_found = containsAnyTerm(lowerHtml, DOCTRINAL_TERMS);
-  const gospel_found = containsAnyTerm(lowerHtml, GOSPEL_TERMS);
-  const financial_found = containsAnyTerm(lowerHtml, FINANCIAL_TERMS);
-  const staff_found = containsAnyTerm(lowerHtml, STAFF_TERMS);
-
-  const status = !gospel_found
-    ? "fail"
-    : gospel_found && doctrinal_found && staff_found
-      ? "pass"
-      : "flag";
-  const summary = buildSummary({
-    doctrinal_found,
-    financial_found,
-    gospel_found,
-    staff_found,
-  });
-
-  await db.from("external_checks").insert({
-    application_id: applicationId,
-    raw_result: {
-      checks: {
-        doctrinal_found,
-        financial_found,
-        gospel_found,
-        staff_found,
-      },
-      url: normalizedUrl,
-    },
-    score_impact: null,
-    source: "website",
-    status,
-    summary,
-  } satisfies Database["public"]["Tables"]["external_checks"]["Insert"]);
-
-  return {
-    doctrinal_found,
-    financial_found,
-    gospel_found,
-    staff_found,
-    status,
-    summary,
+  const html = page.body.toLowerCase();
+  const found: TermsFound = {
+    doctrinal_found: containsAnyTerm(html, DOCTRINAL_TERMS),
+    financial_found: containsAnyTerm(html, FINANCIAL_TERMS),
+    gospel_found: containsAnyTerm(html, GOSPEL_TERMS),
+    staff_found: containsAnyTerm(html, STAFF_TERMS),
   };
+
+  return [
+    {
+      raw_result: { checks: found, url },
+      score_impact: null,
+      source: "website",
+      status: !found.gospel_found
+        ? "fail"
+        : found.doctrinal_found && found.staff_found
+          ? "pass"
+          : "flag",
+      summary: buildSummary(found),
+    },
+  ];
 }

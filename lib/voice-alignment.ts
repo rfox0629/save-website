@@ -1,17 +1,17 @@
-import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
 import "server-only";
 
 import { headers } from "next/headers";
 import { z } from "zod";
 
+import { ForbiddenError } from "@/lib/access-error";
 import { completeJson, extractJsonObject } from "@/lib/ai/openai";
+import {
+  changeAssessment,
+  toAssessmentChangeError,
+} from "@/lib/assessment-change";
+import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
 import { isClearOfConflict } from "@/lib/declarations";
 import { requireReviewerMutationAccess } from "@/lib/review";
-import {
-  buildLiveBriefDocument,
-  getLatestBriefVersion,
-  recordVoiceAlignmentSummaryAtomically,
-} from "@/lib/brief-versions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   getInviteState,
@@ -22,7 +22,6 @@ import {
 import type {
   Applications,
   Database,
-  DonorBrief,
   Json,
   Organizations,
   VoiceAlignmentRequest,
@@ -178,14 +177,26 @@ export type BoardOversightAnswer = {
 /** What board members said about challenging leadership (M-6). */
 export type BoardOversight = {
   answerCount: number;
-  /** Null when this reader has not declared themselves free of conflict. */
-  answers: BoardOversightAnswer[] | null;
+  /** This reader has declared themselves free of conflict. */
+  mayReadAnswers: boolean;
 };
 
+export type VoiceAlignmentFinding = VoiceAlignmentInsight["alignment_status"];
+
 export type StoredVoiceAlignmentInsight = {
+  /** What a reviewer confirmed the responses show (P-2). */
+  confirmation: {
+    at: string;
+    by: string;
+    /** False once a newer synthesis stands in place of the one confirmed. */
+    isCurrent: boolean;
+    note: string | null;
+    status: VoiceAlignmentFinding;
+  } | null;
   generatedAt: string;
   id: string;
-  status: VoiceAlignmentInsight["alignment_status"];
+  /** The AI's suggestion. It is a finding only once a reviewer confirms it. */
+  status: VoiceAlignmentFinding;
   summary: VoiceAlignmentInsight;
 };
 
@@ -379,7 +390,21 @@ function parseStoredAlignmentSummary(
 
   try {
     return {
-      generatedAt: record.generated_at,
+      confirmation:
+        record.confirmed_status && record.confirmed_at
+          ? {
+              at: record.confirmed_at,
+              by:
+                record.confirmed_actor_name ??
+                record.confirmed_actor_email ??
+                "A SAVE reviewer",
+              isCurrent: record.confirmed_generated_at === record.generated_at,
+              note: record.confirmed_note,
+              status: record.confirmed_status as VoiceAlignmentFinding,
+            }
+          : null,
+      // As the database compares it when the status is confirmed.
+      generatedAt: new Date(record.generated_at).toISOString(),
       id: record.id,
       status: record.status,
       summary: voiceAlignmentInsightSchema.parse(record.summary),
@@ -498,25 +523,20 @@ export async function getVoiceAlignmentSummary(
 }
 
 /**
- * Board members' answers, for reviewers to compare with the leadership's own.
- * A member's answer may be about a leader who also works with SAVE, so it is
- * returned only to someone clear of any conflict on this assessment; anyone
- * else learns how many answered, and no more.
+ * How many board members answered, and whether this person may open what they
+ * said. The answers themselves are read only on request (readBoardAnswers).
  */
 export async function getBoardOversight(
   applicationId: string,
   userId: string | null,
 ): Promise<BoardOversight> {
   const admin = createAdminClient();
-  const [{ data, error }, clear] = await Promise.all([
+  const [{ count, error }, mayReadAnswers] = await Promise.all([
     admin
       .from("voice_alignment_responses")
-      .select(
-        "id, respondent_name, role_relationship, board_oversight_rating, board_oversight_explanation, submitted_at",
-      )
+      .select("id", { count: "exact", head: true })
       .eq("application_id", applicationId)
-      .eq("is_board_member", true)
-      .order("submitted_at", { ascending: true }),
+      .eq("is_board_member", true),
     userId ? isClearOfConflict(admin, applicationId, userId) : false,
   ]);
 
@@ -524,19 +544,59 @@ export async function getBoardOversight(
     throw new Error("The board members' answers could not be read.");
   }
 
-  return {
-    answerCount: data.length,
-    answers: clear
-      ? data.map((answer) => ({
-          explanation: answer.board_oversight_explanation ?? "",
-          id: answer.id,
-          name: answer.respondent_name,
-          rating: answer.board_oversight_rating ?? 0,
-          role: answer.role_relationship,
-          submittedAt: answer.submitted_at,
-        }))
-      : null,
-  };
+  return { answerCount: count ?? 0, mayReadAnswers };
+}
+
+/**
+ * Board members' answers, for reviewers to compare with the leadership's own.
+ * A member's answer may be about a leader who also works with SAVE, so it is
+ * returned only to someone clear of any conflict on this assessment, and only
+ * once the history shows that they opened it.
+ */
+export async function readBoardAnswers(
+  applicationId: string,
+): Promise<BoardOversightAnswer[]> {
+  const { profile, user } = await requireReviewerMutationAccess();
+  const admin = createAdminClient();
+
+  if (!(await isClearOfConflict(admin, applicationId, user.id))) {
+    throw new ForbiddenError(
+      "Individual answers are shown only to staff who have declared no conflict of interest on this assessment.",
+    );
+  }
+
+  const { data, error } = await admin
+    .from("voice_alignment_responses")
+    .select(
+      "id, respondent_name, role_relationship, board_oversight_rating, board_oversight_explanation, submitted_at",
+    )
+    .eq("application_id", applicationId)
+    .eq("is_board_member", true)
+    .order("submitted_at", { ascending: true });
+
+  if (error) {
+    throw new Error("The board members' answers could not be read.");
+  }
+
+  const { error: recordError } = await admin.rpc("staff_record_access", {
+    p_action: "voice_alignment_responses_viewed",
+    p_actor: toActorIdentity(user, profile),
+    p_application_id: applicationId,
+    p_details: { board_answers: data.length },
+  });
+
+  if (recordError) {
+    throw toAssessmentChangeError(recordError);
+  }
+
+  return data.map((answer) => ({
+    explanation: answer.board_oversight_explanation ?? "",
+    id: answer.id,
+    name: answer.respondent_name,
+    rating: answer.board_oversight_rating ?? 0,
+    role: answer.role_relationship,
+    submittedAt: answer.submitted_at,
+  }));
 }
 
 export async function createVoiceAlignmentRequest(
@@ -743,6 +803,12 @@ export async function submitVoiceAlignmentResponse(
   return { success: true };
 }
 
+/**
+ * Asks the AI for a synthesis and saves it, in place of any earlier one (which
+ * stays in the history). It is a staff aid: its status is a suggestion, so
+ * saving it withdraws no approval. A reviewer reads it and confirms what the
+ * responses show (confirmVoiceAlignmentStatus).
+ */
 export async function generateVoiceAlignmentSummary(
   applicationId: string,
 ): Promise<GenerateVoiceAlignmentResult> {
@@ -793,8 +859,24 @@ export async function generateVoiceAlignmentSummary(
     );
   }
 
-  // Nothing is written here: recordVoiceAlignmentSummary saves the synthesis
-  // and withdraws the Brief's approval together, in one transaction.
+  const { error } = await createAdminClient()
+    .from("voice_alignment_summaries")
+    .upsert(
+      {
+        application_id: applicationId,
+        generated_at: new Date().toISOString(),
+        organization_id: application.organization_id,
+        status: summary.alignment_status,
+        summary,
+      },
+      { onConflict: "application_id" },
+    );
+
+  if (error) {
+    console.error("A Voice Alignment synthesis could not be saved", error);
+    throw new Error("The synthesis could not be saved. Try again.");
+  }
+
   return {
     externalCount: externalResponses.length,
     internalCount: internalResponses.length,
@@ -803,85 +885,27 @@ export async function generateVoiceAlignmentSummary(
   };
 }
 
-export type RecordVoiceAlignmentResult = {
-  previousStatus: string | null;
-  revoked: boolean;
-  statusChanged: boolean;
-  wasPublished: boolean;
-};
-
 /**
- * Saves a generated synthesis (USA-380). In ONE database transaction it saves
- * the synthesis, records the Brief version the new status produces, and
- * withdraws the Brief's approval when the status changed (founder decision
- * F-7). If any part fails, none of it is saved, so a changed status can never
- * sit beside an approval that did not see it.
+ * Records what a reviewer concluded the responses show (decision P-2). It is
+ * a material finding: a changed status withdraws a standing approval.
  */
-export async function recordVoiceAlignmentSummary(
+export async function confirmVoiceAlignmentStatus(
   applicationId: string,
-  summary: VoiceAlignmentInsight,
-): Promise<RecordVoiceAlignmentResult> {
-  await requireReviewerMutationAccess();
-
+  input: { generatedAt: unknown; note: unknown; status: unknown },
+) {
+  const { profile, user } = await requireReviewerMutationAccess();
+  const text = (value: unknown) => (typeof value === "string" ? value : "");
   const admin = createAdminClient();
-  const { data: application, error: applicationError } = await admin
-    .from("applications")
-    .select("*")
-    .eq("id", applicationId)
-    .maybeSingle();
 
-  if (applicationError || !application) {
-    throw new Error("Application not found.");
-  }
-
-  const { data: briefRow } = await admin
-    .from("donor_briefs")
-    .select("*")
-    .eq("application_id", applicationId)
-    .order("generated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const brief = briefRow as DonorBrief | null;
-
-  let briefInput: Parameters<
-    typeof recordVoiceAlignmentSummaryAtomically
-  >[0]["brief"] = null;
-
-  if (brief) {
-    const latest = await getLatestBriefVersion(admin, brief.id);
-    const live = await buildLiveBriefDocument(
-      admin,
-      application as Applications,
-      brief,
-      { voiceAlignmentStatus: summary.alignment_status },
-    );
-
-    if (!live) {
-      throw new Error(
-        "The Brief could not be built with the new synthesis, so nothing was saved.",
-      );
-    }
-
-    briefInput = {
-      document: live.document,
-      expectedVersionId: latest?.id ?? null,
-      hash: live.hash,
-      id: brief.id,
-    };
-  }
-
-  const result = await recordVoiceAlignmentSummaryAtomically({
-    admin,
-    applicationId,
-    brief: briefInput,
-    status: summary.alignment_status,
-    summary: summary as unknown as Json,
-  });
-
-  return {
-    previousStatus: result.previousStatus,
-    revoked: result.revoked,
-    statusChanged: result.statusChanged,
-    wasPublished: result.wasPublished,
-  };
+  return changeAssessment(admin, applicationId, () => ({
+    call: (plan) =>
+      admin.rpc("voice_alignment_confirm_status", {
+        p_actor: toActorIdentity(user, profile),
+        p_application_id: applicationId,
+        p_generated_at: text(input.generatedAt),
+        p_note: text(input.note),
+        p_plan: plan,
+        p_status: text(input.status),
+      }),
+  }));
 }

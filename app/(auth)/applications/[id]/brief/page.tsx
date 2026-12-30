@@ -5,7 +5,6 @@ import { StaffShell } from "@/components/dashboard/staff-shell";
 import { Badge, Monogram, PageTitle } from "@/components/save/primitives";
 import { TopBar } from "@/components/save/shell";
 import { getBriefEditorData } from "@/lib/brief";
-import { toBriefFormData } from "@/lib/brief-shared";
 import { getViewerContext } from "@/lib/view-mode";
 
 type BriefEditorPageProps = {
@@ -45,7 +44,7 @@ export default async function ApplicationBriefEditorPage({
             { href: "/dashboard", label: "Queue" },
             {
               href: `/applications/${params.id}`,
-              label: data.org.legal_name,
+              label: data.organizationName,
             },
             { label: "Donor brief" },
           ]}
@@ -60,7 +59,7 @@ export default async function ApplicationBriefEditorPage({
       }
     >
       <div className="flex flex-wrap items-start gap-5">
-        <Monogram name={data.org.legal_name} size="lg" />
+        <Monogram name={data.organizationName} size="lg" />
         <div className="min-w-0 flex-1">
           <PageTitle
             description="What a donor reads first. Written by the reviewer, never by the ministry."
@@ -75,12 +74,17 @@ export default async function ApplicationBriefEditorPage({
         <BriefEditor
           applicationId={params.id}
           approvedAt={data.approvedAt}
-          approvedByEmail={data.approvedByEmail}
+          approvedBy={data.approvedBy}
+          basis={{
+            hard_stop: data.basis.hard_stop,
+            indicated_level: data.basis.indicated_level,
+            score: data.basis.score,
+          }}
           context={data.context}
           hasAuthorDeclaration={data.hasAuthorDeclaration}
-          initialData={toBriefFormData(data.brief)}
           initialGeneratedAt={data.brief?.generated_at ?? null}
           initialPublicUrl={data.publicUrl}
+          initialWording={data.wording}
           isAuthor={data.isAuthor}
           reviewHref={
             data.brief ? `/applications/${params.id}/brief/review` : undefined
