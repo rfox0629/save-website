@@ -7,6 +7,7 @@ import { RUN_START_ATTEMPTS, startEvaluationRun } from "@/lib/evaluation-run";
 import { vettingRunToken } from "@/lib/internal-token";
 import { createClient } from "@/lib/supabase/server";
 import { hasEarlierRiskWording } from "@/lib/risk-disclosures";
+import { describeSaveError } from "@/lib/save-error";
 import type {
   Applications,
   Document as DocumentRow,
@@ -632,7 +633,7 @@ export async function saveVettingDraft(
   );
 
   if (error) {
-    return { error: error.message };
+    return { error: describeSaveError(error) };
   }
 
   return { applicationId: resolvedApplicationId };
@@ -699,7 +700,7 @@ export async function submitVetting(
     .eq("application_id", resolvedApplicationId);
 
   if (vettingError) {
-    return { error: vettingError.message };
+    return { error: describeSaveError(vettingError) };
   }
 
   const { error } = await db
@@ -709,7 +710,7 @@ export async function submitVetting(
     .eq("organization_id", organizationId);
 
   if (error) {
-    return { error: error.message };
+    return { error: describeSaveError(error) };
   }
 
   // The submission is recorded and locked from here on, so a run that cannot

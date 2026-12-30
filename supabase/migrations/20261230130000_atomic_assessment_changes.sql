@@ -3,7 +3,8 @@
 --
 -- What: one function for each thing staff do to an assessment. Each one
 --   1. checks that the person is active SAVE staff, and has not declared a
---      conflict of interest on this assessment;
+--      conflict of interest on this assessment (someone who has can still take a
+--      Brief down, or hand the assessment to another reviewer);
 --   2. locks the application, then its Brief;
 --   3. makes the change;
 --   4. records the Brief version the change produces, if donors would read
@@ -16,6 +17,12 @@
 -- Why: these were separate calls. A failure between them, or a colleague
 -- working at the same moment, could leave an approval standing on evidence that
 -- had changed, or a change without its history.
+--
+-- An approval, a decision and a publication each also need (B3, M-2, M-11):
+--   * the ministry's application to be in, with nothing left for it to change;
+--   * a second reviewer who wrote none of the Brief and did not override the
+--     score it rests on, and no conflict declared since by them or its author;
+--   * every document added since the approval to have been reviewed.
 --
 -- How a stale write is refused: the server builds the Brief document from
 -- brief_document_inputs, one snapshot of everything a Brief is made of, with
@@ -125,6 +132,41 @@ begin
   ) then
     raise exception using errcode = 'PT403',
       message = 'You declared a conflict of interest, so you cannot act on this assessment.';
+  end if;
+end;
+$$;
+
+-- The stages at which a Brief can stand approved: the ministry has submitted
+-- everything, and can change none of it.
+create or replace function app_private.is_assessed_stage(p_status text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(
+    p_status in ('vetting_submitted', 'under_review', 'hard_stop', 'approved', 'declined'),
+    false
+  )
+$$;
+
+-- A status alone does not say that: staff can move an approved inquiry on.
+create or replace function app_private.require_complete_application(
+  p_application public.applications
+)
+returns void
+language plpgsql
+stable
+set search_path = ''
+as $$
+begin
+  if not app_private.is_assessed_stage((p_application).status)
+     or not exists (
+       select 1 from public.vetting_responses v
+        where v.application_id = (p_application).id and v.submitted_at is not null
+     ) then
+    raise exception using errcode = 'PT400',
+      message = 'The ministry''s Complete Application has to be in first.';
   end if;
 end;
 $$;
@@ -353,7 +395,12 @@ as $$
     'voice_alignment_status', v.confirmed_status,
     'voice_alignment_confirmed_at', app_private.iso_ms(v.confirmed_at),
     -- False once a newer synthesis stands in place of the one confirmed.
-    'voice_alignment_current', coalesce(v.confirmed_generated_at = v.generated_at, false)
+    'voice_alignment_current', coalesce(v.confirmed_generated_at = v.generated_at, false),
+    -- The documents on file.
+    'documents', coalesce((
+      select jsonb_agg(d.id order by d.id)
+        from public.documents d where d.application_id = a.id
+    ), '[]'::jsonb)
   )
   from public.applications a
   left join lateral (
@@ -416,7 +463,79 @@ begin
   if (p_brief).include_voice_alignment
      and not (p_basis ->> 'voice_alignment_current')::boolean then
     raise exception using errcode = 'PT400',
-      message = 'The Brief includes Voice Alignment, but no reviewer has confirmed the status of the latest responses. Confirm it before the Brief is approved.';
+      message = 'The Brief includes Voice Alignment, but no reviewer has confirmed the status of the latest responses. Confirm it first.';
+  end if;
+end;
+$$;
+
+-- Everyone who has changed the Brief's wording is one of its authors, not only
+-- the last to do so: each declared as its author first. A Brief whose author is
+-- not on record has no second reviewer.
+create or replace function app_private.require_not_author(
+  p_brief public.donor_briefs,
+  p_reviewer_id uuid
+)
+returns void
+language plpgsql
+stable
+set search_path = ''
+as $$
+begin
+  if coalesce((p_brief).generated_by, (p_brief).generated_actor_id) is null
+     or p_reviewer_id in ((p_brief).generated_by, (p_brief).generated_actor_id)
+     or exists (
+       select 1 from public.assessment_declarations d
+        where d.application_id = (p_brief).application_id
+          and d.declarant_id = p_reviewer_id
+          and d.role = 'brief_author'
+          and not d.has_disqualifying_conflict
+     ) then
+    raise exception using errcode = 'PT403',
+      message = 'The author of a Brief cannot be its second reviewer. Everyone who has changed its wording is one of its authors.';
+  end if;
+end;
+$$;
+
+-- Nothing reaches donors on one person's say-so (B3): the approver wrote none of
+-- the Brief, and did not override the score it rests on, which would be
+-- approving their own departure from it (M-2). A conflict declared since, by the
+-- author or the approver, ends the Brief's independence too.
+create or replace function app_private.check_independence(
+  p_brief public.donor_briefs,
+  p_approver_id uuid
+)
+returns void
+language plpgsql
+stable
+set search_path = ''
+as $$
+begin
+  perform app_private.require_not_author(p_brief, p_approver_id);
+
+  if exists (
+    select 1
+      from public.staff_audit_events e
+     where e.application_id = (p_brief).application_id
+       and e.action = 'score_overridden'
+       and e.actor_id = p_approver_id
+       and e.details ->> 'score_id' = (
+         public.brief_approval_basis((p_brief).application_id) ->> 'score_id'
+       )
+  ) then
+    raise exception using errcode = 'PT403',
+      message = 'The reviewer who overrode this score cannot also approve the Brief that rests on it. Another reviewer must.';
+  end if;
+
+  if exists (
+    select 1 from public.assessment_declarations d
+     where d.application_id = (p_brief).application_id
+       and d.declarant_id in (
+         (p_brief).generated_by, (p_brief).generated_actor_id, p_approver_id
+       )
+       and d.has_disqualifying_conflict
+  ) then
+    raise exception using errcode = 'PT400',
+      message = 'The author or the second reviewer of this Brief has declared a conflict of interest. Someone else must revise it, and a second reviewer must approve it again.';
   end if;
 end;
 $$;
@@ -472,6 +591,36 @@ begin
 end;
 $$;
 
+-- Withdraws a standing approval, takes the Brief down and records why. The
+-- approved version stays in the history.
+create or replace function app_private.withdraw_approval(
+  p_brief public.donor_briefs,
+  p_reason text,
+  p_actor jsonb
+)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  update public.donor_briefs set
+    approved_at = null,
+    approved_by = null,
+    approved_version_id = null,
+    published = false,
+    review_note = null,
+    review_outcome = null
+  where id = (p_brief).id;
+
+  insert into public.brief_approval_events
+    (brief_id, application_id, version_id, event, actor_id, actor_name, actor_email, reason)
+  values
+    ((p_brief).id, (p_brief).application_id, (p_brief).approved_version_id, 'withdrawn',
+     nullif(p_actor ->> 'id', '')::uuid, p_actor ->> 'name', p_actor ->> 'email',
+     p_reason);
+end;
+$$;
+
 -- What every change ends with: the version it produces, and the withdrawal it
 -- causes. p_material: the change alone is enough to withdraw. Returns
 -- {"revoked", "was_published", "version_id", "version"}.
@@ -507,21 +656,7 @@ begin
 
   if v_brief.approved_by is not null
      and (p_material or v_brief.approved_version_id is distinct from v_version.id) then
-    update public.donor_briefs set
-      approved_at = null,
-      approved_by = null,
-      approved_version_id = null,
-      published = false,
-      review_note = null,
-      review_outcome = null
-    where id = v_brief.id;
-
-    insert into public.brief_approval_events
-      (brief_id, application_id, version_id, event, actor_id, actor_name, actor_email, reason)
-    values
-      (v_brief.id, p_application_id, v_brief.approved_version_id, 'withdrawn',
-       nullif(p_actor ->> 'id', '')::uuid, p_actor ->> 'name', p_actor ->> 'email',
-       p_reason);
+    perform app_private.withdraw_approval(v_brief, p_reason, p_actor);
     v_revoked := true;
   end if;
 
@@ -531,6 +666,74 @@ begin
     'version_id', v_version.id,
     'version', v_version.version
   );
+end;
+$$;
+
+-- What a formal decision and a publication both rest on: a second reviewer's
+-- approval of the Brief exactly as the record stands now. p_approved_at is the
+-- approval the person acting was shown. Returns the approved version.
+create or replace function app_private.require_standing_approval(
+  p_application public.applications,
+  p_brief public.donor_briefs,
+  p_approved_at timestamptz,
+  p_plan jsonb
+)
+returns public.brief_versions
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_version public.brief_versions%rowtype;
+  v_approved_basis jsonb;
+begin
+  if (p_brief).approved_by is null
+     or (p_brief).review_outcome is distinct from 'approved' then
+    raise exception using errcode = 'PT400',
+      message = 'A second reviewer must approve the Brief first.';
+  end if;
+  if (p_brief).approved_at is distinct from p_approved_at then
+    raise exception using errcode = 'PT409',
+      message = 'The Brief was approved again since you opened this page. Reload it, and read the Brief as it is now.';
+  end if;
+  perform app_private.require_complete_application(p_application);
+
+  -- Uploads stay open until the decision (M-11), so the ministry may have added
+  -- a document the approval never took into account. Said first: it also changes
+  -- what the Brief says about documents, and approving again would not read it.
+  select e.basis into v_approved_basis
+    from public.brief_approval_events e
+   where e.brief_id = (p_brief).id and e.event = 'approved'
+   order by e.created_at desc, e.id desc
+   limit 1;
+  if exists (
+    select 1 from public.documents d
+     where d.application_id = (p_application).id
+       and not d.reviewed
+       and not coalesce(v_approved_basis -> 'documents' ? d.id::text, false)
+  ) then
+    raise exception using errcode = 'PT400',
+      message = 'The ministry added a document after the Brief was approved, and nobody has reviewed it. Review it first: if it changes what SAVE found, the Brief has to be approved again.';
+  end if;
+
+  -- Donors read the approved version, so it must still be what the record says.
+  select * into v_version
+    from public.brief_versions
+   where brief_id = (p_brief).id
+   order by version desc
+   limit 1;
+  if v_version.id is distinct from (p_brief).approved_version_id
+     or v_version.content_hash is distinct from p_plan ->> 'hash'
+     or public.brief_document_inputs((p_application).id) is distinct from p_plan -> 'inputs' then
+    raise exception using errcode = 'PT409',
+      message = 'The record changed since the Brief was approved. A second reviewer must approve it again first.';
+  end if;
+
+  perform app_private.check_independence(p_brief, (p_brief).approved_by);
+  perform app_private.check_approval_rules(
+    p_brief, public.brief_approval_basis((p_application).id)
+  );
+
+  return v_version;
 end;
 $$;
 
@@ -610,8 +813,8 @@ begin
 
     v_new := jsonb_populate_record(v_brief, p_wording);
 
-    -- Authorship follows the wording: whoever changes it is its author, and so
-    -- cannot be its second reviewer.
+    -- Authorship follows the wording: whoever changes it is one of its authors,
+    -- and so cannot be its second reviewer (check_independence).
     if v_brief.id is null then
       insert into public.donor_briefs
         (application_id, cautions, commendations, headline, include_voice_alignment,
@@ -635,6 +838,7 @@ begin
         rationale = v_new.rationale,
         recommendation_level = v_new.recommendation_level,
         voice_alignment_statement = v_new.voice_alignment_statement,
+        slug = coalesce(slug, p_slug),
         pdf_path = null,
         generated_at = (p_plan #>> '{inputs,brief,generated_at}')::timestamptz,
         generated_by = v_actor_id,
@@ -679,16 +883,12 @@ begin
     raise exception using errcode = 'PT404',
       message = 'No donor brief exists for this application yet.';
   end if;
-  if coalesce(v_brief.generated_by, v_brief.generated_actor_id) is null
-     or v_brief.generated_by = v_actor_id
-     or v_brief.generated_actor_id = v_actor_id then
-    raise exception using errcode = 'PT403',
-      message = 'The author of a Brief cannot be its second reviewer.';
-  end if;
+  perform app_private.check_independence(v_brief, v_actor_id);
   if v_brief.approved_by is not null then
     raise exception using errcode = 'PT409',
       message = 'This Brief is already approved.';
   end if;
+  perform app_private.require_complete_application(v_application);
 
   -- The wording is the author's, whoever happens to record its version.
   v_version := app_private.record_brief_version(
@@ -781,12 +981,7 @@ begin
     raise exception using errcode = 'PT404',
       message = 'No donor brief exists for this application yet.';
   end if;
-  if coalesce(v_brief.generated_by, v_brief.generated_actor_id) is null
-     or v_brief.generated_by = v_actor_id
-     or v_brief.generated_actor_id = v_actor_id then
-    raise exception using errcode = 'PT403',
-      message = 'The author of a Brief cannot be its second reviewer.';
-  end if;
+  perform app_private.require_not_author(v_brief, v_actor_id);
 
   v_version := app_private.record_brief_version(
     v_brief, p_plan,
@@ -826,11 +1021,14 @@ begin
 end;
 $$;
 
--- Publishes the approved version, or takes it down. Taking it down needs no
--- declaration and no plan: removing something from donors is always allowed.
+-- Publishes the approved version, or takes it down. p_approved_at is the
+-- approval the person publishing was shown. Taking it down needs no
+-- declaration, no approval and no plan: removing something from donors is
+-- always allowed.
 create or replace function public.brief_set_published(
   p_application_id uuid,
   p_published boolean,
+  p_approved_at timestamptz,
   p_reason text,
   p_declaration jsonb,
   p_plan jsonb,
@@ -859,11 +1057,10 @@ begin
 
   if p_published then
     perform app_private.require_no_conflict(p_application_id, v_actor_id);
+    v_version := app_private.require_standing_approval(
+      v_application, v_brief, p_approved_at, p_plan
+    );
 
-    if v_brief.approved_by is null or v_brief.review_outcome is distinct from 'approved' then
-      raise exception using errcode = 'PT400',
-        message = 'A second reviewer must approve this brief before it is published.';
-    end if;
     if v_application.decision is null then
       raise exception using errcode = 'PT400',
         message = 'SAVE has not recorded a formal assessment decision for this application yet.';
@@ -875,19 +1072,6 @@ begin
     if v_actor_id in (v_brief.approved_by, v_brief.approved_actor_id) then
       raise exception using errcode = 'PT403',
         message = 'The reviewer who approved this brief cannot also be the one who publishes it.';
-    end if;
-
-    -- Donors read the approved version, so it must still be what the record says.
-    select * into v_version
-      from public.brief_versions
-     where brief_id = v_brief.id
-     order by version desc
-     limit 1;
-    if v_version.id is distinct from v_brief.approved_version_id
-       or v_version.content_hash is distinct from p_plan ->> 'hash'
-       or public.brief_document_inputs(p_application_id) is distinct from p_plan -> 'inputs' then
-      raise exception using errcode = 'PT409',
-        message = 'The Brief no longer matches the version that was approved. A second reviewer must approve it again before it is published.';
     end if;
 
     perform app_private.record_clear_declaration(
@@ -912,12 +1096,96 @@ begin
 end;
 $$;
 
+-- Records a declared conflict of interest. It stands for the whole assessment,
+-- whatever that person declares later. If they had already taken part in it, an
+-- approval that rests on their work is no longer independent: it is withdrawn,
+-- and a published Brief comes down, in the same transaction. Reading the evidence
+-- or handing the assessment to a reviewer is not taking part.
+create or replace function public.assessment_declare_conflict(
+  p_application_id uuid,
+  p_role text,
+  p_stage text,
+  p_relationships text,
+  p_actor jsonb
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_actor_id uuid := app_private.require_staff(p_actor);
+  v_application public.applications%rowtype := app_private.lock_assessment(p_application_id);
+  v_brief public.donor_briefs%rowtype;
+  v_relationships text := btrim(coalesce(p_relationships, ''));
+  v_took_part boolean;
+begin
+  if length(v_relationships) = 0 or length(v_relationships) > 2000 then
+    raise exception using errcode = 'PT400',
+      message = 'Describe the relationship in the conflict-of-interest declaration.';
+  end if;
+
+  select * into v_brief from public.donor_briefs where application_id = p_application_id;
+
+  v_took_part := exists (
+    select 1 from public.assessment_declarations d
+     where d.application_id = p_application_id
+       and d.declarant_id = v_actor_id
+       and not d.has_disqualifying_conflict
+  ) or exists (
+    select 1 from public.staff_audit_events e
+     where e.application_id = p_application_id
+       and e.actor_id = v_actor_id
+       and e.action not in (
+         'document_opened', 'voice_alignment_responses_viewed', 'reviewer_assigned'
+       )
+  ) or exists (
+    select 1 from public.reviewer_notes n
+     where n.application_id = p_application_id and n.reviewer_actor_id = v_actor_id
+  ) or exists (
+    select 1 from public.inquiry_events i
+     where i.application_id = p_application_id and i.actor_snapshot_id = v_actor_id
+  ) or exists (
+    select 1 from public.voice_alignment_requests q
+     where q.application_id = p_application_id and q.invited_actor_id = v_actor_id
+  ) or exists (
+    select 1 from public.roadmap_items m
+     where m.application_id = p_application_id and m.created_actor_id = v_actor_id
+  );
+
+  insert into public.assessment_declarations
+    (application_id, application_status, role, stage, declarant_id, declarant_name,
+     declarant_email, relationships, has_disqualifying_conflict, brief_version_id)
+  values
+    (p_application_id, v_application.status, p_role, p_stage, v_actor_id,
+     p_actor ->> 'name', p_actor ->> 'email', v_relationships, true,
+     (select v.id from public.brief_versions v
+       where v.brief_id = v_brief.id order by v.version desc limit 1));
+
+  if v_took_part and v_brief.approved_by is not null then
+    perform app_private.withdraw_approval(
+      v_brief,
+      'someone who had worked on this assessment declared a conflict of interest',
+      p_actor
+    );
+  end if;
+
+  return jsonb_build_object(
+    'revoked', v_took_part and v_brief.approved_by is not null,
+    'was_published', v_took_part and v_brief.approved_by is not null
+      and coalesce(v_brief.published, false)
+  );
+end;
+$$;
+
 -- 5. The formal decision, and evidence after it --------------------------------
 
+-- p_approved_at is the approval of the Brief the administrator was shown.
 create or replace function public.assessment_decide(
   p_application_id uuid,
   p_decision text,
   p_notes text,
+  p_approved_at timestamptz,
   p_declaration jsonb,
   p_plan jsonb,
   p_actor jsonb
@@ -941,24 +1209,9 @@ begin
   perform app_private.require_no_conflict(p_application_id, v_actor_id);
 
   select * into v_brief from public.donor_briefs where application_id = p_application_id;
-  if v_brief.id is null
-     or v_brief.approved_by is null
-     or v_brief.review_outcome is distinct from 'approved' then
-    raise exception using errcode = 'PT400',
-      message = 'A second reviewer must approve the donor brief before SAVE records a formal decision.';
-  end if;
-
-  select * into v_version
-    from public.brief_versions
-   where brief_id = v_brief.id
-   order by version desc
-   limit 1;
-  if v_version.id is distinct from v_brief.approved_version_id
-     or v_version.content_hash is distinct from p_plan ->> 'hash'
-     or public.brief_document_inputs(p_application_id) is distinct from p_plan -> 'inputs' then
-    raise exception using errcode = 'PT409',
-      message = 'The record changed since the Brief was approved. A second reviewer must approve it again before SAVE records a decision.';
-  end if;
+  v_version := app_private.require_standing_approval(
+    v_application, v_brief, p_approved_at, p_plan
+  );
 
   perform app_private.record_clear_declaration(
     v_application, 'assessment_lead', 'formal_decision', v_version.id, p_declaration, p_actor
@@ -985,10 +1238,6 @@ begin
       'brief_version_id', v_version.id,
       'brief_version', v_version.version,
       'basis', public.brief_approval_basis(p_application_id),
-      'documents', coalesce((
-        select jsonb_agg(d.id order by d.uploaded_at, d.id)
-          from public.documents d where d.application_id = p_application_id
-      ), '[]'::jsonb),
       'previous', case when v_application.decision is not null then jsonb_build_object(
         'decision', v_application.decision,
         'date', v_application.decision_date,
@@ -1548,6 +1797,7 @@ begin
   end if;
 
   perform app_private.lock_assessment(p_application_id);
+  perform app_private.require_no_conflict(p_application_id, v_actor_id);
 
   -- The note is its own record: who wrote it and when is on the row.
   insert into public.reviewer_notes
@@ -1565,8 +1815,9 @@ $$;
 
 -- p_fields holds the columns lib/diligence-shared.ts builds. A null
 -- p_engagement_id adds one. The change is material when the engagement has
--- taken place (before or after the change) and anything but private notes,
--- narrative, place, people or follow-ups differs.
+-- taken place (before or after the change) and any of what SAVE found or shares
+-- differs: v_findings, everything but the date, place, people, follow-ups,
+-- private notes and links.
 create or replace function public.assessment_save_engagement(
   p_application_id uuid,
   p_engagement_id uuid,
@@ -1586,7 +1837,8 @@ declare
   v_new public.diligence_engagements%rowtype;
   v_happened constant text[] := array['completed', 'written_up'];
   v_findings constant text[] := array[
-    'kind', 'status', 'visibility', 'donor_excerpt', 'strengths', 'concerns',
+    'kind', 'status', 'visibility', 'donor_excerpt', 'narrative', 'strengths', 'concerns',
+    'leadership_character_observations', 'culture_observations', 'org_health_observations',
     'character_confidence', 'culture_confidence', 'org_health_confidence'
   ];
   v_changed text[];
@@ -1678,9 +1930,11 @@ end;
 $$;
 
 -- An administrator's documented exception to in-person time (B4). p_exception
--- null clears it. Both need a reason, and both stay in the history.
+-- null clears it. Both need a reason, and both stay in the history. p_expected is
+-- the exception the administrator was shown, null for none.
 create or replace function public.assessment_set_relational_exception(
   p_application_id uuid,
+  p_expected text,
   p_exception text,
   p_reason text,
   p_plan jsonb,
@@ -1699,11 +1953,15 @@ declare
     case when v_exception is null then 'Clearing the exception' else 'An exception' end
   );
   v_application public.applications%rowtype := app_private.lock_assessment(p_application_id);
+  v_current text := nullif(btrim(coalesce(v_application.relational_diligence_exception, '')), '');
 begin
   perform app_private.require_no_conflict(p_application_id, v_actor_id);
 
-  if nullif(btrim(coalesce(v_application.relational_diligence_exception, '')), '')
-       is not distinct from v_exception then
+  if v_current is distinct from nullif(btrim(coalesce(p_expected, '')), '') then
+    raise exception using errcode = 'PT409',
+      message = 'The exception changed since you opened this page. Read it as it is now first.';
+  end if;
+  if v_current is not distinct from v_exception then
     raise exception using errcode = 'PT409',
       message = case when v_exception is null
         then 'There is no exception to clear.'
@@ -1868,14 +2126,17 @@ begin
      v_actor_id, p_actor ->> 'name', p_actor ->> 'email');
 
   return app_private.settle_brief(
-    p_application_id, p_plan, false, 'the inquiry decision was recorded', p_actor
+    p_application_id, p_plan, not app_private.is_assessed_stage(v_status),
+    'the inquiry decision was recorded', p_actor
   ) || jsonb_build_object('status', v_status);
 end;
 $$;
 
 -- Moves an application between stages by hand. The inquiry stage is left only
 -- through inquiry_decide, and a decision is recorded only by assessment_decide:
--- each carries its own checks, declaration and history.
+-- each carries its own checks, declaration and history. Going back to a stage
+-- where the ministry can change its answers withdraws an approval: it was given
+-- on the answers as they were.
 create or replace function public.application_set_status(
   p_application_id uuid,
   p_expected_status text,
@@ -1889,10 +2150,13 @@ security invoker
 set search_path = ''
 as $$
 declare
+  v_actor_id uuid := app_private.require_staff(p_actor);
   v_application public.applications%rowtype;
+  v_inquiry_outcome text;
+  v_reopens boolean;
 begin
-  perform app_private.require_staff(p_actor);
   v_application := app_private.lock_assessment(p_application_id);
+  perform app_private.require_no_conflict(p_application_id, v_actor_id);
 
   if v_application.status is distinct from p_expected_status then
     raise exception using errcode = 'PT409',
@@ -1913,13 +2177,20 @@ begin
       raise exception using errcode = 'PT400',
         message = 'An inquiry leaves its stage through the inquiry actions: approve, request more information, or decline.';
     end if;
+    select i.kind into v_inquiry_outcome
+      from public.inquiry_events i
+     where i.application_id = p_application_id and i.kind in ('approved', 'rejected')
+     order by i.occurred_at desc, i.created_at desc
+     limit 1;
+    -- An application approved before inquiry events were kept is past that
+    -- stage without one.
     if p_status in ('inquiry_approved', 'vetting_submitted', 'under_review')
+       and v_inquiry_outcome is distinct from 'approved'
        and (
-         select i.kind from public.inquiry_events i
-          where i.application_id = p_application_id and i.kind in ('approved', 'rejected')
-          order by i.occurred_at desc, i.created_at desc
-          limit 1
-       ) is distinct from 'approved' then
+         v_inquiry_outcome is not null
+         or not (v_application.status = 'inquiry_approved'
+                 or app_private.is_assessed_stage(v_application.status))
+       ) then
       raise exception using errcode = 'PT400',
         message = 'An inquiry must be approved before it can move into assessment. Return it to the inquiry stage and use the inquiry actions.';
     end if;
@@ -1932,12 +2203,21 @@ begin
     );
   end if;
 
+  v_reopens := p_status <> v_application.status
+    and not app_private.is_assessed_stage(p_status);
+
   return app_private.settle_brief(
-    p_application_id, p_plan, false, 'the application status changed', p_actor
+    p_application_id, p_plan, v_reopens,
+    case when v_reopens
+      then 'the application went back to a stage where the ministry can change its answers'
+      else 'the application status changed' end,
+    p_actor
   );
 end;
 $$;
 
+-- Hands an assessment to a reviewer. Open to someone who declared a conflict:
+-- it is how they hand it on.
 create or replace function public.application_assign_reviewer(
   p_application_id uuid,
   p_reviewer_id uuid,
@@ -2091,7 +2371,8 @@ begin
      where (n.nspname = 'public' and p.proname in (
              'brief_document_inputs', 'brief_approval_basis', 'brief_save',
              'brief_review_approve', 'brief_review_send_back', 'brief_set_published',
-             'assessment_decide', 'evidence_collection_set', 'assessment_override_score',
+             'assessment_declare_conflict', 'assessment_decide',
+             'evidence_collection_set', 'assessment_override_score',
              'assessment_save_check', 'assessment_resolve_flag', 'assessment_record_evaluation',
              'assessment_review_document', 'assessment_add_note', 'assessment_save_engagement',
              'assessment_set_relational_exception', 'voice_alignment_confirm_status',
@@ -2100,10 +2381,12 @@ begin
            ))
         or (n.nspname = 'app_private' and p.proname in (
              'iso_ms', 'require_reason', 'require_staff', 'require_no_conflict',
-             'lock_assessment', 'record_staff_event', 'record_clear_declaration',
-             'brief_wording', 'score_indicated_level', 'needs_justification',
-             'check_approval_rules', 'record_brief_version', 'settle_brief',
-             'score_category_max'
+             'is_assessed_stage', 'require_complete_application', 'lock_assessment',
+             'record_staff_event',
+             'record_clear_declaration', 'brief_wording', 'score_indicated_level',
+             'needs_justification', 'check_approval_rules', 'require_not_author',
+             'check_independence', 'record_brief_version', 'withdraw_approval',
+             'settle_brief', 'require_standing_approval', 'score_category_max'
            ))
   loop
     execute format('revoke all on function %s from public, anon, authenticated', f);

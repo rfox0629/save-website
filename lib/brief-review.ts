@@ -13,6 +13,8 @@ import type { RecommendationLevel } from "@/lib/brief-shared";
  * of it has changed since, nothing is approved. It is kept with the approval.
  */
 export type BriefApprovalBasis = {
+  /** The ids of the documents on file. */
+  documents: string[];
   hard_stop: boolean;
   in_person_engagements: number;
   in_person_exception: string | null;
@@ -24,6 +26,31 @@ export type BriefApprovalBasis = {
   voice_alignment_current: boolean;
   voice_alignment_status: string | null;
 };
+
+/** A reviewer's change to the score the Brief rests on (decision M-2). */
+export type ScoreOverride = {
+  at: string;
+  by: string;
+  category: string;
+  from: number | null;
+  id: string;
+  reason: string | null;
+  to: number | null;
+};
+
+/**
+ * The approval a person was looking at when they decided or published: its
+ * exact moment, as the page was given it. The database acts only on that one,
+ * so a Brief approved again meanwhile is read again first. Anything else in
+ * the request counts as no approval, which the database refuses.
+ */
+export function toShownApproval(value: unknown) {
+  return typeof value === "string" &&
+    /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d/.test(value) &&
+    !Number.isNaN(Date.parse(value))
+    ? value
+    : null;
+}
 
 export const BRIEF_CHANGED_MESSAGE =
   "The Brief changed while you were reviewing it. Reload and review it again.";

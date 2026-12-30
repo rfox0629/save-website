@@ -10,7 +10,10 @@ import {
   toAssessmentChangeError,
 } from "@/lib/assessment-change";
 import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
-import { isClearOfConflict } from "@/lib/declarations";
+import {
+  assertNoDeclaredConflict,
+  isClearOfConflict,
+} from "@/lib/declarations";
 import { requireReviewerMutationAccess } from "@/lib/review";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
@@ -603,9 +606,16 @@ export async function createVoiceAlignmentRequest(
   applicationId: string,
   input: CreateVoiceAlignmentRequestInput,
 ) {
-  const parsed = createRequestSchema.parse(input);
   const { profile, user } = await requireReviewerMutationAccess();
   const admin = createAdminClient();
+  await assertNoDeclaredConflict(admin, applicationId, user.id);
+  const result = createRequestSchema.safeParse(input);
+
+  if (!result.success) {
+    throw new Error(result.error.issues[0]?.message);
+  }
+
+  const parsed = result.data;
   const { data: application } = await admin
     .from("applications")
     .select("id, organization_id")
@@ -638,8 +648,8 @@ export async function createVoiceAlignmentRequest(
     .select("*")
     .single();
 
-  if (error || !data) {
-    throw new Error(error?.message ?? "Unable to create feedback request.");
+  if (error) {
+    throw toAssessmentChangeError(error);
   }
 
   const request = data as VoiceAlignmentRequest;
@@ -812,7 +822,8 @@ export async function submitVoiceAlignmentResponse(
 export async function generateVoiceAlignmentSummary(
   applicationId: string,
 ): Promise<GenerateVoiceAlignmentResult> {
-  await requireReviewerMutationAccess();
+  const { user } = await requireReviewerMutationAccess();
+  await assertNoDeclaredConflict(createAdminClient(), applicationId, user.id);
 
   const { application, externalResponses, internalResponses } =
     await loadVoiceAlignmentGenerationData(applicationId);

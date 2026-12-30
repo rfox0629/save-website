@@ -7,7 +7,8 @@
 --   * assessment_record_history (new): the row as it was, each time a check,
 --     flag, score, engagement, document, note or Voice Alignment synthesis is
 --     changed or removed, whatever changed it, and the answers a ministry had
---     submitted when it changes them. Append-only.
+--     submitted when it changes them (the identity details its inquiry asks for
+--     are kept on the organization, so that row too). Append-only.
 --   * inquiry_events becomes append-only, like the other history tables.
 --   * brief_approval_events also records publication and unpublication, and the
 --     basis (score, indicated level) an approval was given on.
@@ -210,6 +211,61 @@ begin
     );
   end loop;
 end $$;
+
+-- The inquiry's identity answers (names, EIN, focus, countries and the like)
+-- are columns of the organization. Once an inquiry has been submitted they are
+-- kept in the same way. While the ministry revises it, submitted_at is empty:
+-- the inquiry's events say it had been.
+create or replace function app_private.keep_submitted_identity()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_application_id uuid;
+begin
+  select a.id into v_application_id
+    from public.applications a
+   where a.organization_id = old.id
+     and (
+       exists (
+         select 1 from public.inquiry_responses r
+          where r.application_id = a.id and r.submitted_at is not null
+       )
+       or exists (
+         select 1 from public.inquiry_events i
+          where i.application_id = a.id and i.kind = 'submitted'
+       )
+     )
+   order by a.created_at desc, a.id desc
+   limit 1;
+
+  if v_application_id is not null then
+    insert into public.assessment_record_history
+      (table_name, record_id, application_id, operation, previous)
+    values
+      (tg_table_name, old.id, v_application_id, 'changed', to_jsonb(old));
+  end if;
+
+  return null;
+end;
+$$;
+
+revoke all on function app_private.keep_submitted_identity() from public;
+
+drop trigger if exists organizations_keep_submitted on public.organizations;
+create trigger organizations_keep_submitted
+  after update on public.organizations
+  for each row
+  when (
+    (old.legal_name, old.dba_name, old.ein, old.year_founded, old.state_of_incorporation,
+     old.entity_type, old.primary_focus, old.geographic_scope, old.countries, old.website_url)
+    is distinct from
+    (new.legal_name, new.dba_name, new.ein, new.year_founded, new.state_of_incorporation,
+     new.entity_type, new.primary_focus, new.geographic_scope, new.countries, new.website_url)
+  )
+  execute function app_private.keep_submitted_identity();
 
 -- 3. Append-only -------------------------------------------------------------
 
@@ -418,7 +474,7 @@ begin
 
     if v_decision is not null and v_reopened_at is null then
       raise exception 'Document uploads are closed because SAVE has recorded its decision.'
-        using errcode = '42501';
+        using errcode = 'PT403';
     end if;
 
     return new;

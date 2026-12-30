@@ -406,7 +406,11 @@ export function RelationalDiligenceExceptionForm({
   const [reason, setReason] = useState("");
   const send = (body: Record<string, unknown>, fallback: string) =>
     run(
-      () => postJson(`/api/applications/${applicationId}/diligence`, body),
+      () =>
+        postJson(`/api/applications/${applicationId}/diligence`, {
+          ...body,
+          expected: current,
+        }),
       fallback,
     );
 

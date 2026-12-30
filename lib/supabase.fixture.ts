@@ -163,6 +163,7 @@ class FakeSupabase {
           this.links.push(path);
           return { data: { signedUrl: `https://files.example.test/${path}` } };
         },
+        download: async () => ({ data: new Blob(["E2E"]), error: null }),
       }),
     },
   } as never;

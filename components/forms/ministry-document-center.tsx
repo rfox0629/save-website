@@ -7,9 +7,11 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import type { MinistryDocument } from "@/lib/ministry";
+import { describeSaveError } from "@/lib/save-error";
 import {
   buildUploadPath,
   STORAGE_UPLOAD_OPTIONS,
+  UPLOAD_FAILED_MESSAGE,
 } from "@/lib/vetting-documents";
 
 const DOCUMENT_TYPE_OPTIONS = [
@@ -111,7 +113,7 @@ export function MinistryDocumentCenter({
         throw new Error(
           /row-level security/i.test(uploadError.message)
             ? "This document was not accepted. Uploads close when SAVE records its decision: reload this page to see whether they are open."
-            : uploadError.message,
+            : describeSaveError(uploadError, UPLOAD_FAILED_MESSAGE),
         );
       }
 
@@ -128,7 +130,7 @@ export function MinistryDocumentCenter({
       });
 
       if (insertError) {
-        throw new Error(insertError.message);
+        throw new Error(describeSaveError(insertError, UPLOAD_FAILED_MESSAGE));
       }
 
       setFile(null);

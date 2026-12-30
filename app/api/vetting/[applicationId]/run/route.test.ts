@@ -5,8 +5,8 @@ import { APP, supabase } from "@/lib/supabase.fixture";
 
 /**
  * Who may start the evaluation: SAVE's own server right after a submission,
- * with its token, and staff clear of any conflict. The route only starts it.
- * Nothing changes until the run has its results (orchestrator.test.ts).
+ * with its token, and staff clear of any conflict. Nothing changes until the
+ * run has its results (orchestrator.test.ts).
  */
 
 const mocks = vi.hoisted(() => ({
@@ -81,12 +81,30 @@ describe("POST /api/vetting/[applicationId]/run", () => {
     expect(mocks.runFullVetting).not.toHaveBeenCalled();
   });
 
-  it("outlives a run that fails: nothing was recorded, and the log says so", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  it("tells staff that a run failed", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     supabase.signInAs("reviewer");
-    mocks.runFullVetting.mockRejectedValue(new Error("E2E: down"));
+    mocks.runFullVetting.mockRejectedValue(new TypeError("E2E: a detail"));
+    const response = await run();
+
+    expect(response.status).toBe(500);
+    expect((await response.json()).error).toBe(
+      "The evaluation failed, and nothing was recorded. Try again.",
+    );
+  });
+
+  it("answers a submission at once, whatever becomes of its run", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let fail: (error: Error) => void = () => undefined;
+    mocks.token = true;
+    mocks.runFullVetting.mockReturnValue(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
 
     expect((await run()).status).toBe(200);
+    fail(new Error("E2E: down"));
     await mocks.waitUntil.mock.calls[0][0];
     expect(log).toHaveBeenCalledWith(
       expect.stringContaining("nothing was recorded"),

@@ -53,9 +53,11 @@ function buildSummary(result: TermsFound) {
   return `Found: ${found.join(", ") || "none"}. Missing: ${missing.join(", ") || "none"}.`;
 }
 
-const UNREACHABLE_SUMMARY = "Website returned error or is unreachable";
+const NOT_FOUND_SUMMARY = "The website has no page at the address given.";
 const NOT_PUBLIC_SUMMARY =
   "Website was not checked: the address given is not a public website.";
+const NOT_CHECKED_SUMMARY =
+  "The website could not be opened. Manual reviewer check required.";
 
 export async function checkWebsite(
   websiteUrl: string,
@@ -76,6 +78,11 @@ export async function checkWebsite(
     },
   ];
 
+  // A site that is down, slow or refuses robots says nothing about the
+  // ministry: marked as not checked (see checkWasNotRun), for a reviewer.
+  const notChecked = (detail: Record<string, string | number>) =>
+    flagged(NOT_CHECKED_SUMMARY, { ...detail, status: "manual_review" });
+
   // The address is the ministry's own input: only a public website is ever
   // fetched (see lib/external/public-fetch.ts).
   let page: Awaited<ReturnType<typeof fetchPublicPage>>;
@@ -83,20 +90,19 @@ export async function checkWebsite(
   try {
     page = await fetchPublicPage(url, fetchOptions);
   } catch (error) {
-    if (error instanceof PublicFetchError) {
-      return flagged(
-        error.reason === "not_public" || error.reason === "invalid_url"
-          ? NOT_PUBLIC_SUMMARY
-          : UNREACHABLE_SUMMARY,
-        { reason: error.reason },
-      );
-    }
+    const reason = error instanceof PublicFetchError ? error.reason : "network";
 
-    return flagged(UNREACHABLE_SUMMARY, { reason: "network" });
+    return reason === "not_public" || reason === "invalid_url"
+      ? flagged(NOT_PUBLIC_SUMMARY, { reason, status: "manual_review" })
+      : notChecked({ reason });
   }
 
   if (!page.ok) {
-    return flagged(UNREACHABLE_SUMMARY, { status: page.status });
+    const detail = { http_status: page.status };
+
+    return page.status === 404 || page.status === 410
+      ? flagged(NOT_FOUND_SUMMARY, detail)
+      : notChecked(detail);
   }
 
   const html = page.body.toLowerCase();

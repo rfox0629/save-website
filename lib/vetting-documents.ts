@@ -1,3 +1,4 @@
+import { describeSaveError } from "@/lib/save-error";
 import type { VettingDocumentType } from "@/lib/vetting";
 
 /**
@@ -17,6 +18,9 @@ import type { VettingDocumentType } from "@/lib/vetting";
 
 export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 export const DOCUMENT_CONTENT_TYPE = "application/pdf";
+
+export const UPLOAD_FAILED_MESSAGE =
+  "This document could not be saved. Please try again.";
 
 export type UploadedDocument = {
   fileName: string;
@@ -144,7 +148,9 @@ export async function uploadVettingDocument({
   const uploaded = await deps.uploadToStorage(storagePath, file);
 
   if (uploaded?.error) {
-    throw new DocumentUploadError(uploaded.error.message);
+    throw new DocumentUploadError(
+      describeSaveError(uploaded.error, UPLOAD_FAILED_MESSAGE),
+    );
   }
 
   const inserted = await deps.insertDocument({
@@ -158,7 +164,9 @@ export async function uploadVettingDocument({
   });
 
   if (inserted?.error) {
-    throw new DocumentUploadError(inserted.error.message);
+    throw new DocumentUploadError(
+      describeSaveError(inserted.error, UPLOAD_FAILED_MESSAGE),
+    );
   }
 
   return { fileName, storagePath };

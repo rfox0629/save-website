@@ -94,9 +94,12 @@ begin
   );
 end $$;
 
+-- {approval} is the approval the page would show: the one standing now.
 create function pg_temp.fill(p_call text, p_actor jsonb, p_plan jsonb) returns text language sql as $$
-  select replace(replace(p_call, '{actor}', quote_literal(p_actor) || '::jsonb'),
-                 '{plan}', coalesce(quote_literal(p_plan) || '::jsonb', 'null'))
+  select replace(replace(replace(p_call, '{actor}', quote_literal(p_actor) || '::jsonb'),
+                 '{plan}', coalesce(quote_literal(p_plan) || '::jsonb', 'null')),
+                 '{approval}', coalesce((select quote_literal(b.approved_at) || '::timestamptz' from public.donor_briefs b
+                                          where b.application_id = pg_temp.id('app')), 'null'))
 $$;
 
 -- Runs a call as the server does, and keeps its effect.
@@ -114,11 +117,13 @@ end $$;
 create function pg_temp.refused(
   p_name text, p_call text, p_actor jsonb, p_code text, p_like text default '%', p_plan jsonb default null
 ) returns void language plpgsql as $$
-declare v_before jsonb := pg_temp.table_marks(); v_state text; v_msg text;
+declare
+  v_before jsonb := pg_temp.table_marks(); v_state text; v_msg text;
+  v_sql text := pg_temp.fill(p_call, p_actor, p_plan);
 begin
   begin
     perform set_config('role', 'service_role', true);
-    execute pg_temp.fill(p_call, p_actor, p_plan);
+    execute v_sql;
     raise exception 'E2E: it was not refused';
   exception when others then v_state := sqlstate; v_msg := sqlerrm;
   end;
@@ -249,7 +254,13 @@ begin
     (pg_temp.id('donor'), 'donor', null, null, null),
     (pg_temp.id('ministry'), 'ministry', null, v_org, null);
 
+  update public.organizations set legal_name = 'E2E fixture: a draft name' where id = v_org;
+  update public.organizations set legal_name = 'E2E fixture: USA-381 Test Ministry' where id = v_org;
+  perform pg_temp.report('inquiry: identity details changed in a draft are not kept',
+    not exists (select 1 from public.assessment_record_history where record_id = v_org));
+
   insert into public.inquiry_responses (application_id, submitted_at) values (v_app, now());
+  insert into public.inquiry_events (application_id, kind) values (v_app, 'submitted');
   insert into public.assessment_declarations
     (application_id, role, stage, declarant_id, relationships, has_disqualifying_conflict)
     values (v_app, 'assessment_lead', 'inquiry_approval', pg_temp.id('conflicted'), 'E2E fixture: board member', true),
@@ -300,7 +311,7 @@ select pg_temp.refused('inquiry: it is decided once',
 -- SAVE reopens an inquiry by asking for more: what was submitted is kept when
 -- the ministry changes it, and a draft it is still writing is its own.
 do $$
-declare v_app uuid := pg_temp.id('app'); v_error text; v_kept int; v_more int;
+declare v_app uuid := pg_temp.id('app'); v_org uuid := pg_temp.id('org'); v_error text; v_kept int; v_more int; v_name text; v_names int;
 begin
   begin
     update public.applications set status = 'more_info_requested' where id = v_app;
@@ -308,7 +319,11 @@ begin
     perform set_config('role', 'authenticated', true);
     update public.inquiry_responses set lead_name = 'E2E changed', submitted_at = null where application_id = v_app;
     update public.inquiry_responses set lead_name = 'E2E changed again' where application_id = v_app;
+    update public.organizations set legal_name = 'E2E fixture: renamed' where id = v_org;
+    update public.organizations set website_url = website_url where id = v_org;
     perform set_config('role', 'none', true);
+    select max(previous ->> 'legal_name'), count(*) into v_name, v_names
+      from public.assessment_record_history where table_name = 'organizations' and record_id = v_org and application_id = v_app;
     select count(*) filter (where previous ->> 'submitted_at' is not null and previous ->> 'lead_name' is distinct from 'E2E changed'), count(*)
       into v_kept, v_more
       from public.assessment_record_history where table_name = 'inquiry_responses' and application_id = v_app;
@@ -318,6 +333,8 @@ begin
   perform set_config('role', 'none', true);
   perform pg_temp.report('inquiry: the submitted answers are kept when a reopened inquiry changes, and drafts are not',
     v_error = 'E2E: roll back' and v_kept = 1 and v_more = 1, format('%s kept %s of %s', v_error, v_kept, v_more));
+  perform pg_temp.report('inquiry: the submitted identity details are kept too',
+    v_names = 1 and v_name = 'E2E fixture: USA-381 Test Ministry', format('%s %s', v_names, v_name));
 end $$;
 
 -- Its evidence, score and first draft.
@@ -424,10 +441,10 @@ select pg_temp.refused('approve: refused when the Brief has moved', pg_temp.appr
 select pg_temp.refused('approve: needs a declaration', format('select public.brief_review_approve(%L, %L, null, {plan}, {actor})',
   pg_temp.id('app'), public.brief_approval_basis(pg_temp.id('app'))), pg_temp.actor('reviewer'), 'PT400', 'Complete the conflict%', pg_temp.plan());
 select pg_temp.refused('decide: refused before the Brief is approved',
-  format('select public.assessment_decide(%L, ''approved'', ''E2E fixture decision'', ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
+  format('select public.assessment_decide(%L, ''approved'', ''E2E fixture decision'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
   pg_temp.actor('admin'), 'PT400', 'A second reviewer must approve%', pg_temp.plan());
 select pg_temp.refused('publish: refused before the Brief is approved',
-  format('select public.brief_set_published(%L, true, null, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
+  format('select public.brief_set_published(%L, true, {approval}, null, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
   pg_temp.actor('author'), 'PT400', 'A second reviewer must approve%', pg_temp.plan());
 
 -- The rules at approval, each on a Brief changed for it and changed back.
@@ -511,6 +528,69 @@ begin
   end loop;
 end $$;
 
+-- B3 and M-2: who may approve, whatever has been done to the Brief since it was
+-- drafted. Each case starts from the author's draft.
+create function pg_temp.case_of(p_name text, p_steps text, p_like text) returns void language plpgsql as $$
+declare v_got text := 'done';
+begin
+  begin
+    begin execute 'do $steps$ begin ' || p_steps || ' end $steps$'; exception when others then v_got := sqlstate || ': ' || sqlerrm; end;
+    raise exception 'E2E: roll back';
+  exception when others then if sqlerrm <> 'E2E: roll back' then v_got := sqlstate || ': ' || sqlerrm; end if;
+  end;
+  perform pg_temp.report(p_name, v_got like p_like, v_got);
+end $$;
+create function pg_temp.send_back_call() returns text language sql as $$
+  select format('select public.brief_review_send_back(%L, ''E2E fixture note'', ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app'))
+$$;
+create function pg_temp.override_call() returns text language sql as $$
+  select format('select public.assessment_override_score(%L, ''financial'', 15, ''E2E: the audit was late'', {plan}, {actor})', pg_temp.id('app'))
+$$;
+create function pg_temp.status_call(p_from text, p_to text) returns text language sql as $$
+  select format('select public.application_set_status(%L, %L, %L, {plan}, {actor})', pg_temp.id('app'), p_from, p_to)
+$$;
+create function pg_temp.status_change(p_to text) returns text language sql as $$
+  select format('jsonb_set($1, ''{record,application_status}'', ''"%s"'')', p_to)
+$$;
+create function pg_temp.conflict_call() returns text language sql as $$
+  select format('select public.assessment_declare_conflict(%L, ''brief_author'', ''brief_authoring'', ''E2E: a relative joined the board'', {actor})', pg_temp.id('app'))
+$$;
+select pg_temp.case_of('approve: an earlier author cannot, after a colleague''s edit',
+  $s$ perform pg_temp.save_brief('{"headline": "E2E: a small fix"}', 'secondadmin', true); perform pg_temp.run(pg_temp.approve_call(), 'author'); $s$, 'PT403: The author of a Brief%');
+select pg_temp.case_of('send back: an earlier author cannot, after a colleague''s edit',
+  $s$ perform pg_temp.save_brief('{"headline": "E2E: a small fix"}', 'secondadmin', true); perform pg_temp.run(pg_temp.send_back_call(), 'author'); $s$, 'PT403: The author of a Brief%');
+select pg_temp.case_of('approve: whoever made the small edit cannot either',
+  $s$ perform pg_temp.save_brief('{"headline": "E2E: a small fix"}', 'secondadmin', true); perform pg_temp.run(pg_temp.approve_call(), 'secondadmin'); $s$, 'PT403: The author of a Brief%');
+select pg_temp.case_of('approve: someone who wrote none of it can',
+  $s$ perform pg_temp.save_brief('{"headline": "E2E: a small fix"}', 'secondadmin', true); perform pg_temp.run(pg_temp.approve_call(), 'reviewer'); $s$, 'done');
+select pg_temp.case_of('approve: whoever overrode the score cannot',
+  $s$ perform pg_temp.run(pg_temp.override_call(), 'reviewer'); perform pg_temp.run(pg_temp.approve_call(), 'reviewer'); $s$, 'PT403: The reviewer who overrode this score%');
+select pg_temp.case_of('approve: another reviewer can approve an overridden score',
+  $s$ perform pg_temp.run(pg_temp.override_call(), 'reviewer'); perform pg_temp.run(pg_temp.approve_call(), 'secondadmin'); $s$, 'done');
+select pg_temp.case_of('approve: an override of an earlier score does not count once it is scored again',
+  $s$ perform pg_temp.run(pg_temp.override_call(), 'reviewer');
+      insert into public.scores (application_id, total_score, calculated_at) values (pg_temp.id('app'), 80, now() + interval '1 day');
+      perform pg_temp.run(pg_temp.approve_call(), 'reviewer'); $s$, 'done');
+select pg_temp.case_of('approve: refused while the ministry can still change its answers',
+  $s$ perform pg_temp.run(pg_temp.status_call('under_review', 'more_info_requested'), 'admin', pg_temp.status_change('more_info_requested')); perform pg_temp.run(pg_temp.approve_call(), 'reviewer'); $s$,
+  'PT400: The ministry''s Complete Application has to be in%');
+select pg_temp.case_of('approve: refused once the author has declared a conflict',
+  $s$ perform pg_temp.run(pg_temp.conflict_call(), 'author'); perform pg_temp.run(pg_temp.approve_call(), 'reviewer'); $s$, 'PT400: The author or the second reviewer of this Brief has declared a conflict%');
+select pg_temp.case_of('approve: possible again once someone else has revised it',
+  $s$ perform pg_temp.run(pg_temp.conflict_call(), 'author'); perform pg_temp.save_brief('{"headline": "E2E: revised"}', 'secondadmin', true); perform pg_temp.run(pg_temp.approve_call(), 'reviewer'); $s$, 'done');
+select pg_temp.case_of('approve: refused when a document arrived while the reviewer was reading',
+  $s$ perform set_config('e2e.basis', public.brief_approval_basis(pg_temp.id('app'))::text, true);
+      insert into public.documents (application_id, document_type, file_name, storage_path) values (pg_temp.id('app'), 'budget', 'E2E 4.pdf', 'e2e/4');
+      perform pg_temp.run(pg_temp.approve_call(current_setting('e2e.basis')::jsonb), 'reviewer'); $s$, 'PT409: The score or the record behind this Brief changed%');
+select pg_temp.case_of('conflict: declared on an unapproved Brief, there is nothing to withdraw',
+  $s$ perform pg_temp.run(pg_temp.conflict_call(), 'author');
+      if exists (select 1 from public.brief_approval_events where application_id = pg_temp.id('app') and event = 'withdrawn') then raise exception 'E2E: withdrew nothing'; end if; $s$, 'done');
+select pg_temp.refused('conflict: needs to say what it is', format('select public.assessment_declare_conflict(%L, ''brief_author'', ''brief_authoring'', ''  '', {actor})', pg_temp.id('app')),
+  pg_temp.actor('author'), 'PT400', 'Describe the relationship%');
+select pg_temp.case_of('edit: a Brief without an address is given one',
+  $s$ update public.donor_briefs set slug = null where application_id = pg_temp.id('app'); perform pg_temp.save_brief('{"headline": "E2E: a small fix"}', 'author');
+      if (select slug from public.donor_briefs where application_id = pg_temp.id('app')) is distinct from 'e2e-fixture-381' then raise exception 'E2E: no address'; end if; $s$, 'done');
+
 -- A version missing at approval is recorded under the same lock, as the author's.
 do $$
 declare v_app uuid := pg_temp.id('app'); r jsonb; v_ok boolean;
@@ -546,19 +626,56 @@ begin
 end $$;
 select pg_temp.refused('approve: an approved Brief is not approved again', pg_temp.approve_call(), pg_temp.actor('admin'), 'PT409', 'This Brief is already approved.', pg_temp.plan());
 select pg_temp.refused('publish: refused before the decision',
-  format('select public.brief_set_published(%L, true, null, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
+  format('select public.brief_set_published(%L, true, {approval}, null, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
   pg_temp.actor('author'), 'PT400', 'SAVE has not recorded a formal%', pg_temp.plan());
 select pg_temp.refused('evidence: open until the decision, so there is nothing to reopen',
   format('select public.evidence_collection_set(%L, true, ''E2E fixture reason'', {plan}, {actor})', pg_temp.id('app')),
   pg_temp.actor('reviewer'), 'PT400', 'Evidence collection is open until%', pg_temp.plan());
 select pg_temp.refused('decide: a reviewer cannot',
-  format('select public.assessment_decide(%L, ''approved'', ''E2E fixture decision'', ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
+  format('select public.assessment_decide(%L, ''approved'', ''E2E fixture decision'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
   pg_temp.actor('reviewer'), 'PT403', 'Only a SAVE administrator%', pg_temp.plan());
 select pg_temp.refused('decide: an administrator with a declared conflict cannot',
-  format('select public.assessment_decide(%L, ''approved'', ''E2E fixture decision'', ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
+  format('select public.assessment_decide(%L, ''approved'', ''E2E fixture decision'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
   pg_temp.actor('conflictedadmin'), 'PT403', 'You declared a conflict%', pg_temp.plan());
+-- What a decision rests on, from the approved Brief (both documents on file were
+-- still unread when it was approved).
+create function pg_temp.decide_call() returns text language sql as $$
+  select format('select public.assessment_decide(%L, ''approved'', ''E2E fixture decision'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app'))
+$$;
+create function pg_temp.late_document() returns uuid language sql as $$
+  insert into public.documents (application_id, document_type, file_name, storage_path) values (pg_temp.id('app'), 'audit', 'E2E late.pdf', 'e2e/late') returning id
+$$;
+create function pg_temp.review_late_document() returns void language plpgsql as $$
+begin
+  perform pg_temp.run(format('select public.assessment_review_document(%L, (select id from public.documents where application_id = %1$L and storage_path = ''e2e/late''), true, {plan}, {actor})', pg_temp.id('app')),
+    'reviewer', 'jsonb_set($1, ''{record,unreviewed_documents}'', ''2'')');
+end $$;
+select pg_temp.case_of('decide: waits for a document added since the approval',
+  $s$ perform pg_temp.late_document(); perform pg_temp.run(pg_temp.decide_call(), 'admin'); $s$, 'PT400: The ministry added a document after the Brief was approved%');
+select pg_temp.case_of('decide: says so even though that document also changes what the Brief says',
+  $s$ perform pg_temp.late_document(); perform pg_temp.run(pg_temp.decide_call(), 'admin', 'jsonb_set($1, ''{organization,name}'', ''"E2E changed"'')'); $s$, 'PT400: The ministry added a document after the Brief was approved%');
+select pg_temp.case_of('decide: goes ahead once that document has been reviewed',
+  $s$ perform pg_temp.late_document(); perform pg_temp.review_late_document(); perform pg_temp.run(pg_temp.decide_call(), 'admin'); $s$, 'done');
+select pg_temp.case_of('decide: refused on an approval other than the one shown',
+  $s$ perform pg_temp.run(replace(pg_temp.decide_call(), '{approval}', 'now() - interval ''1 hour'''), 'admin'); $s$, 'PT409: The Brief was approved again since%');
+select pg_temp.case_of('decide: refused when no approval was shown',
+  $s$ perform pg_temp.run(replace(pg_temp.decide_call(), '{approval}', 'null'), 'admin'); $s$, 'PT409: The Brief was approved again since%');
+select pg_temp.case_of('decide: refused while the ministry can still change its answers',
+  $s$ update public.applications set status = 'inquiry_approved' where id = pg_temp.id('app'); perform pg_temp.run(pg_temp.decide_call(), 'admin'); $s$, 'PT400: The ministry''s Complete Application has to be in%');
+select pg_temp.case_of('decide: waits for a reviewer to confirm a newer Voice Alignment synthesis the Brief includes',
+  $s$ perform pg_temp.save_brief('{"include_voice_alignment": true, "voice_alignment_statement": "E2E fixture statement"}', 'author');
+      perform pg_temp.run(format('select public.voice_alignment_confirm_status(%L, ''aligned'', ''2026-12-02T10:00:00.500Z'', null, {plan}, {actor})', pg_temp.id('app')), 'admin');
+      perform pg_temp.run(pg_temp.approve_call(), 'reviewer');
+      update public.voice_alignment_summaries set generated_at = '2026-12-04T10:00:00Z' where application_id = pg_temp.id('app');
+      perform pg_temp.run(pg_temp.decide_call(), 'admin'); $s$, 'PT400: The Brief includes Voice Alignment%');
+-- An approval recorded by other means than brief_review_approve is held to the
+-- same rules when SAVE acts on it.
+select pg_temp.case_of('decide: refused on an approval by one of the authors',
+  format($s$ update public.donor_briefs set approved_by = %1$L, approved_actor_id = %1$L where application_id = pg_temp.id('app'); perform pg_temp.run(pg_temp.decide_call(), 'admin'); $s$, pg_temp.id('author')), 'PT403: The author of a Brief%');
+select pg_temp.case_of('decide: refused on an approval by someone who has declared a conflict',
+  format($s$ update public.donor_briefs set approved_by = %1$L, approved_actor_id = %1$L where application_id = pg_temp.id('app'); perform pg_temp.run(pg_temp.decide_call(), 'admin'); $s$, pg_temp.id('conflicted')), 'PT400: The author or the second reviewer%');
 select pg_temp.refused('decide: refused when the record moved after the approval',
-  format('select public.assessment_decide(%L, ''approved'', ''E2E fixture decision'', ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
+  format('select public.assessment_decide(%L, ''approved'', ''E2E fixture decision'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
   pg_temp.actor('admin'), 'PT409', 'The record changed since%', jsonb_set(pg_temp.plan(), '{hash}', to_jsonb(repeat('0', 64))));
 
 -- Ministry sessions, through row-level security. Returns what happened.
@@ -589,25 +706,25 @@ select pg_temp.report('uploads: open to the ministry before the decision', pg_te
 do $$
 declare v_app uuid := pg_temp.id('app');
 begin
-  perform pg_temp.run(format('select public.assessment_decide(%L, ''approved'', ''E2E fixture decision'', ''{"relationships": "None"}'', {plan}, {actor})', v_app), 'admin');
+  perform pg_temp.run(format('select public.assessment_decide(%L, ''approved'', ''E2E fixture decision'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', v_app), 'admin');
   perform pg_temp.report('decide: recorded with its version, basis, documents and declaration',
     exists (select 1 from public.applications where id = v_app and decision = 'approved' and status = 'approved' and decision_actor_name = 'E2E admin')
     and exists (select 1 from public.staff_audit_events where application_id = v_app and action = 'decision_recorded' and reason = 'E2E fixture decision'
-                and details @> '{"brief_version": 1}' and jsonb_array_length(details -> 'documents') = 2 and details #>> '{basis,score}' = '80')
+                and details @> '{"brief_version": 1}' and jsonb_array_length(details #> '{basis,documents}') = 2 and details #>> '{basis,score}' = '80')
     and exists (select 1 from public.assessment_declarations where application_id = v_app and stage = 'formal_decision'));
 end $$;
 select pg_temp.report('uploads: closed to the ministry by the decision, in the table and in storage',
-  pg_temp.upload() like '42501 %' and pg_temp.upload_file() like '42501 %', pg_temp.upload() || ' / ' || pg_temp.upload_file());
+  pg_temp.upload() like 'PT403 %' and pg_temp.upload_file() like '42501 %', pg_temp.upload() || ' / ' || pg_temp.upload_file());
 select pg_temp.refused('uploads: closed to the server too',
   format('insert into public.documents (application_id, document_type, file_name, storage_path) values (%L, ''budget'', ''E2E.pdf'', ''x'')', pg_temp.id('app')),
-  '{}', '42501', 'Document uploads are closed%');
+  '{}', 'PT403', 'Document uploads are closed%');
 select pg_temp.refused('publish: whoever approved the Brief cannot publish it',
-  format('select public.brief_set_published(%L, true, null, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
+  format('select public.brief_set_published(%L, true, {approval}, null, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
   pg_temp.actor('reviewer'), 'PT403', 'The reviewer who approved%', pg_temp.plan());
 select pg_temp.refused('publish: refused when the Brief no longer matches its approval',
-  format('select public.brief_set_published(%L, true, null, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
-  pg_temp.actor('author'), 'PT409', 'The Brief no longer matches%', jsonb_set(pg_temp.plan(), '{hash}', to_jsonb(repeat('0', 64))));
-select pg_temp.run(format('select public.brief_set_published(%L, true, null, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')), 'author');
+  format('select public.brief_set_published(%L, true, {approval}, null, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
+  pg_temp.actor('author'), 'PT409', 'The record changed since the Brief was approved%', jsonb_set(pg_temp.plan(), '{hash}', to_jsonb(repeat('0', 64))));
+select pg_temp.run(format('select public.brief_set_published(%L, true, {approval}, null, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')), 'author');
 select pg_temp.report('publish: recorded with who, the version and the declaration',
   exists (select 1 from public.donor_briefs where application_id = pg_temp.id('app') and published and published_at is not null)
   and exists (select 1 from public.brief_approval_events where application_id = pg_temp.id('app') and event = 'published' and actor_id = pg_temp.id('author') and version_id is not null)
@@ -671,8 +788,7 @@ select pg_temp.matrix('document reviewed, one still unread', 'reviewer',
 select pg_temp.matrix('first reviewer note', 'reviewer',
   format('select public.assessment_add_note(%L, ''Governance'', ''E2E fixture note'', false, {plan}, {actor})', pg_temp.id('app')),
   'jsonb_set($1, ''{record,notes}'', ''1'')', true, 0,
-  format('exists (select 1 from public.reviewer_notes where application_id = %L and is_internal and reviewer_actor_name = ''E2E reviewer'')', pg_temp.id('app')),
-  false);
+  format('exists (select 1 from public.reviewer_notes where application_id = %L and is_internal and reviewer_actor_name = ''E2E reviewer'')', pg_temp.id('app')));
 
 select pg_temp.matrix('visit completed', 'reviewer',
   format('select public.assessment_save_engagement(%L, %L, ''{"status": "completed", "occurred_on": "2026-12-01"}'', {plan}, {actor})', pg_temp.id('app'), pg_temp.id('visit')),
@@ -684,12 +800,21 @@ select pg_temp.matrix('visit rescheduled', 'reviewer',
   format('select public.assessment_save_engagement(%L, %L, ''{"occurred_on": "2027-01-15", "location": "E2E", "private_notes": "E2E"}'', {plan}, {actor})', pg_temp.id('app'), pg_temp.id('visit')),
   null, false, 1, format('exists (select 1 from public.diligence_engagements where id = %L and occurred_on = ''2027-01-15'')', pg_temp.id('visit')));
 
+update public.diligence_engagements set status = 'completed' where id = pg_temp.id('visit');
+select pg_temp.matrix('visit account changed: ' || f, 'reviewer',
+  format('select public.assessment_save_engagement(%L, %L, ''{"%s": "E2E: what was seen"}'', {plan}, {actor})', pg_temp.id('app'), pg_temp.id('visit'), f),
+  null, true, 1, format('exists (select 1 from public.diligence_engagements where id = %L and %I = ''E2E: what was seen'')', pg_temp.id('visit'), f))
+  from unnest(array['narrative', 'leadership_character_observations', 'culture_observations', 'org_health_observations']) f;
+select pg_temp.matrix('completed visit, private notes only', 'reviewer',
+  format('select public.assessment_save_engagement(%L, %L, ''{"private_notes": "E2E", "location": "E2E"}'', {plan}, {actor})', pg_temp.id('app'), pg_temp.id('visit')),
+  null, false, 1, format('exists (select 1 from public.diligence_engagements where id = %L and private_notes = ''E2E'')', pg_temp.id('visit')));
+
 select pg_temp.matrix('completed meeting added', 'reviewer',
   format('select public.assessment_save_engagement(%L, null, ''{"kind": "shared_meal", "status": "completed", "visibility": "internal_only", "save_participants": [], "ministry_participants": [], "strengths": ["E2E"], "concerns": [], "follow_ups": []}'', {plan}, {actor})', pg_temp.id('app')),
   null, true, 1, format('exists (select 1 from public.diligence_engagements where application_id = %L and organization_id = %L and kind = ''shared_meal'' and created_actor_name = ''E2E reviewer'')', pg_temp.id('app'), pg_temp.id('org')));
 
 select pg_temp.matrix('exception recorded', 'admin',
-  format('select public.assessment_set_relational_exception(%L, ''E2E: the team is overseas'', null, {plan}, {actor})', pg_temp.id('app')),
+  format('select public.assessment_set_relational_exception(%L, null, ''E2E: the team is overseas'', null, {plan}, {actor})', pg_temp.id('app')),
   null, true, 1, format('(select relational_diligence_exception from public.applications where id = %L) = ''E2E: the team is overseas''', pg_temp.id('app')));
 
 select pg_temp.matrix('Voice Alignment status confirmed', 'reviewer',
@@ -706,7 +831,7 @@ select pg_temp.matrix('evidence reopened', 'reviewer',
     and (select count(*) from public.documents where application_id = %1$L) = 2$$, pg_temp.id('app')));
 
 select pg_temp.matrix('new decision', 'admin',
-  format('select public.assessment_decide(%L, ''declined'', ''E2E: a second decision'', ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
+  format('select public.assessment_decide(%L, ''declined'', ''E2E: a second decision'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
   null, false, 1,
   format($$exists (select 1 from public.applications where id = %L and decision = 'declined' and status = 'declined')
     and exists (select 1 from public.staff_audit_events where action = 'decision_recorded' and details #>> '{previous,decision}' = 'approved' and details #>> '{previous,notes}' = 'E2E fixture decision')$$, pg_temp.id('app')));
@@ -714,8 +839,30 @@ select pg_temp.matrix('new decision', 'admin',
 select pg_temp.matrix('status moved', 'reviewer',
   format('select public.application_set_status(%L, ''approved'', ''under_review'', {plan}, {actor})', pg_temp.id('app')),
   'jsonb_set($1, ''{record,application_status}'', ''"under_review"'')', false, 1,
-  format($$(select status from public.applications where id = %L) = 'under_review' and exists (select 1 from public.staff_audit_events where action = 'status_changed' and details = '{"from": "approved", "to": "under_review"}')$$, pg_temp.id('app')),
-  false);
+  format($$(select status from public.applications where id = %L) = 'under_review' and exists (select 1 from public.staff_audit_events where action = 'status_changed' and details = '{"from": "approved", "to": "under_review"}')$$, pg_temp.id('app')));
+
+-- The ministry could change its answers again, so an approval given on them goes.
+select pg_temp.matrix('application sent back to the ministry', 'reviewer',
+  format('select public.application_set_status(%L, ''approved'', ''more_info_requested'', {plan}, {actor})', pg_temp.id('app')),
+  'jsonb_set($1, ''{record,application_status}'', ''"more_info_requested"'')', true, 1,
+  format($$(select status from public.applications where id = %L) = 'more_info_requested'$$, pg_temp.id('app')));
+
+-- A conflict declared by someone who worked on it, and by someone who did not.
+select pg_temp.matrix('conflict declared by the author', 'author',
+  format('select public.assessment_declare_conflict(%L, ''brief_author'', ''brief_authoring'', ''E2E: a relative joined the board'', {actor})', pg_temp.id('app')),
+  null, true, 0,
+  format('(select has_disqualifying_conflict and relationships = ''E2E: a relative joined the board'' and brief_version_id is not null from public.assessment_declarations where application_id = %L and declarant_id = %L order by declared_at desc, has_disqualifying_conflict desc limit 1)', pg_temp.id('app'), pg_temp.id('author')), false);
+select pg_temp.matrix('conflict declared by the second reviewer', 'reviewer',
+  format('select public.assessment_declare_conflict(%L, ''second_reviewer'', ''brief_approval'', ''E2E: a new client'', {actor})', pg_temp.id('app')),
+  null, true, 0, format('exists (select 1 from public.assessment_declarations where application_id = %L and declarant_id = %L and has_disqualifying_conflict)', pg_temp.id('app'), pg_temp.id('reviewer')), false);
+-- Someone who only read it and handed it on took no part in it.
+do $$ begin
+  perform pg_temp.run(format('select public.application_assign_reviewer(%L, %L, {actor})', pg_temp.id('app'), pg_temp.id('reviewer')), 'secondadmin');
+  perform pg_temp.run(format('select public.staff_record_access(%L, ''document_opened'', ''{}'', {actor})', pg_temp.id('app')), 'secondadmin');
+end $$;
+select pg_temp.matrix('conflict declared by someone who took no part', 'secondadmin',
+  format('select public.assessment_declare_conflict(%L, ''assessment_lead'', ''publication'', ''E2E: a donor to it'', {actor})', pg_temp.id('app')),
+  null, false, 0, format('exists (select 1 from public.assessment_declarations where application_id = %L and declarant_id = %L and has_disqualifying_conflict)', pg_temp.id('app'), pg_temp.id('secondadmin')), false);
 
 select pg_temp.matrix('reviewer assigned', 'reviewer',
   format('select public.application_assign_reviewer(%L, %L, {actor})', pg_temp.id('app'), pg_temp.id('author')),
@@ -728,6 +875,52 @@ select pg_temp.matrix('document opened', 'reviewer',
 select pg_temp.matrix('preview link created', 'admin',
   format('select public.preview_link_create(%L, {actor})', jsonb_build_object('token_hash', repeat('a', 64), 'scope', 'donor', 'organization_id', pg_temp.id('org'), 'label', 'E2E', 'expires_at', now() + interval '1 day')),
   null, false, 1, 'exists (select 1 from public.staff_audit_events where action = ''preview_link_created'' and subject_label = ''E2E'' and not details ? ''token_hash'')', false);
+
+-- Each kind of work counts as taking part, wherever it is kept.
+do $$
+declare v_app uuid := pg_temp.id('app'); v_who uuid := pg_temp.id('secondadmin'); v_sql text; r jsonb; v_ok boolean; v_error text;
+begin
+  foreach v_sql in array array[
+    'insert into public.reviewer_notes (application_id, note, reviewer_actor_id) values (%L, ''E2E'', %L)',
+    'insert into public.inquiry_events (application_id, kind, actor_snapshot_id) values (%L, ''more_info_requested'', %L)',
+    'insert into public.voice_alignment_requests (application_id, organization_id, request_type, respondent_name, respondent_email, invited_actor_id) select id, organization_id, ''internal'', ''E2E'', ''e2e@example.test'', %2$L from public.applications where id = %1$L',
+    'insert into public.roadmap_items (application_id, organization_id, title, created_actor_id) select id, organization_id, ''E2E'', %2$L from public.applications where id = %1$L'
+  ] loop
+    v_ok := null;
+    begin
+      execute format(v_sql, v_app, v_who);
+      r := pg_temp.run(format('select public.assessment_declare_conflict(%L, ''assessment_lead'', ''publication'', ''E2E'', {actor})', v_app), 'secondadmin');
+      v_ok := (r ->> 'revoked')::boolean;
+      raise exception 'E2E: roll back';
+    exception when others then v_error := sqlerrm;
+    end;
+    perform pg_temp.report('conflict: work kept in ' || split_part(v_sql, ' ', 3) || ' counts', v_ok, v_error);
+  end loop;
+
+  begin
+    delete from public.vetting_responses where application_id = v_app;
+    perform pg_temp.run(format('select public.assessment_decide(%L, ''approved'', ''E2E fixture decision'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', v_app), 'admin');
+    v_error := 'decided';
+  exception when others then v_error := sqlerrm;
+  end;
+  perform pg_temp.report('decide: refused without a submitted Complete Application, whatever the status', v_error like '%Complete Application has to be in%', v_error);
+end $$;
+
+-- An application back at the inquiry stage by other means than the functions.
+do $$
+declare v_app uuid := pg_temp.id('app'); r jsonb; v_ok boolean; v_error text;
+begin
+  begin
+    update public.applications set status = 'inquiry_submitted' where id = v_app;
+    r := pg_temp.run(format('select public.inquiry_decide(%L, ''request_more_info'', ''E2E: the EIN looks wrong'', ''E2E'', null, null, {plan}, {actor})', v_app),
+      'admin', 'jsonb_set($1, ''{record,application_status}'', ''"more_info_requested"'')');
+    v_ok := (r ->> 'revoked')::boolean and (r ->> 'was_published')::boolean
+      and exists (select 1 from public.donor_briefs where application_id = v_app and not published and approved_by is null);
+    raise exception 'E2E: roll back';
+  exception when others then v_error := sqlerrm;
+  end;
+  perform pg_temp.report('inquiry: asking the ministry for more withdraws an approval too', v_ok, v_error);
+end $$;
 
 -- 4. Individual rules ------------------------------------------------------------------
 
@@ -783,7 +976,7 @@ do $$
 declare v_app uuid := pg_temp.id('app'); v_ok boolean; v_error text;
 begin
   begin
-    perform pg_temp.run(format('select public.brief_set_published(%L, false, ''E2E: under discussion'', null, null, {actor})', v_app), 'conflicted');
+    perform pg_temp.run(format('select public.brief_set_published(%L, false, null, ''E2E: under discussion'', null, null, {actor})', v_app), 'conflicted');
     v_ok := exists (select 1 from public.donor_briefs where application_id = v_app and not published and approved_by is not null)
       and exists (select 1 from public.brief_approval_events where application_id = v_app and event = 'unpublished' and reason = 'E2E: under discussion' and actor_id = pg_temp.id('conflicted'));
     raise exception 'E2E: roll back';
@@ -819,15 +1012,35 @@ begin
 end $$;
 
 -- The other refusals.
-select pg_temp.refused('decision: needs a reason', format('select public.assessment_decide(%L, ''approved'', ''short'', ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')), pg_temp.actor('admin'), 'PT400', 'A decision needs a written reason%', pg_temp.plan());
+select pg_temp.refused('decision: needs a reason', format('select public.assessment_decide(%L, ''approved'', ''short'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')), pg_temp.actor('admin'), 'PT400', 'A decision needs a written reason%', pg_temp.plan());
 select pg_temp.refused('evidence: reopening needs a reason', format('select public.evidence_collection_set(%L, true, ''short'', {plan}, {actor})', pg_temp.id('app')), pg_temp.actor('reviewer'), 'PT400', 'Reopening evidence collection needs a written reason%', pg_temp.plan());
 select pg_temp.refused('evidence: closing what is closed', format('select public.evidence_collection_set(%L, false, ''E2E fixture reason'', {plan}, {actor})', pg_temp.id('app')), pg_temp.actor('reviewer'), 'PT409', '%already closed%', pg_temp.plan());
 select pg_temp.refused('risk flag: resolving needs a reason', format('select public.assessment_resolve_flag(%L, %L, ''ok'', {plan}, {actor})', pg_temp.id('app'), pg_temp.id('flag')), pg_temp.actor('reviewer'), 'PT400', 'Resolving a risk flag needs%', pg_temp.plan());
-select pg_temp.refused('exception: a reviewer cannot record one', format('select public.assessment_set_relational_exception(%L, ''E2E: the team is overseas'', null, {plan}, {actor})', pg_temp.id('app')), pg_temp.actor('reviewer'), 'PT403', 'Only a SAVE administrator%', pg_temp.plan());
+select pg_temp.refused('exception: a reviewer cannot record one', format('select public.assessment_set_relational_exception(%L, null, ''E2E: the team is overseas'', null, {plan}, {actor})', pg_temp.id('app')), pg_temp.actor('reviewer'), 'PT403', 'Only a SAVE administrator%', pg_temp.plan());
+select pg_temp.refused('exception: refused when it changed since the page was opened', format('select public.assessment_set_relational_exception(%L, ''E2E: an earlier exception'', ''E2E: the team is overseas'', null, {plan}, {actor})', pg_temp.id('app')), pg_temp.actor('admin'), 'PT409', 'The exception changed%', pg_temp.plan());
 select pg_temp.refused('Voice Alignment: a different status needs a reason', format('select public.voice_alignment_confirm_status(%L, ''misaligned'', ''2026-12-02T10:00:00.500Z'', null, {plan}, {actor})', pg_temp.id('app')), pg_temp.actor('reviewer'), 'PT400', '%needs a written reason%', pg_temp.plan());
 select pg_temp.refused('Voice Alignment: refused on an older synthesis', format('select public.voice_alignment_confirm_status(%L, ''aligned'', ''2026-12-01T10:00:00.000Z'', null, {plan}, {actor})', pg_temp.id('app')), pg_temp.actor('reviewer'), 'PT409', 'The Voice Alignment synthesis changed%', pg_temp.plan());
 select pg_temp.refused('status: a decision is not a status', format('select public.application_set_status(%L, ''approved'', ''declined'', {plan}, {actor})', pg_temp.id('app')), pg_temp.actor('admin'), 'PT400', 'Approving or declining%', pg_temp.plan());
 select pg_temp.refused('status: refused when it moved since the page was opened', format('select public.application_set_status(%L, ''under_review'', ''vetting_submitted'', {plan}, {actor})', pg_temp.id('app')), pg_temp.actor('admin'), 'PT409', 'The status changed%', pg_temp.plan());
+-- Applications approved before inquiry events were kept have none.
+do $$
+declare v_app uuid; v_from text; v_got text;
+begin
+  foreach v_from in array array['vetting_submitted', 'draft', 'inquiry_rejected'] loop
+    v_got := 'moved';
+    begin
+      insert into public.applications (organization_id, status) values (pg_temp.id('org'), v_from) returning id into v_app;
+      begin perform public.application_set_status(v_app, v_from, 'under_review', null, pg_temp.actor('admin'));
+      exception when others then v_got := sqlstate; end;
+      raise exception 'E2E: roll back';
+    exception when others then if sqlerrm <> 'E2E: roll back' then v_got := sqlerrm; end if;
+    end;
+    perform pg_temp.report('status: without inquiry events, from ' || v_from || case when v_from = 'vetting_submitted' then ' it can move on' else ' it cannot' end,
+      v_got = case when v_from = 'vetting_submitted' then 'moved' else 'PT400' end, v_got);
+  end loop;
+end $$;
+select pg_temp.case_of('assignment: someone who declared a conflict can hand the assessment on',
+  format($s$ perform pg_temp.run('select public.application_assign_reviewer(''%s'', ''%s'', {actor})', 'conflicted'); $s$, pg_temp.id('app'), pg_temp.id('author')), 'done');
 select pg_temp.refused('assignment: ' || w, format('select public.application_assign_reviewer(%L, %L, {actor})', pg_temp.id('app'), pg_temp.id(w)), pg_temp.actor('admin'), 'PT400')
   from unnest(array['deactivated', 'donor', 'ministry', 'conflicted']) w;
 select pg_temp.refused('access log: nothing else can be written through it', format('select public.staff_record_access(%L, ''decision_recorded'', ''{}'', {actor})', pg_temp.id('app')), pg_temp.actor('admin'), 'P0001', 'Unknown access event.');
@@ -843,10 +1056,10 @@ begin
     v_open := pg_temp.upload(); v_file := pg_temp.upload_file();
     perform pg_temp.run(pg_temp.approve_call(), 'reviewer');
     begin
-      perform pg_temp.run(format('select public.brief_set_published(%L, true, null, ''{"relationships": "None"}'', {plan}, {actor})', v_app), 'author');
+      perform pg_temp.run(format('select public.brief_set_published(%L, true, {approval}, null, ''{"relationships": "None"}'', {plan}, {actor})', v_app), 'author');
     exception when others then v_publish := sqlstate || ' ' || sqlerrm;
     end;
-    perform pg_temp.run(format('select public.assessment_decide(%L, ''approved'', ''E2E: decided again'', ''{"relationships": "None"}'', {plan}, {actor})', v_app), 'admin');
+    perform pg_temp.run(format('select public.assessment_decide(%L, ''approved'', ''E2E: decided again'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', v_app), 'admin');
     v_closed := pg_temp.upload();
     v_decided := exists (select 1 from public.applications where id = v_app and evidence_reopened_at is null);
     raise exception 'E2E: roll back';
@@ -854,7 +1067,7 @@ begin
   end;
   perform pg_temp.report('reopened: the ministry can upload again', v_open like 'E2E00 done%' and v_file like 'E2E00 done%', v_open || ' / ' || v_file);
   perform pg_temp.report('reopened: nothing can be published meanwhile', v_publish like 'PT400 Evidence collection is open%', v_publish);
-  perform pg_temp.report('reopened: a new decision closes uploads again', v_closed like '42501 %' and v_decided, v_closed || ' ' || v_error);
+  perform pg_temp.report('reopened: a new decision closes uploads again', v_closed like 'PT403 %' and v_decided, v_closed || ' ' || v_error);
 end $$;
 
 -- Documents are evidence: only their review may change.
@@ -910,6 +1123,12 @@ select pg_temp.refused('accounts: ' || n, pg_temp.account(c, w, r, y), pg_temp.a
     ('a deactivation needs a reason', 'staff_deactivated', 'reviewer', null, null, 'admin', 'PT400'),
     ('a reset nobody asked for', 'staff_mfa_reset', 'reviewer', null, null, 'admin', 'PT400')
   ) v(n, c, w, r, y, a, k);
+
+-- Every active staff account needs a name. One from before that rule is asked
+-- for it at sign-in.
+select pg_temp.case_of('accounts: ' || c || ' waits for a name on file',
+  format($s$ alter table public.profiles drop constraint profiles_active_staff_need_display_name; update public.profiles set display_name = null where id = pg_temp.id('%s'); perform pg_temp.run(pg_temp.account('%s', '%s', 'admin'), 'admin'); $s$, w, c, w), 'PT400: This account has no name on file yet%')
+  from (values ('staff_role_changed', 'reviewer'), ('staff_reactivated', 'deactivated')) v(c, w);
 
 do $$
 declare v_own text; v_ok boolean; v_again text; v_late text; v_error text; v_asked text; v_reset text;
@@ -997,11 +1216,11 @@ end $$;
 
 insert into _results (check_name, ok, detail)
 select 'functions: only the server can call them (' || count(*) || ')',
-       count(*) = 28 and bool_and(not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')
+       count(*) = 29 and bool_and(not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')
          and has_function_privilege('service_role', p.oid, 'execute')), count(*)::text
   from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in (
     'brief_document_inputs', 'brief_approval_basis', 'brief_save', 'brief_review_approve', 'brief_review_send_back', 'brief_set_published',
-    'brief_withdraw_approval', 'assessment_decide', 'evidence_collection_set', 'assessment_override_score', 'assessment_save_check', 'assessment_resolve_flag',
+    'brief_withdraw_approval', 'assessment_declare_conflict', 'assessment_decide', 'evidence_collection_set', 'assessment_override_score', 'assessment_save_check', 'assessment_resolve_flag',
     'assessment_record_evaluation', 'assessment_review_document', 'assessment_add_note', 'assessment_save_engagement',
     'assessment_set_relational_exception', 'voice_alignment_confirm_status', 'inquiry_decide', 'application_set_status',
     'application_assign_reviewer', 'staff_record_access', 'preview_link_create', 'preview_link_revoke', 'staff_account_change',
@@ -1015,10 +1234,11 @@ insert into _results (check_name, ok, detail)
 select 'functions: run as the caller, with an empty search path', bool_and(not p.prosecdef and p.proconfig @> array['search_path=""']),
        string_agg(p.proname, ', ') filter (where p.prosecdef or not coalesce(p.proconfig @> array['search_path=""'], false))
   from pg_proc p where p.pronamespace in ('public'::regnamespace, 'app_private'::regnamespace)
-   and p.proname in ('brief_save', 'brief_review_approve', 'brief_review_send_back', 'brief_set_published', 'assessment_decide', 'evidence_collection_set',
+   and p.proname in ('brief_save', 'brief_review_approve', 'brief_review_send_back', 'brief_set_published', 'assessment_declare_conflict', 'assessment_decide', 'evidence_collection_set',
      'assessment_override_score', 'assessment_save_check', 'assessment_resolve_flag', 'assessment_record_evaluation', 'assessment_review_document',
      'assessment_add_note', 'assessment_save_engagement', 'assessment_set_relational_exception', 'voice_alignment_confirm_status', 'inquiry_decide',
-     'application_set_status', 'application_assign_reviewer', 'staff_account_change', 'staff_record_own_security', 'settle_brief', 'record_brief_version', 'lock_assessment');
+     'application_set_status', 'application_assign_reviewer', 'staff_account_change', 'staff_record_own_security', 'settle_brief', 'record_brief_version', 'lock_assessment',
+     'withdraw_approval', 'require_standing_approval', 'check_independence', 'require_not_author');
 
 \o
 \pset tuples_only on

@@ -1800,10 +1800,21 @@ export type Database = {
         Args: {
           p_actor: Json;
           p_application_id: string;
+          p_approved_at: string | null;
           p_decision: string;
           p_declaration: Json | null;
           p_notes: string;
           p_plan: Json | null;
+        };
+        Returns: Json;
+      };
+      assessment_declare_conflict: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_relationships: string;
+          p_role: string;
+          p_stage: string;
         };
         Returns: Json;
       };
@@ -1871,6 +1882,7 @@ export type Database = {
           p_actor: Json;
           p_application_id: string;
           p_exception: string | null;
+          p_expected: string | null;
           p_plan: Json | null;
           p_reason: string | null;
         };
@@ -1925,6 +1937,7 @@ export type Database = {
         Args: {
           p_actor: Json;
           p_application_id: string;
+          p_approved_at: string | null;
           p_declaration: Json | null;
           p_plan: Json | null;
           p_published: boolean;

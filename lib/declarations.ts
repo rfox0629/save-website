@@ -1,5 +1,9 @@
 import "server-only";
 
+import {
+  revalidateAssessment,
+  toAssessmentChangeError,
+} from "@/lib/assessment-change";
 import { toActorIdentity } from "@/lib/attribution";
 import {
   DeclarationError,
@@ -40,9 +44,30 @@ export async function isClearOfConflict(
 }
 
 /**
+ * Whether this person has written any of this application's Brief: each author
+ * declares, once, in the same transaction as their first change to its wording.
+ */
+export async function hasAuthorDeclaration(
+  admin: AdminClient,
+  applicationId: string,
+  userId: string,
+) {
+  const { count } = await admin
+    .from("assessment_declarations")
+    .select("id", { count: "exact", head: true })
+    .eq("application_id", applicationId)
+    .eq("declarant_id", userId)
+    .eq("role", "brief_author")
+    .eq("has_disqualifying_conflict", false);
+
+  return (count ?? 0) > 0;
+}
+
+/**
  * Refuses someone who has ever declared a conflict on this application. The
- * database refuses their changes by itself; this is for work that starts long
- * before its change is recorded.
+ * database functions refuse their changes by themselves; this is for what is
+ * not one of them (the roadmap, Voice Alignment requests, the AI summary), and
+ * for work that starts long before its change is recorded.
  */
 export async function assertNoDeclaredConflict(
   admin: AdminClient,
@@ -57,7 +82,9 @@ export async function assertNoDeclaredConflict(
     .eq("has_disqualifying_conflict", true);
 
   if (error) {
-    throw new Error("Your conflict-of-interest declarations could not be read.");
+    throw new Error(
+      "Your conflict-of-interest declarations could not be read.",
+    );
   }
 
   if (count) {
@@ -73,7 +100,8 @@ export async function assertNoDeclaredConflict(
  *   the other, and refuses anyone who ever declared a conflict on this
  *   application, whatever they declare later.
  * - A declared conflict is recorded here, by itself, so that the record shows
- *   it, and the action is refused.
+ *   it, and the action is refused. If that person had already worked on the
+ *   assessment, a standing approval is withdrawn with it.
  * - `required`: a declaration must come with this request (second reviewer,
  *   assessment lead). The Brief author declares once per application, so none
  *   is returned as null and the database looks for the one on record.
@@ -103,40 +131,19 @@ export async function takeDeclaration(params: {
     return { relationships: declaration.relationships };
   }
 
-  const [{ data: application }, { data: version }] = await Promise.all([
-    admin
-      .from("applications")
-      .select("status")
-      .eq("id", applicationId)
-      .maybeSingle(),
-    admin
-      .from("brief_versions")
-      .select("id")
-      .eq("application_id", applicationId)
-      .order("version", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-  ]);
-  const identity = toActorIdentity(params.user, params.profile);
-  const { error } = await admin.from("assessment_declarations").insert({
-    application_id: applicationId,
-    application_status: application?.status ?? null,
-    brief_version_id: version?.id ?? null,
-    declarant_email: identity.email,
-    declarant_id: identity.id,
-    declarant_name: identity.name,
-    has_disqualifying_conflict: true,
-    relationships: declaration.relationships,
-    role: params.role,
-    stage: params.stage,
+  const { error } = await admin.rpc("assessment_declare_conflict", {
+    p_actor: toActorIdentity(params.user, params.profile),
+    p_application_id: applicationId,
+    p_relationships: declaration.relationships,
+    p_role: params.role,
+    p_stage: params.stage,
   });
 
   if (error) {
-    console.error("A declared conflict could not be recorded", error);
-    throw new Error(
-      "The conflict-of-interest declaration could not be recorded, so this action was not taken.",
-    );
+    throw toAssessmentChangeError(error);
   }
+
+  revalidateAssessment(applicationId);
 
   throw new DeclaredConflictError();
 }

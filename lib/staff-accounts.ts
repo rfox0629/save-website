@@ -1,6 +1,5 @@
 import "server-only";
 
-import type { AuthError } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
@@ -8,8 +7,8 @@ import { ForbiddenError } from "@/lib/access-error";
 import { toAssessmentChangeError } from "@/lib/assessment-change";
 import { toHistoryEntry, type HistoryEntry } from "@/lib/assessment-history";
 import { toActorIdentity } from "@/lib/attribution";
-import { getInvitationUrl } from "@/lib/base-url";
 import { CONFIDENTIALITY_VERSION } from "@/lib/confidentiality";
+import { sendInvitation } from "@/lib/invitations";
 import {
   requireAdminPageAccess,
   requireReviewerMutationAccess,
@@ -149,28 +148,6 @@ const invitationSchema = z.object({
   role: z.enum(["admin", "reviewer"], "Choose Reviewer or Administrator."),
 });
 
-function toInvitationError(error: AuthError | null) {
-  switch (error?.code) {
-    case "email_exists":
-      return new Error(
-        "That address already has a SAVE account. Staff need an address of their own for SAVE work.",
-      );
-    case "over_email_send_rate_limit":
-      return new Error(
-        "SAVE has sent as many emails as it can this hour. Try again later.",
-      );
-    case "email_address_not_authorized":
-      return new Error(
-        "SAVE cannot email that address yet: an email service (SMTP) has to be set up in Supabase first.",
-      );
-    case "email_address_invalid":
-      return new Error("That email address cannot be used.");
-    default:
-      console.error("A staff invitation could not be sent", error);
-      return new Error("The invitation could not be sent. Try again.");
-  }
-}
-
 /**
  * Emails an invitation and gives the new account its role. Until the person
  * has chosen a password, set up two-step sign-in and accepted the
@@ -190,25 +167,17 @@ export async function inviteStaff(values: {
 
   const { email, name, role } = parsed.data;
   const admin = createAdminClient();
-  const { data, error } = await admin.auth.admin.inviteUserByEmail(email, {
-    data: { full_name: name },
-    redirectTo: getInvitationUrl(),
+  const { resent, userId } = await sendInvitation(admin, {
+    email,
+    // Someone invited before who has not signed in yet: they are emailed
+    // again, and their account stays as it was set up.
+    mayResend: ({ deactivated_at, role: current }) =>
+      isStaffRole(current) && !deactivated_at,
+    metadata: { full_name: name },
   });
 
-  if (error || !data.user) {
-    throw toInvitationError(error);
-  }
-
-  // Someone invited before who has not signed in yet: the email has gone out
-  // again, and their account stays as it was set up.
-  const { data: existing } = await admin
-    .from("profiles")
-    .select("role, deactivated_at")
-    .eq("id", data.user.id)
-    .maybeSingle();
-
-  if (existing && isStaffRole(existing.role) && !existing.deactivated_at) {
-    return { resent: true };
+  if (resent) {
+    return { resent };
   }
 
   const { error: refusal } = await admin.rpc("staff_account_change", {
@@ -218,7 +187,7 @@ export async function inviteStaff(values: {
     p_email: email,
     p_reason: null,
     p_role: role,
-    p_user_id: data.user.id,
+    p_user_id: userId,
   });
 
   if (refusal) {

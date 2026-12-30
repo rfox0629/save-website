@@ -10,6 +10,7 @@ import {
   buildVoiceAlignmentPayload,
   compactRecord,
 } from "@/lib/ai/reviewer-summary-payload";
+import { toAssessmentChangeError } from "@/lib/assessment-change";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   Applications,
@@ -393,7 +394,7 @@ export async function generateReviewerSummary(applicationId: string) {
     .eq("id", applicationId);
 
   if (error) {
-    throw new Error(error.message);
+    throw toAssessmentChangeError(error);
   }
 
   return summary;

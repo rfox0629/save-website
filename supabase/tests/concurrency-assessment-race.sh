@@ -80,6 +80,7 @@ end $$;
 create function e2e_race.wording(p jsonb default '{}') returns jsonb language sql stable as $$
   select coalesce((select app_private.brief_wording(b) from public.donor_briefs b where application_id = e2e_race.id('app')),
     '{"cautions": [], "commendations": [], "headline": "E2E fixture headline", "include_voice_alignment": false, "ministry_description": null, "rationale": null, "recommendation_level": "Recommended", "voice_alignment_statement": null}'::jsonb) || p $$;
+create function e2e_race.brief() returns public.donor_briefs language sql stable as $$ select b from public.donor_briefs b where application_id = e2e_race.id('app') $$;
 create function e2e_race.edit(p_headline text, p_who text) returns jsonb language plpgsql as $$
 declare
   v_was jsonb := (select app_private.brief_wording(b) from public.donor_briefs b where application_id = e2e_race.id('app'));
@@ -99,11 +100,16 @@ create function e2e_race.check_site(p_status text) returns jsonb language sql as
 create function e2e_race.visit(p_status text) returns jsonb language sql as $$
   select public.assessment_save_engagement(e2e_race.id('app'), e2e_race.id('visit'), jsonb_build_object('status', p_status), e2e_race.plan(), e2e_race.actor('admin')) $$;
 create function e2e_race.decide() returns jsonb language sql as $$
-  select public.assessment_decide(e2e_race.id('app'), 'approved', 'E2E fixture decision', '{"relationships": "None"}', e2e_race.plan(), e2e_race.actor('admin')) $$;
+  select public.assessment_decide(e2e_race.id('app'), 'approved', 'E2E fixture decision', (e2e_race.brief()).approved_at, '{"relationships": "None"}', e2e_race.plan(), e2e_race.actor('admin')) $$;
 create function e2e_race.publish(p boolean default true) returns jsonb language sql as $$
-  select public.brief_set_published(e2e_race.id('app'), p, null, '{"relationships": "None"}', e2e_race.plan(), e2e_race.actor('author')) $$;
+  select public.brief_set_published(e2e_race.id('app'), p, (e2e_race.brief()).approved_at, null, '{"relationships": "None"}', e2e_race.plan(), e2e_race.actor('author')) $$;
 create function e2e_race.reopen(p boolean default true) returns jsonb language sql as $$
   select public.evidence_collection_set(e2e_race.id('app'), p, 'E2E fixture reason', e2e_race.plan(), e2e_race.actor('admin')) $$;
+create function e2e_race.conflict(p_who text) returns jsonb language sql as $$
+  select public.assessment_declare_conflict(e2e_race.id('app'), 'brief_author', 'brief_authoring', 'E2E fixture: a relative', e2e_race.actor(p_who)) $$;
+create function e2e_race.send_to_ministry() returns jsonb language sql as $$
+  select public.application_set_status(e2e_race.id('app'), 'under_review', 'more_info_requested',
+    e2e_race.plan('jsonb_set($1, ''{record,application_status}'', ''"more_info_requested"'')'), e2e_race.actor('admin')) $$;
 create function e2e_race.upload() returns jsonb language sql as $$
   insert into public.documents (application_id, document_type, file_name, storage_path) values (e2e_race.id('app'), 'budget', 'E2E.pdf', 'e2e') returning to_jsonb(documents) $$;
 create function e2e_race.evaluate() returns jsonb language plpgsql as $$
@@ -117,7 +123,6 @@ begin
 end $$;
 create function e2e_race.remove(p_who text, p_by text) returns jsonb language sql as $$
   select to_jsonb(public.staff_account_change('staff_deactivated', e2e_race.id(p_who), null, null, null, 'E2E fixture reason', e2e_race.actor(p_by))::text) $$;
-create function e2e_race.brief() returns public.donor_briefs language sql stable as $$ select b from public.donor_briefs b where application_id = e2e_race.id('app') $$;
 
 -- One assessment, reset before each scenario to the state it starts from.
 create function e2e_race.fresh(p_until text) returns void language plpgsql as $$
@@ -134,6 +139,7 @@ begin
   insert into public.organizations (legal_name) values ('E2E fixture: USA-381 race ministry') returning id into v_org;
   insert into public.applications (organization_id, status) values (v_org, 'under_review') returning id into v_app;
   insert into e2e_race.ids values ('app', v_app);
+  insert into public.vetting_responses (application_id, submitted_at) values (v_app, now());
   insert into public.external_checks (application_id, source, status, checked_at) values (v_app, 'website', 'pass', '2026-12-01T10:00:00Z') returning id into v;
   insert into e2e_race.ids values ('web', v);
   insert into public.diligence_engagements (application_id, organization_id, kind, status) values (v_app, v_org, 'onsite_visit', 'scheduled') returning id into v;
@@ -215,7 +221,7 @@ holds "no document was added" "not exists (select 1 from public.documents where 
 
 SCENARIO="10. upload, then decision"
 race approved "upload()" "decide()"
-refused "the decision is refused: there is new evidence" "The record changed since the Brief was approved"
+refused "the decision is refused: there is new evidence" "The ministry added a document after the Brief was approved"
 holds "no decision was recorded" "(select decision is null from public.applications where id = e2e_race.id('app'))"
 
 SCENARIO="11. two edits"
@@ -255,6 +261,18 @@ SCENARIO="18. two administrators removing each other"
 race draft "remove('second', 'admin')" "remove('admin', 'second')"
 refused "the second is refused" "Only active SAVE staff can do this"
 holds "an administrator remains" "exists (select 1 from public.profiles where id = e2e_race.id('admin') and deactivated_at is null)"
+
+SCENARIO="19. the author declares a conflict, then approval"
+race draft "conflict('author')" "approve()"
+refused "the approval is refused" "has declared a conflict of interest"
+
+SCENARIO="20. publication, then the author declares a conflict"
+race decided "publish()" "conflict('author')"
+holds "the declaration unpublishes it" "not (e2e_race.brief()).published and (e2e_race.brief()).approved_by is null"
+
+SCENARIO="21. sent back to the ministry, then decision"
+race approved "send_to_ministry()" "decide()"
+refused "the decision is refused" "A second reviewer must approve"
 
 echo "concurrency: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

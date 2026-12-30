@@ -88,11 +88,15 @@ export async function analyzeDocument(
       ),
     ),
   ) as Record<string, Json>;
-  const concerns = Array.isArray(parsed.concerns)
-    ? parsed.concerns.filter(
-        (item) => typeof item === "string" && item.trim().length > 0,
-      )
-    : [];
+
+  // No list is no answer, which is not the same as no concerns.
+  if (!Array.isArray(parsed.concerns)) {
+    throw new Error("The AI analysis did not say whether it had concerns.");
+  }
+
+  const concerns = parsed.concerns.filter(
+    (item) => typeof item === "string" && item.trim().length > 0,
+  );
 
   return [
     {

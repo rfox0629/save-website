@@ -7,6 +7,7 @@ import {
   OPENAI_MODEL,
 } from "@/lib/ai/openai";
 import type { CheckRow } from "@/lib/external/check-row";
+import type { Json } from "@/lib/supabase/types";
 
 type ReputationResult = {
   concern_summary: string;
@@ -16,26 +17,34 @@ type ReputationResult = {
   watchdog_notes: string;
 };
 
-function normalizeResult(value: unknown): ReputationResult {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("The AI reputation response could not be parsed.");
+/**
+ * An answer without a clear yes or no is no answer: the check is recorded as
+ * not completed, never as a result about the ministry.
+ */
+function readAnswer(text: string, question: string) {
+  const answer = JSON.parse(extractJsonObject(text)) as Record<string, unknown>;
+
+  if (typeof answer[question] !== "boolean") {
+    throw new Error(`The AI search did not answer ${question}.`);
   }
 
-  const result = value as Record<string, unknown>;
+  return answer;
+}
 
+function normalizeResult(result: Record<string, unknown>): ReputationResult {
   return {
     concern_summary:
       typeof result.concern_summary === "string" &&
       result.concern_summary.trim().length > 0
         ? result.concern_summary
         : "No significant concerns identified",
-    concerns_found: Boolean(result.concerns_found),
+    concerns_found: result.concerns_found === true,
     sources: Array.isArray(result.sources)
       ? result.sources.filter(
           (item): item is string => typeof item === "string",
         )
       : [],
-    watchdog_listed: Boolean(result.watchdog_listed),
+    watchdog_listed: result.watchdog_listed === true,
     watchdog_notes:
       typeof result.watchdog_notes === "string" &&
       result.watchdog_notes.trim().length > 0
@@ -43,12 +52,6 @@ function normalizeResult(value: unknown): ReputationResult {
         : "No watchdog listing identified",
   };
 }
-
-type EcfaResult = {
-  ecfa_found?: boolean;
-  sources?: string[];
-  summary?: string;
-};
 
 function newsSearchPrompt(orgName: string, ein: string) {
   return `Research the Christian ministry named "${orgName}" (EIN: ${ein}).
@@ -85,14 +88,13 @@ export async function searchNews(
   options: AiCallOptions = {},
 ): Promise<CheckRow[]> {
   const parsed = normalizeResult(
-    JSON.parse(
-      extractJsonObject(
-        await completeWithWebSearch(
-          newsSearchPrompt(orgName, ein),
-          1024,
-          options,
-        ),
+    readAnswer(
+      await completeWithWebSearch(
+        newsSearchPrompt(orgName, ein),
+        1024,
+        options,
       ),
+      "concerns_found",
     ),
   );
 
@@ -112,15 +114,14 @@ export async function searchEcfa(
   orgName: string,
   options: AiCallOptions = {},
 ): Promise<CheckRow[]> {
-  const parsed = JSON.parse(
-    extractJsonObject(
-      await completeWithWebSearch(ecfaSearchPrompt(orgName), 512, options),
-    ),
-  ) as EcfaResult;
+  const parsed = readAnswer(
+    await completeWithWebSearch(ecfaSearchPrompt(orgName), 512, options),
+    "ecfa_found",
+  );
 
   return [
     {
-      raw_result: parsed,
+      raw_result: parsed as Json,
       score_impact: null,
       source: "ecfa_search",
       status: parsed.ecfa_found ? "pass" : "not_applicable",

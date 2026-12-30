@@ -95,8 +95,9 @@ export function getRelationalDiligenceStatus(
 
 /**
  * Records an engagement, or updates one. Changing what a completed engagement
- * found withdraws a standing approval: time with leadership informs the
- * recommendation. Private notes, narrative, place and people do not.
+ * found, its account included, withdraws a standing approval: time with
+ * leadership informs the recommendation. Its date, place, people, follow-ups
+ * and private notes do not.
  */
 export async function saveDiligenceEngagement(
   applicationId: string,
@@ -127,10 +128,14 @@ export async function saveDiligenceEngagement(
  */
 export async function setRelationalDiligenceException(
   applicationId: string,
-  /** Null clears it. */
-  exception: string | null,
-  /** Why it is cleared. */
-  reason: string | null,
+  change: {
+    /** Null clears it. */
+    exception: string | null;
+    /** The exception the administrator was looking at, or null for none. */
+    expected: string | null;
+    /** Why it is cleared. */
+    reason: string | null;
+  },
 ) {
   const { profile, user } = await requireReviewerMutationAccess();
 
@@ -147,9 +152,10 @@ export async function setRelationalDiligenceException(
       admin.rpc("assessment_set_relational_exception", {
         p_actor: toActorIdentity(user, profile),
         p_application_id: applicationId,
-        p_exception: optionalText(exception),
+        p_exception: optionalText(change.exception),
+        p_expected: optionalText(change.expected),
         p_plan: plan,
-        p_reason: reason,
+        p_reason: change.reason,
       }),
   }));
 }

@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const revalidatePath = vi.hoisted(() => vi.fn());
+
 vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
 import {
@@ -14,10 +17,12 @@ import {
   DeclarationError,
   DeclaredConflictError,
   declarationErrorStatus,
+  hasAuthorDeclaration,
   isClearOfConflict,
   parseDeclaration,
   takeDeclaration,
   toDeclarationPayload,
+  type DeclarationRole,
 } from "@/lib/declarations";
 import { APP, supabase } from "@/lib/supabase.fixture";
 
@@ -34,20 +39,26 @@ const CONFLICT = {
   relationships: "E2E: I serve on its board (fixture).",
 };
 
-/** Earlier declarations: whose, on which application, and their answer. */
-function onRecord(...rows: Array<[string, string, boolean]>) {
+/** Earlier declarations: whose, on which application, their answer, as what. */
+function onRecord(...rows: Array<[string, string, boolean, DeclarationRole?]>) {
   supabase.tables.assessment_declarations = rows.map(
-    ([declarant_id, application_id, has_disqualifying_conflict]) => ({
+    ([
+      declarant_id,
+      application_id,
+      has_disqualifying_conflict,
+      role = "assessment_lead",
+    ]) => ({
       application_id,
       declarant_id,
       has_disqualifying_conflict,
+      role,
     }),
   );
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
   supabase.reset();
-  supabase.tables.applications = [{ id: APP, status: "inquiry_submitted" }];
 });
 
 describe("the declaration's wording", () => {
@@ -143,34 +154,35 @@ describe("taking a declaration before an action", () => {
 
   it("hands a clear one to the action, which records it with itself", async () => {
     await expect(take(CLEAR)).resolves.toEqual({ relationships: "None" });
+    expect(supabase.calls).toEqual([]);
     expect(supabase.writes).toEqual([]);
   });
 
   it("records a declared conflict by itself, then refuses", async () => {
     await expect(take(CONFLICT)).rejects.toBeInstanceOf(DeclaredConflictError);
-    expect(supabase.writes).toEqual([
-      {
-        table: "assessment_declarations",
-        type: "insert",
-        values: expect.objectContaining({
-          application_id: APP,
-          application_status: "inquiry_submitted",
-          declarant_id: "user-1",
-          declarant_name: "E2E Lead",
-          has_disqualifying_conflict: true,
-          relationships: CONFLICT.relationships,
-          role: "assessment_lead",
-          stage: "inquiry_approval",
-        }),
-      },
-    ]);
+    expect(supabase.onlyCall("assessment_declare_conflict")).toEqual({
+      p_actor: { email: "lead@example.test", id: "user-1", name: "E2E Lead" },
+      p_application_id: APP,
+      p_relationships: CONFLICT.relationships,
+      p_role: "assessment_lead",
+      p_stage: "inquiry_approval",
+    });
+    expect(supabase.writes).toEqual([]);
+    // It may have withdrawn an approval, so no page keeps showing one.
+    expect(revalidatePath).toHaveBeenCalledWith(
+      `/applications/${APP}`,
+      "layout",
+    );
   });
 
   it("refuses the action when the conflict cannot be recorded", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    supabase.failing.add("assessment_declarations");
+    supabase.replies = [{ error: { code: "XX000", message: "E2E: down" } }];
 
-    await expect(take(CONFLICT)).rejects.toThrow(/could not be recorded/);
+    await expect(take(CONFLICT)).rejects.toMatchObject({
+      message: expect.stringContaining("nothing was changed"),
+      status: 500,
+    });
   });
 
   it("needs one, unless the database will look for an earlier one", async () => {
@@ -202,6 +214,22 @@ describe("what a declaration on record means", () => {
 
     expect(await isClear()).toBe(false);
     await expect(act()).rejects.toBeInstanceOf(DeclaredConflictError);
+  });
+
+  it("only someone who has written the Brief declared as its author", async () => {
+    const wrote = (userId: string, applicationId = APP) =>
+      hasAuthorDeclaration(supabase.admin, applicationId, userId);
+    onRecord(
+      ["user-1", APP, false, "brief_author"],
+      ["user-2", APP, false, "second_reviewer"],
+      ["user-3", APP, true, "brief_author"],
+    );
+
+    expect(await wrote("user-1")).toBe(true);
+    expect(await wrote("user-1", "app-2")).toBe(false);
+    expect(await wrote("user-2")).toBe(false);
+    // They declared a conflict in place of writing.
+    expect(await wrote("user-3")).toBe(false);
   });
 
   it("a record that cannot be read is a no", async () => {

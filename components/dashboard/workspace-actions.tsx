@@ -60,8 +60,11 @@ export async function postJson<Result = ApiResult>(
 
 export function useAction() {
   const router = useRouter();
-  const [, startTransition] = useTransition();
-  const [pending, setPending] = useState(false);
+  const [refreshing, startTransition] = useTransition();
+  const [sending, setPending] = useState(false);
+  // Until the page shows the record as it now is, a second click would act on
+  // the earlier one.
+  const pending = sending || refreshing;
   const [error, setError] = useState<string | null>(null);
 
   async function run(fn: () => Promise<unknown>, fallback: string) {
@@ -73,8 +76,12 @@ export function useAction() {
       return true;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : fallback);
-      // The record changed meanwhile: show it as it is now, around the form.
-      if (caught instanceof RequestError && caught.status === 409) {
+      // The record changed meanwhile, or the person may no longer act on it (a
+      // conflict just declared): show it as it is now, around the form.
+      if (
+        caught instanceof RequestError &&
+        (caught.status === 409 || caught.status === 403)
+      ) {
         startTransition(() => router.refresh());
       }
       return false;
@@ -209,32 +216,30 @@ export function RunAssessmentButton({
   blockedReason?: string | null;
 }) {
   const { error, pending, run } = useAction();
-  const [started, setStarted] = useState(false);
 
   return (
     <div className="flex flex-col items-end">
       <Btn
         disabled={pending || Boolean(blockedReason)}
-        onClick={async () => {
-          const ok = await run(
+        onClick={() =>
+          run(
             () => postJson(`/api/vetting/${applicationId}/run`),
-            "Unable to start the assessment pipeline.",
-          );
-          if (ok) setStarted(true);
-        }}
+            "The evaluation did not finish, and nothing was recorded. Try again.",
+          )
+        }
         size="sm"
         variant="secondary"
       >
-        {pending ? "Starting…" : "Run assessment pipeline"}
+        {pending ? "Running…" : "Run assessment pipeline"}
       </Btn>
       {blockedReason ? (
         <p className="mt-2 max-w-xs text-right text-caption text-clay-700">
           {blockedReason}
         </p>
-      ) : started ? (
+      ) : pending ? (
         <p className="mt-2 text-caption text-ink-500">
-          Running in the background — scoring, external checks and document
-          analysis. Refresh in a moment.
+          External checks, document analysis, then scoring: up to a minute. It
+          goes on if you leave this page.
         </p>
       ) : null}
       <ErrorText>{error}</ErrorText>
@@ -440,8 +445,8 @@ export function ExternalCheckForm({
 }: {
   applicationId: string;
   check: {
+    checked_at: string | null;
     id: string;
-    note?: string | null;
     score_impact: number | null;
     source: string;
     status: string;
@@ -455,7 +460,16 @@ export function ExternalCheckForm({
 
   if (!open) {
     return (
-      <Btn onClick={() => setOpen(true)} size="sm" variant="ghost">
+      <Btn
+        onClick={() => {
+          // From the result shown now, which may be newer than this form.
+          setStatus(check.status);
+          setSummary(check.summary ?? "");
+          setOpen(true);
+        }}
+        size="sm"
+        variant="ghost"
+      >
         Record result
       </Btn>
     );
@@ -491,7 +505,7 @@ export function ExternalCheckForm({
               () =>
                 postJson(`/api/applications/${applicationId}/external-checks`, {
                   check_id: check.id || undefined,
-                  note: check.note ?? undefined,
+                  expected_checked_at: check.checked_at || null,
                   score_impact: check.score_impact,
                   source: check.source,
                   status,

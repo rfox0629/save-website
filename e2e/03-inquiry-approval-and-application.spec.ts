@@ -421,15 +421,13 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     await page.goto(`/applications/${applicationId}`);
     await expect(page.getByText("Evaluation did not finish")).toBeVisible();
 
-    await page.getByRole("button", { name: "Run assessment pipeline" }).click();
-    await expect(page.getByText(/Running in the background/)).toBeVisible();
-    await expect
-      .poll(status, { timeout: 60_000, intervals: [2_000] })
-      .not.toBe("vetting_submitted");
-
-    await page.reload();
-    await expect(page.getByRole("button", { name: "Run assessment pipeline" })).toBeVisible();
+    // The page waits for the run, then shows what it found.
+    const run = page.getByRole("button", { name: "Run assessment pipeline" });
+    await run.click();
+    await expect(page.getByRole("button", { name: "Running…" })).toBeDisabled();
+    await expect(run).toBeEnabled({ timeout: 60_000 });
     await expect(page.getByText("Evaluation did not finish")).toHaveCount(0);
+    expect(await status()).not.toBe("vetting_submitted");
 
     await page.goto("/dashboard");
     await expect(row).toBeVisible();

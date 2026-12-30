@@ -234,6 +234,34 @@ test("an invited colleague sees nothing until their sign-in is complete", async 
   await invitee.context.close();
 });
 
+test("an address with a SAVE account is not invited again", async ({
+  page,
+}) => {
+  const state = loadRunState();
+  const { userId } = state.ministry;
+  const profile = async () =>
+    (
+      await adminClient()
+        .from("profiles")
+        .select("organization_id, role")
+        .eq("id", userId!)
+        .single()
+    ).data;
+  const before = await profile();
+  const emails = (await messagesFor(state.ministry.email)).length;
+
+  await signIn(page, state.author, "/admin/staff");
+  await page.getByLabel("Full name").fill("E2E Someone Else");
+  await page.getByLabel("Email").fill(state.ministry.email);
+  await page.getByLabel("Role").selectOption("admin");
+  await page.getByRole("button", { name: "Send invitation" }).click();
+  await expect(
+    page.getByText("That address already has a SAVE account"),
+  ).toBeVisible();
+  expect(await profile()).toEqual(before);
+  expect(await messagesFor(state.ministry.email)).toHaveLength(emails);
+});
+
 test("a staff password alone opens no page, no route and no record", async ({
   page,
 }) => {

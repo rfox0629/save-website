@@ -1,6 +1,9 @@
 import "server-only";
 
-import { changeAssessment } from "@/lib/assessment-change";
+import {
+  changeAssessment,
+  toAssessmentChangeError,
+} from "@/lib/assessment-change";
 import type { ActorIdentity } from "@/lib/attribution";
 import {
   sortChecks,
@@ -79,7 +82,7 @@ async function readEvidence(
     .single();
 
   if (error) {
-    throw new Error(error.message);
+    throw toAssessmentChangeError(error);
   }
 
   const {
@@ -180,11 +183,13 @@ export async function runFullVetting(
     return [
       {
         replaces,
-        rows: result.value.map((row): RecordedCheck => ({
-          ...row,
-          checked_at: checkedAt,
-          id: crypto.randomUUID(),
-        })),
+        rows: result.value.map(
+          (row): RecordedCheck => ({
+            ...row,
+            checked_at: checkedAt,
+            id: crypto.randomUUID(),
+          }),
+        ),
       },
     ];
   });
@@ -229,7 +234,11 @@ export async function runFullVetting(
       ...inputs.checks.filter(({ id }) => !replaced.has(id)),
       ...added.map(toInputCheck),
     ]);
-    const { components, flags: engineFlags, ...score } = runScoringEngine({
+    const {
+      components,
+      flags: engineFlags,
+      ...score
+    } = runScoringEngine({
       checks: checks.map((check) => ({
         ...check,
         summary: summaries.get(check.id),

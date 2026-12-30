@@ -49,6 +49,16 @@ export async function approvalRequest(applicationId: string) {
   };
 }
 
+/** What the Brief editor sends to publish the approval it shows. */
+export async function publicationRequest(applicationId: string) {
+  return {
+    action: "publish",
+    application_id: applicationId,
+    approved_at: (await storedBrief(applicationId))?.approved_at,
+    declaration: NO_CONFLICT,
+  };
+}
+
 /**
  * Approves and publishes through SAVE's own routes, each in the person's own
  * session, for tests about what happens to a published Brief afterwards.
@@ -57,19 +67,18 @@ export async function approveAndPublish(
   applicationId: string,
   { lead, reviewer }: { lead: APIRequestContext; reviewer: APIRequestContext },
 ) {
-  const approved = await reviewer.post("/api/brief/approve", {
-    data: await approvalRequest(applicationId),
-  });
-  expect(approved.status(), await approved.text()).toBe(200);
+  if (!(await storedBrief(applicationId))?.approved_by) {
+    const approved = await reviewer.post("/api/brief/approve", {
+      data: await approvalRequest(applicationId),
+    });
+    expect(approved.status(), await approved.text()).toBe(200);
+  }
   const published = await lead.post("/api/brief", {
-    data: {
-      action: "publish",
-      application_id: applicationId,
-      declaration: NO_CONFLICT,
-    },
+    data: await publicationRequest(applicationId),
   });
   expect(published.status(), await published.text()).toBe(200);
 }
+
 /** The second reviewer approves on the Brief review screen. */
 export async function approveAsSecondReviewer(
   page: Page,

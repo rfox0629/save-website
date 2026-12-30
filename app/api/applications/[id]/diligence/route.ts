@@ -21,11 +21,11 @@ export async function POST(
     ) {
       const reason = typeof body.reason === "string" ? body.reason : null;
 
-      await setRelationalDiligenceException(
-        params.id,
-        body.action === "set_exception" ? reason : null,
+      await setRelationalDiligenceException(params.id, {
+        exception: body.action === "set_exception" ? reason : null,
+        expected: typeof body.expected === "string" ? body.expected : null,
         reason,
-      );
+      });
 
       return NextResponse.json({ ok: true });
     }

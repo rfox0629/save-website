@@ -10,9 +10,12 @@ is consumed by application code — do not add integration-synced variants
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser + server clients                                                       | Public by design; RLS is the security boundary                                                   |
 | `SUPABASE_SERVICE_ROLE_KEY`     | Admin client (`lib/supabase/admin.ts`), scoring engine, public brief rendering | Secret — server only, never exposed to the client                                                |
 
-Supabase must have **two-step sign-in by authenticator app (TOTP)** enabled
-under Authentication, Multi-Factor, which is its default. Staff cannot sign in
-without it.
+Two Supabase settings must stay at their defaults, both under Authentication:
+
+- **Two-step sign-in by authenticator app (TOTP)**, under Multi-Factor: on.
+  Staff cannot sign in without it.
+- **Confirm email**, under Sign In / Providers, Email: on. An account belongs to
+  whoever can read its address's mail.
 
 The AI features (reviewer summaries, voice-alignment synthesis, reputation
 checks, document analysis) additionally require:

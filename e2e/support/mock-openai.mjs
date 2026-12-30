@@ -53,7 +53,9 @@ const voiceAlignment = {
   follow_up_questions: [],
 };
 
+// One answer for both web searches: news, and ECFA accreditation.
 const reputation = {
+  ecfa_found: false,
   concerns_found: false,
   concern_summary: `${FIXTURE} No concerns found.`,
   watchdog_listed: false,

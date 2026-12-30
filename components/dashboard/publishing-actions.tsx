@@ -45,7 +45,7 @@ export function BriefApprovalControls({
   applicationId: string;
   approvedAt: string | null;
   approvedByEmail: string | null;
-  /** True when the signed-in reviewer wrote this brief. */
+  /** True when the signed-in reviewer wrote any of this brief. */
   isAuthor: boolean;
   reviewNote: string | null;
   reviewOutcome: string | null;
@@ -86,7 +86,8 @@ export function BriefApprovalControls({
 
       {isAuthor && !approved ? (
         <p className="mt-2 text-caption leading-relaxed text-clay-700">
-          You wrote this brief, so you cannot be its second reviewer.
+          You wrote some or all of this brief, so you cannot be its second
+          reviewer.
         </p>
       ) : null}
 
@@ -130,7 +131,8 @@ export function BriefApprovalControls({
  * approval, so nothing that changed meanwhile is approved. Each approval and
  * send-back carries the reviewer's conflict-of-interest declaration. Where the
  * external checks show a potential concern, the reviewer confirms it is
- * addressed in Areas for donor awareness (unchecked by default).
+ * addressed in Areas for donor awareness (unchecked by default). Whoever
+ * overrode the score can send the Brief back, but not approve it.
  */
 export function BriefReviewControls({
   applicationId,
@@ -140,6 +142,7 @@ export function BriefReviewControls({
   hasConcern,
   hasCautions,
   isAuthor,
+  overrodeScore,
 }: {
   applicationId: string;
   approved: boolean;
@@ -148,6 +151,8 @@ export function BriefReviewControls({
   hasCautions: boolean;
   hasConcern: boolean;
   isAuthor: boolean;
+  /** The signed-in reviewer overrode the score this Brief rests on. */
+  overrodeScore: boolean;
 }) {
   const { error, pending, run } = useAction();
   const [declaration, setDeclaration] =
@@ -168,21 +173,29 @@ export function BriefReviewControls({
 
   if (isAuthor) {
     return (
-      <Callout title="You wrote this Brief" tone="clay">
-        You cannot be its second reviewer. Another reviewer approves it here.
+      <Callout title="You wrote some or all of this Brief" tone="clay">
+        Anyone who changes its wording is one of its authors, and cannot be its
+        second reviewer. Another reviewer approves it here.
       </Callout>
     );
   }
 
   return (
     <div className="space-y-4">
+      {overrodeScore ? (
+        <Callout title="You overrode this score" tone="clay">
+          Approving the Brief would be approving your own change to its score, so
+          another reviewer does. You can still send it back with notes.
+        </Callout>
+      ) : null}
+
       <DeclarationFields
         onChange={setDeclaration}
         role="second_reviewer"
         value={declaration}
       />
 
-      {hasConcern ? (
+      {hasConcern && !overrodeScore ? (
         <div className="space-y-2">
           {!hasCautions ? (
             <p className="text-caption leading-relaxed text-risk-700">
@@ -214,6 +227,7 @@ export function BriefReviewControls({
           disabled={
             pending ||
             !declared ||
+            overrodeScore ||
             (hasConcern && (!concernsAddressed || !hasCautions))
           }
           onClick={() =>
@@ -334,7 +348,7 @@ export function LibraryVisibilityToggle({
  */
 export function DecisionControls({
   applicationId,
-  briefApproved,
+  briefApprovedAt,
   decision,
   decisionActorEmail,
   decisionDate,
@@ -342,7 +356,8 @@ export function DecisionControls({
   evidenceReopened,
 }: {
   applicationId: string;
-  briefApproved: boolean;
+  /** The approval the decision would rest on: sent back with it. */
+  briefApprovedAt: string | null;
   decision: string | null;
   decisionActorEmail: string | null;
   decisionDate: string | null;
@@ -370,7 +385,7 @@ export function DecisionControls({
     return recorded;
   }
 
-  if (!briefApproved) {
+  if (!briefApprovedAt) {
     return (
       <>
         {recorded}
@@ -431,6 +446,7 @@ export function DecisionControls({
           run(
             () =>
               postJson(`/api/applications/${applicationId}/decision`, {
+                approved_at: briefApprovedAt,
                 declaration: declarationPayload(declaration),
                 decision: choice,
                 notes,

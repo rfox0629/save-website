@@ -3,6 +3,7 @@ import "server-only";
 import { ForbiddenError } from "@/lib/access-error";
 import { changeAssessment } from "@/lib/assessment-change";
 import { toActorIdentity } from "@/lib/attribution";
+import { toShownApproval } from "@/lib/brief-review";
 import { takeDeclaration } from "@/lib/declarations";
 import { assertSaveDecision } from "@/lib/decision-shared";
 import { requireReviewerMutationAccess } from "@/lib/review";
@@ -27,6 +28,8 @@ export * from "@/lib/decision-shared";
  */
 export async function recordSaveDecision(params: {
   applicationId: string;
+  /** The approval of the Brief the administrator was shown. */
+  approvedAt?: unknown;
   declaration?: unknown;
   decision: unknown;
   notes: unknown;
@@ -69,6 +72,7 @@ export async function recordSaveDecision(params: {
       admin.rpc("assessment_decide", {
         p_actor: toActorIdentity(user, profile),
         p_application_id: params.applicationId,
+        p_approved_at: toShownApproval(params.approvedAt),
         p_decision: decision,
         p_declaration: declaration,
         p_notes: notes,

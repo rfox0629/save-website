@@ -102,7 +102,9 @@ see `docs/staff-accounts.md`.
 ## Independent approval
 
 - A SAVE Brief has an author and a second reviewer, and they must be different
-  people. The server enforces this (`/api/brief/approve`).
+  people. Everyone who has changed its wording is an author, and whoever
+  overrode the score it rests on cannot approve it either. The database
+  enforces this (`app_private.check_independence`).
 - A material edit after approval revokes the approval and unpublishes the
   Brief, and so does a material change to the evidence or the score.
   Publication needs the approval and a recorded formal decision. Unapproved

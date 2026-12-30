@@ -18,6 +18,7 @@ import { getBriefEditorData } from "@/lib/brief";
 import {
   formatWithdrawalMessage,
   type BriefApprovalBasis,
+  type ScoreOverride,
 } from "@/lib/brief-review";
 import { hasPotentialConcern } from "@/lib/donor-brief-view";
 import { needsJustification } from "@/lib/recommendation-thresholds";
@@ -40,16 +41,21 @@ const EVENT_LABEL: Record<string, string> = {
 };
 
 /**
- * What the approval rests on besides the Brief: the score, time with
- * leadership and the confirmed Voice Alignment status. Staff only. It is
- * stored with the approval, and nothing is approved if it has changed since.
+ * What the approval rests on besides the Brief: the score and any reviewer's
+ * change to it, time with leadership, the confirmed Voice Alignment status and
+ * the documents on file. Staff only. It is stored with the approval, and
+ * nothing is approved if it has changed since.
  */
 function ApprovalBasis({
   basis,
   level,
+  overrides,
+  unreviewedDocuments,
 }: {
   basis: BriefApprovalBasis;
   level: string | null;
+  overrides: ScoreOverride[];
+  unreviewedDocuments: number;
 }) {
   const facts = [
     { label: "Level in the Brief", value: level ?? "Not chosen yet" },
@@ -82,6 +88,17 @@ function ApprovalBasis({
               : ", confirmed for an earlier synthesis"
           }`,
     },
+    {
+      label: "Documents on file",
+      value:
+        basis.documents.length === 0
+          ? "None"
+          : `${basis.documents.length}, ${
+              unreviewedDocuments === 0
+                ? "all reviewed"
+                : `${unreviewedDocuments} not yet reviewed`
+            }`,
+    },
   ];
 
   return (
@@ -98,6 +115,25 @@ function ApprovalBasis({
           </div>
         ))}
       </dl>
+      {overrides.length > 0 ? (
+        <div
+          className="mt-3 space-y-2 border-t border-hairline pt-3 text-caption leading-relaxed"
+          data-score-overrides=""
+        >
+          <p className="font-semibold text-clay-700">
+            {overrides.length === 1
+              ? "A reviewer changed this score"
+              : "Reviewers changed this score"}
+          </p>
+          {overrides.map((override) => (
+            <p className="text-ink-800" key={override.id}>
+              {override.by} changed the {override.category} score from{" "}
+              {override.from ?? "none"} to {override.to ?? "none"} on{" "}
+              {formatDate(override.at)}: &ldquo;{override.reason}&rdquo;
+            </p>
+          ))}
+        </div>
+      ) : null}
       {level && needsJustification(level, basis) ? (
         <p className="mt-3 border-t border-hairline pt-3 text-caption font-semibold leading-relaxed text-clay-700">
           The level differs from what the score indicates. The author&rsquo;s
@@ -228,6 +264,8 @@ export default async function BriefReviewPage({
               <ApprovalBasis
                 basis={data.basis}
                 level={live.document.recommendation.level}
+                overrides={data.overrides}
+                unreviewedDocuments={data.unreviewedDocuments}
               />
               <div className="rounded-lg border border-slate-300 bg-white p-4">
                 <p className="font-semibold text-ink-900">
@@ -258,6 +296,7 @@ export default async function BriefReviewPage({
                     live.document.externalChecks.rows,
                   )}
                   isAuthor={data.isAuthor}
+                  overrodeScore={data.overrodeScore}
                 />
               </div>
             </aside>

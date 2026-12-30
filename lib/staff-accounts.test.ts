@@ -7,17 +7,17 @@ import { supabase } from "@/lib/supabase.fixture";
 /**
  * Staff accounts. Who may change what, and that every change is on record, is
  * enforced and tested in the database (assessment-integrity.test.sql) and end
- * to end (e2e/09-staff-accounts.spec.ts); this covers what surrounds it.
+ * to end (e2e/09-staff-accounts.spec.ts), and which addresses can be invited in
+ * lib/invitations.test.ts; this covers what surrounds them.
  */
 
-const auth = vi.hoisted(() => ({ deleteUser: vi.fn(), invite: vi.fn() }));
+const sendInvitation = vi.hoisted(() => vi.fn());
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-vi.mock("next/headers", () => ({
-  headers: () => new Headers({ origin: "https://www.example.test" }),
-}));
+vi.mock("next/headers", () => ({ headers: () => new Headers() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("@/lib/invitations", () => ({ sendInvitation }));
 vi.mock("@/lib/supabase/admin", async () => {
   const { supabase } = await import("@/lib/supabase.fixture");
   return {
@@ -25,11 +25,9 @@ vi.mock("@/lib/supabase/admin", async () => {
       ...(supabase.admin as object),
       auth: {
         admin: {
-          deleteUser: auth.deleteUser,
           getUserById: async (id: string) => ({
             data: { user: { email: `${id}@example.test`, factors: [], id } },
           }),
-          inviteUserByEmail: auth.invite,
         },
       },
     }),
@@ -48,20 +46,22 @@ const invitation = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  auth.invite.mockResolvedValue({ data: { user: { id: "new-1" } } });
+  sendInvitation.mockResolvedValue({ resent: false, userId: "new-1" });
   supabase.reset();
-  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
 describe("inviting a colleague", () => {
-  it("emails a link to the welcome page, then gives the account its role", async () => {
+  it("emails them, then gives the account its role", async () => {
     const actor = supabase.signInAs("admin");
 
     expect(await inviteStaff(invitation)).toEqual({ resent: false });
-    expect(auth.invite).toHaveBeenCalledWith("new@example.test", {
-      data: { full_name: "E2E New Colleague" },
-      redirectTo: expect.stringMatching(/\/auth\/confirm\?next=%2Fwelcome$/),
-    });
+    expect(sendInvitation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        email: "new@example.test",
+        metadata: { full_name: "E2E New Colleague" },
+      }),
+    );
     expect(supabase.onlyCall("staff_account_change")).toMatchObject({
       p_actor: actor,
       p_change: "staff_invited",
@@ -79,52 +79,26 @@ describe("inviting a colleague", () => {
     await expect(inviteStaff({ ...invitation, role: "donor" })).rejects.toThrow(
       "Choose Reviewer or Administrator.",
     );
-    expect(auth.invite).not.toHaveBeenCalled();
+    expect(sendInvitation).not.toHaveBeenCalled();
     expect(supabase.calls).toEqual([]);
   });
 
-  it("sends the email again to someone who has not accepted, and changes nothing", async () => {
+  it("emails again only someone who is staff already, and changes nothing", async () => {
     supabase.signInAs("admin");
-    supabase.tables.profiles = [
-      { deactivated_at: null, id: "new-1", role: "reviewer" },
-    ];
+    sendInvitation.mockResolvedValue({ resent: true, userId: "new-1" });
 
     expect(await inviteStaff(invitation)).toEqual({ resent: true });
     expect(supabase.calls).toEqual([]);
-  });
 
-  it("never turns someone else's account into a staff account, or removes it", async () => {
-    supabase.signInAs("admin");
-    auth.invite.mockResolvedValueOnce({
-      data: { user: null },
-      error: { code: "email_exists" },
-    });
-    await expect(inviteStaff(invitation)).rejects.toThrow(
-      /already has a SAVE account/,
-    );
-    expect(supabase.calls).toEqual([]);
-
-    // Invited as a donor, and has not opened that email yet.
-    supabase.tables.profiles = [
-      { deactivated_at: null, id: "new-1", role: "donor" },
-    ];
-    supabase.replies = [
-      { error: { code: "PT409", message: "E2E: already in use." } },
-    ];
-    await expect(inviteStaff(invitation)).rejects.toMatchObject({
-      status: 409,
-    });
-    expect(auth.deleteUser).not.toHaveBeenCalled();
-  });
-
-  it("says what to do when SAVE cannot send the email", async () => {
-    supabase.signInAs("admin");
-    auth.invite.mockResolvedValueOnce({
-      data: { user: null },
-      error: { code: "email_address_not_authorized" },
-    });
-
-    await expect(inviteStaff(invitation)).rejects.toThrow(/SMTP/);
+    const { mayResend } = sendInvitation.mock.calls[0][1];
+    const open = { deactivated_at: null };
+    expect(mayResend({ ...open, role: "reviewer" })).toBe(true);
+    expect(mayResend({ ...open, role: "admin" })).toBe(true);
+    expect(mayResend({ ...open, role: "donor" })).toBe(false);
+    expect(mayResend({ ...open, role: "ministry" })).toBe(false);
+    expect(
+      mayResend({ deactivated_at: "2026-12-01T00:00:00Z", role: "reviewer" }),
+    ).toBe(false);
   });
 });
 

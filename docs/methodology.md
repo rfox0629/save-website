@@ -83,8 +83,9 @@ all of it, or none of it. Donors read the approved Brief or nothing.
 **What withdraws an approval.** A score override, a changed or added external
 check, a resolved risk flag, a new evaluation, an exception to in-person time,
 reopened evidence, and time with leadership that found something new always do.
-So does confirming another Voice Alignment status. Anything else does when it
-changes what donors read. An internal note, a new AI summary or a new AI
+So do confirming another Voice Alignment status, moving the application back to
+the inquiry, and a conflict of interest declared by someone who had worked on
+the assessment. Anything else does when it changes what donors read. An internal note, a new AI summary or a new AI
 synthesis changes nothing a Brief rests on, so it does not (F-7).
 
 **Overrides (M-2).** A score override needs a written reason. The score it
@@ -107,22 +108,37 @@ when it is not the suggested one. A Brief that includes Voice Alignment cannot
 be approved until the status of the latest synthesis is confirmed. A
 disagreement is something to discuss, not evidence of wrongdoing (M-6).
 
+**Independent approval (B3).** Everyone who has changed a Brief's wording is one
+of its authors and cannot approve it. Neither can the reviewer who overrode the
+score it rests on: that would be approving their own departure from the score.
+The second reviewer sees each override, who made it and why. The decision and
+the publication each name the approval they rest on, and are refused if the
+Brief has been approved again since the page was opened.
+
 **Evidence collection (M-11).** Once SAVE has recorded its decision, a ministry
 can add no document: not on the page, not through the database, not in file
 storage. A reviewer without a conflict can reopen uploads with a reason, which
 withdraws approval and unpublishes the Brief. Documents already reviewed cannot
 be replaced or removed, and later ones are marked as added after the decision.
-A new decision, or a reviewer with a reason, closes uploads again.
+A new decision, or a reviewer with a reason, closes uploads again. Until the
+decision a ministry can still add documents: one added after the approval has
+to be reviewed before SAVE decides.
 
 **Conflicts of interest.** Whoever declares a disqualifying conflict on an
-assessment can no longer change it, and individual Voice Alignment answers are
-shown only to staff who have declared none. Opening them, or a ministry's
+assessment can no longer change it, except to hand it to a colleague, withdraw
+an approval or take a Brief down. Individual Voice Alignment answers are shown
+only to staff who have declared none. Opening them, or a ministry's
 document, is recorded.
 
 **History.** `staff_audit_events` holds who did what, when and why.
 `assessment_record_history` keeps the record as it was before each change,
-including the answers a ministry submitted before a reopened inquiry changed
-them. The database refuses to edit or delete either.
+including the answers and organization details a ministry submitted before a
+reopened inquiry changed them. The database refuses to edit or delete either.
+
+**External checks.** A lookup that fails keeps the evidence SAVE already had,
+and a result a reviewer recorded is never replaced by a new run. A website that
+does not answer SAVE's server is a check not performed, for a reviewer to do by
+hand. Only a site that answers that the page is gone is a concern.
 
 ## Application crosswalk (M-8)
 

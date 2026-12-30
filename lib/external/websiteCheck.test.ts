@@ -12,14 +12,26 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+import { checkWasNotRun } from "@/lib/donor-brief-view";
+
+import type { CheckRow } from "./check-row";
 import { checkWebsite } from "./websiteCheck";
+
+/** Whether the Brief will say "Not performed" for this result. */
+const notRun = ({ raw_result }: CheckRow) =>
+  checkWasNotRun({
+    raw_status:
+      ((raw_result as Record<string, unknown>).status as string) ?? null,
+    recorded_by_reviewer: false,
+  });
 
 const closers: Array<() => void> = [];
 
-async function serve(html: string) {
+async function serve(html: string, status = 200) {
   const requests: IncomingMessage[] = [];
   const server = createServer((request, response) => {
     requests.push(request);
+    response.statusCode = status;
     response.setHeader("content-type", "text/html");
     response.end(html);
   });
@@ -37,6 +49,14 @@ afterEach(() => {
     closers.pop()!();
   }
 });
+
+/** A local server standing in for the ministry's public site. */
+const checkPublicSite = (port: number) =>
+  checkWebsite(`http://ministry.example.test:${port}/`, {
+    allowAddress: (address) => address === "127.0.0.1",
+    allowPort: (allowed) => allowed === port,
+    resolve: async () => ["127.0.0.1"],
+  });
 
 const MINISTRY_PAGE =
   "<h1>The gospel of Jesus Christ</h1><a>Statement of faith</a><a>Our staff</a>";
@@ -59,6 +79,7 @@ describe("checkWebsite", () => {
         summary: expect.stringMatching(/not a public website/),
       }),
     ]);
+    expect(notRun(results[0])).toBe(true);
   });
 
   it("reports a link-local address as not checked", async () => {
@@ -71,15 +92,7 @@ describe("checkWebsite", () => {
   it("reads a public page and reports what it found", async () => {
     const site = await serve(MINISTRY_PAGE);
 
-    // A local server standing in for the ministry's public site.
-    const [result] = await checkWebsite(
-      `http://ministry.example.test:${site.port}/`,
-      {
-        allowAddress: (address) => address === "127.0.0.1",
-        allowPort: (port) => port === site.port,
-        resolve: async () => ["127.0.0.1"],
-      },
-    );
+    const [result] = await checkPublicSite(site.port);
 
     expect(site.requests).toHaveLength(1);
     expect(result).toMatchObject({
@@ -93,5 +106,36 @@ describe("checkWebsite", () => {
       source: "website",
       status: "pass",
     });
+  });
+
+  it.each([404, 410])(
+    "an address with no page is a finding: %d",
+    async (status) => {
+      const [result] = await checkPublicSite((await serve("", status)).port);
+
+      expect(result).toMatchObject({
+        raw_result: { http_status: status },
+        status: "flag",
+      });
+      expect(notRun(result)).toBe(false);
+    },
+  );
+
+  it.each([401, 403, 429, 500, 503])(
+    "a site that does not answer SAVE's server is not: %d",
+    async (status) => {
+      const [result] = await checkPublicSite((await serve("", status)).port);
+
+      expect(result.summary).toMatch(/Manual reviewer check required/);
+      expect(notRun(result)).toBe(true);
+    },
+  );
+
+  it("nor is one that cannot be reached at all", async () => {
+    const site = await serve("");
+    closers.pop()!();
+    const [result] = await checkPublicSite(site.port);
+
+    expect(notRun(result)).toBe(true);
   });
 });

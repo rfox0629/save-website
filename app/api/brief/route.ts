@@ -9,7 +9,7 @@ import {
 } from "@/lib/assessment-change";
 import { toActorIdentity } from "@/lib/attribution";
 import type { BriefWording } from "@/lib/brief-document-inputs";
-import { formatWithdrawalMessage } from "@/lib/brief-review";
+import { formatWithdrawalMessage, toShownApproval } from "@/lib/brief-review";
 import {
   BRIEF_FIELD_LABEL,
   getBriefChanges,
@@ -46,6 +46,8 @@ const requestSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("publish"),
     application_id: z.string(),
+    /** The approval the person publishing was shown. */
+    approved_at: z.unknown(),
     declaration: z.unknown(),
   }),
   z.object({
@@ -158,6 +160,7 @@ export async function POST(request: Request) {
       const { data, error } = await admin.rpc("brief_set_published", {
         p_actor: actor,
         p_application_id: applicationId,
+        p_approved_at: null,
         p_declaration: null,
         p_plan: null,
         p_published: false,
@@ -194,6 +197,7 @@ export async function POST(request: Request) {
           admin.rpc("brief_set_published", {
             p_actor: actor,
             p_application_id: applicationId,
+            p_approved_at: toShownApproval(input.approved_at),
             p_declaration: declaration,
             p_plan: plan,
             p_published: true,

@@ -132,6 +132,12 @@ begin
       raise exception using errcode = 'PT404', message = 'That staff account could not be found.';
     end if;
     v_name := v_target.display_name;
+    -- Every active staff account needs a name (a rule of the table itself).
+    if p_change in ('staff_role_changed', 'staff_reactivated')
+       and nullif(btrim(coalesce(v_name, '')), '') is null then
+      raise exception using errcode = 'PT400',
+        message = 'This account has no name on file yet, so it cannot be changed. The person adds it when they next sign in.';
+    end if;
 
     case p_change
       when 'staff_role_changed' then

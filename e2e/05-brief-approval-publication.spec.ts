@@ -258,13 +258,15 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     await expect(
       page
         .getByText(
-          "You wrote this brief, so you cannot be its second reviewer.",
+          "You wrote some or all of this brief, so you cannot be its second reviewer.",
         )
         .first(),
     ).toBeVisible();
 
     await page.goto(`/applications/${state.applicationId}/brief/review`);
-    await expect(page.getByText("You wrote this Brief")).toBeVisible();
+    await expect(
+      page.getByText("You wrote some or all of this Brief"),
+    ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Approve this Brief" }),
     ).toHaveCount(0);
@@ -274,7 +276,7 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
       data: await approvalRequest(state.applicationId!),
     });
     expect(direct.status()).toBe(403);
-    expect((await direct.json()).error).toBe(
+    expect((await direct.json()).error).toContain(
       "The author of a Brief cannot be its second reviewer.",
     );
     expect((await brief(state.applicationId!))?.approved_by).toBeNull();

@@ -21,7 +21,7 @@ import {
   type VoiceAlignmentSummary,
 } from "@/lib/voice-alignment";
 import { resolveCycleYear } from "@/lib/cycle-year";
-import { takeDeclaration } from "@/lib/declarations";
+import { hasAuthorDeclaration, takeDeclaration } from "@/lib/declarations";
 import { isEvaluationStalled } from "@/lib/evaluation-run";
 import {
   SCORE_RANGE_FILTERS,
@@ -112,6 +112,8 @@ export type ApplicationDetailData = {
   brief: DonorBrief | null;
   /** Email of the second reviewer who approved the brief, when there is one. */
   briefApproverEmail: string | null;
+  /** The signed-in reviewer wrote any of the brief, so cannot approve it. */
+  isBriefAuthor: boolean;
   documents: Array<
     Document & {
       uploadedByEmail: string | null;
@@ -667,7 +669,7 @@ export async function getDashboardData(
 export async function getApplicationDetail(
   applicationId: string,
 ): Promise<ApplicationDetailData> {
-  await requireReviewerPageAccess();
+  const { user } = await requireReviewerPageAccess();
 
   const admin = createAdminClient();
   const { data: application } = await admin
@@ -690,6 +692,7 @@ export async function getApplicationDetail(
     { data: notes },
     { data: brief },
     voiceAlignment,
+    declaredAsAuthor,
   ] = await Promise.all([
     admin
       .from("organizations")
@@ -725,6 +728,7 @@ export async function getApplicationDetail(
       .limit(1)
       .maybeSingle(),
     getVoiceAlignmentSummary(applicationId),
+    hasAuthorDeclaration(admin, applicationId, user.id),
   ]);
 
   const resolvedOrganization = organization as Organizations | null;
@@ -801,6 +805,9 @@ export async function getApplicationDetail(
     briefApproverEmail: resolvedBrief?.approved_by
       ? (actorEmailMap.get(resolvedBrief.approved_by) ?? null)
       : null,
+    isBriefAuthor:
+      resolvedBrief !== null &&
+      (resolvedBrief.generated_by === user.id || declaredAsAuthor),
     documents: resolvedDocuments.map((document) => ({
       ...document,
       uploadedByEmail: document.uploaded_by
@@ -1165,12 +1172,16 @@ const CHECK_STATUSES = new Set([
 ]);
 
 /**
- * Records what a reviewer found for one external check: on the check named, or
- * else on the newest one from the same source, or else as a new check.
+ * Records what a reviewer found for one external check: on the check they were
+ * looking at, or as a new one when that source had none. If the record holds
+ * something else by now, it is refused, so that they read the newer result
+ * before replacing it.
  */
 export async function saveExternalCheck(params: {
   applicationId: string;
   checkId?: string;
+  /** When the check they were looking at was made. Null when there was none. */
+  expectedCheckedAt: string | null;
   note?: string;
   scoreImpact?: number | null;
   source: unknown;
@@ -1186,14 +1197,23 @@ export async function saveExternalCheck(params: {
   }
 
   const admin = createAdminClient();
+  const expected = Date.parse(params.expectedCheckedAt ?? "");
 
   await changeAssessment(admin, params.applicationId, (inputs) => {
     const existing = inputs.checks.find((check) =>
       params.checkId ? check.id === params.checkId : check.source === source,
     );
 
-    if (params.checkId && !existing) {
-      throw new AssessmentChangeError("That check could not be found.", 404);
+    if (
+      params.checkId
+        ? !existing ||
+          !Object.is(Date.parse(existing.checked_at ?? ""), expected)
+        : existing
+    ) {
+      throw new AssessmentChangeError(
+        "This check changed since you opened it. The page now shows the latest result: read it, then save yours again if it still stands.",
+        409,
+      );
     }
 
     const id = existing?.id ?? crypto.randomUUID();

@@ -161,18 +161,11 @@ describe("approving a SAVE Brief", () => {
     );
 
     expect(status).toBe(403);
-    expect(supabase.calls).toEqual([]);
-    expect(supabase.writes).toEqual([
-      {
-        table: "assessment_declarations",
-        type: "insert",
-        values: expect.objectContaining({
-          has_disqualifying_conflict: true,
-          role: "second_reviewer",
-          stage: "brief_approval",
-        }),
-      },
-    ]);
+    expect(supabase.onlyCall("assessment_declare_conflict")).toMatchObject({
+      p_role: "second_reviewer",
+      p_stage: "brief_approval",
+    });
+    expect(supabase.writes).toEqual([]);
   });
 
   it("needs the reviewer to confirm each concern is addressed (F-5)", async () => {

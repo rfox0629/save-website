@@ -887,10 +887,20 @@ export default async function ApplicationWorkspacePage({
               title="External checks"
             />
             <div className="divide-y divide-hairline">
-              {data.externalChecks.map((check) => (
+              {data.externalChecks.map((check, index) => (
                 <div
                   className="px-6 py-4"
-                  key={check.id || `pending-${check.source}`}
+                  // A new run replaces its own rows, and what a reviewer was
+                  // typing about one stays in the form: by what was checked,
+                  // not by id. A reviewer's own row is never replaced.
+                  key={
+                    check.checked_by || check.checked_actor_id || !check.id
+                      ? check.id || `${check.source}-${index}`
+                      : `${check.source}-${
+                          (check.raw_result as { document_id?: string } | null)
+                            ?.document_id ?? "ministry"
+                        }`
+                  }
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0">
@@ -917,6 +927,7 @@ export default async function ApplicationWorkspacePage({
                     <ExternalCheckForm
                       applicationId={params.id}
                       check={{
+                        checked_at: check.checked_at,
                         id: check.id,
                         score_impact: check.score_impact,
                         source: check.source,
@@ -1280,7 +1291,7 @@ export default async function ApplicationWorkspacePage({
               {!isInquiryStageStatus(data.application.status) && isAdmin ? (
                 <DecisionControls
                   applicationId={params.id}
-                  briefApproved={Boolean(data.brief?.approved_at)}
+                  briefApprovedAt={data.brief?.approved_at ?? null}
                   decision={data.application.decision}
                   decisionActorEmail={data.application.decision_actor_email}
                   decisionDate={data.application.decision_date}
@@ -1437,7 +1448,7 @@ export default async function ApplicationWorkspacePage({
                       applicationId={params.id}
                       approvedAt={data.brief.approved_at}
                       approvedByEmail={data.briefApproverEmail}
-                      isAuthor={data.brief.generated_by === viewer.userId}
+                      isAuthor={data.isBriefAuthor}
                       reviewNote={data.brief.review_note}
                       reviewOutcome={data.brief.review_outcome}
                       reviewedByEmail={data.brief.reviewed_actor_email}

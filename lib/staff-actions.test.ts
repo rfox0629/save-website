@@ -51,6 +51,9 @@ const website = {
   status: "flag",
 };
 
+/** What the page sends about the check it shows. */
+const shown = { checkId: website.id, expectedCheckedAt: website.checked_at };
+
 beforeEach(() => {
   supabase.reset();
   supabase.tables.documents = [
@@ -215,6 +218,7 @@ describe("a check a reviewer makes by hand", () => {
   const save = (change: Record<string, unknown> = {}) =>
     saveExternalCheck({
       applicationId: APP,
+      expectedCheckedAt: null,
       note: REASON,
       source: "website",
       status: "pass",
@@ -225,7 +229,7 @@ describe("a check a reviewer makes by hand", () => {
   it("takes the place of the automated one, and reaches the Brief", async () => {
     supabase.inputs = briefInputs({ checks: [website] });
     supabase.signInAs("reviewer");
-    await save();
+    await save(shown);
 
     const { p_check, p_plan } = supabase.onlyCall("assessment_save_check");
     expect(p_check).toMatchObject({
@@ -258,12 +262,29 @@ describe("a check a reviewer makes by hand", () => {
     expect(p_plan!.inputs.checks.map((check) => check.id)).toEqual([id]);
   });
 
-  it("saves nothing for a check that is not on this application, or a result that is not one", async () => {
+  it("never replaces a result the reviewer has not seen", async () => {
+    supabase.inputs = briefInputs({ checks: [website] });
     supabase.signInAs("reviewer");
 
-    await expect(save({ checkId: "check-9" })).rejects.toMatchObject({
-      status: 404,
-    });
+    for (const change of [
+      // A new run, or a colleague, has recorded it again since.
+      { ...shown, expectedCheckedAt: "2026-11-19T00:00:00.000Z" },
+      // It was replaced by another, or was never on this application.
+      { ...shown, checkId: "check-9" },
+      // There was none from this source when they opened the page.
+      {},
+    ]) {
+      await expect(save(change)).rejects.toMatchObject({
+        message: expect.stringContaining("changed since you opened it"),
+        status: 409,
+      });
+    }
+    expect(supabase.calls).toEqual([]);
+  });
+
+  it("saves nothing for a result that is not one", async () => {
+    supabase.signInAs("reviewer");
+
     await expect(save({ status: "excellent" })).rejects.toThrow(
       /one of the listed results/,
     );
@@ -309,20 +330,23 @@ describe("a score override", () => {
 });
 
 describe("what only an administrator does", () => {
+  const APPROVED_AT = "2026-12-20T10:00:00.123456+00:00";
   const decide = (change: Record<string, unknown> = {}) =>
     recordSaveDecision({
       applicationId: APP,
+      approvedAt: APPROVED_AT,
       decision: "approved",
       declaration: CLEAR,
       notes: "E2E fixture: SAVE completed its assessment.",
       ...change,
     });
 
-  it("records the decision with its declaration", async () => {
+  it("records the decision with its declaration, on the approval they were shown", async () => {
     supabase.signInAs("admin");
     await decide();
 
     expect(supabase.onlyCall("assessment_decide")).toMatchObject({
+      p_approved_at: APPROVED_AT,
       p_decision: "approved",
       p_declaration: { relationships: "None" },
       p_notes: "E2E fixture: SAVE completed its assessment.",
@@ -339,13 +363,34 @@ describe("what only an administrator does", () => {
     expect(supabase.calls).toEqual([]);
   });
 
-  it("records an exception to in-person time", async () => {
+  it("sends no approval they were not shown", async () => {
     supabase.signInAs("admin");
-    await setRelationalDiligenceException(APP, REASON, REASON);
+
+    for (const approvedAt of [undefined, null, "", "yes", 1]) {
+      supabase.calls = [];
+      await decide({ approvedAt });
+      expect(
+        supabase.onlyCall("assessment_decide").p_approved_at,
+        String(approvedAt),
+      ).toBeNull();
+    }
+  });
+
+  it("records an exception to in-person time, in place of the one they saw", async () => {
+    supabase.signInAs("admin");
+    await setRelationalDiligenceException(APP, {
+      exception: REASON,
+      expected: "E2E fixture: an earlier one.",
+      reason: REASON,
+    });
 
     expect(
       supabase.onlyCall("assessment_set_relational_exception"),
-    ).toMatchObject({ p_exception: REASON, p_reason: REASON });
+    ).toMatchObject({
+      p_exception: REASON,
+      p_expected: "E2E fixture: an earlier one.",
+      p_reason: REASON,
+    });
   });
 
   it("is refused to a reviewer", async () => {
@@ -353,7 +398,11 @@ describe("what only an administrator does", () => {
 
     await expect(decide()).rejects.toThrow(/administrator/);
     await expect(
-      setRelationalDiligenceException(APP, REASON, REASON),
+      setRelationalDiligenceException(APP, {
+        exception: REASON,
+        expected: null,
+        reason: REASON,
+      }),
     ).rejects.toThrow(/administrator/);
     expect(supabase.calls).toEqual([]);
     expect(supabase.writes).toEqual([]);

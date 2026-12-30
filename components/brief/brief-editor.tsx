@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   DeclarationFields,
@@ -148,6 +148,25 @@ export function BriefEditor({
   const [publishDeclaration, setPublishDeclaration] =
     useState<DeclarationState>(EMPTY_DECLARATION);
   const [authorDeclared, setAuthorDeclared] = useState(hasAuthorDeclaration);
+  // Whether it is live is the server's to say, whoever changed it.
+  useEffect(() => setPublicUrl(initialPublicUrl), [initialPublicUrl]);
+  // A colleague's wording arrives with a refresh. With nothing unsaved here the
+  // form takes it on, so nobody publishes a Brief other than the one they see,
+  // and a declaration given for the earlier one is asked for again.
+  useEffect(() => {
+    if (
+      !initialWording ||
+      getBriefChanges(saved, form).length > 0 ||
+      getBriefChanges(saved, initialWording).length === 0
+    ) {
+      return;
+    }
+    setForm(toBriefFormData(initialWording));
+    setSaved(initialWording);
+    setPublishDeclaration(EMPTY_DECLARATION);
+    // Only what the server sends starts this, never typing or saving.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialWording]);
   const generatedAt = initialGeneratedAt ?? new Date().toISOString();
   const isPublished = Boolean(publicUrl);
   const unsaved = getBriefChanges(saved, form).length > 0;
@@ -210,6 +229,7 @@ export function BriefEditor({
           application_id: applicationId,
           declaration,
           ...(action === "save" ? { expected: saved, wording } : {}),
+          ...(action === "publish" ? { approved_at: approvedAt } : {}),
         }),
         headers: {
           "Content-Type": "application/json",
@@ -235,6 +255,8 @@ export function BriefEditor({
             conflicts,
             saved: result.current,
           });
+        }
+        if (response.status === 409 || response.status === 403) {
           router.refresh();
         }
 
@@ -572,10 +594,18 @@ export function BriefEditor({
                 tone="clay"
               >
                 {isAuthor
-                  ? "You wrote this brief, so you cannot be its second reviewer. Another reviewer approves it on the Brief review screen."
+                  ? "You wrote some or all of this brief, so you cannot be its second reviewer. Another reviewer approves it on the Brief review screen."
                   : "A second reviewer approves it on the Brief review screen. Until then it cannot be published to donors."}
               </Callout>
             )}
+
+            {initialWording && !isAuthor && !demonstration ? (
+              <Callout title="A colleague wrote this Brief" tone="ink">
+                If you change its wording you become one of its authors, and
+                cannot be its second reviewer. To ask for changes instead, send
+                it back with notes on the Brief review screen.
+              </Callout>
+            ) : null}
 
             {needsAuthorDeclaration ? (
               <DeclarationFields

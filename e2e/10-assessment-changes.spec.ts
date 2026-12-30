@@ -13,6 +13,7 @@ import {
   approveAndPublish,
   approveAsSecondReviewer,
   NO_CONFLICT,
+  publicationRequest,
   publicBriefPaths,
   storedBrief,
 } from "./support/brief";
@@ -28,7 +29,7 @@ import {
   type RunState,
 } from "./support/identities";
 import { createStaff } from "./support/staff";
-import { signIn } from "./support/ui";
+import { declareNoConflict, signIn } from "./support/ui";
 
 /**
  * Stage 10 — a published Brief when the assessment behind it changes (USA-381).
@@ -157,6 +158,19 @@ const override = (request: APIRequestContext, score: number, note = REASON) =>
     data: { category: "fruit", note, score },
   });
 
+/** SAVE's decision on the approval that stands now, or on an earlier one. */
+async function decide(notes: string, change: { approved_at?: string } = {}) {
+  return lead.request.post(staffApi("decision"), {
+    data: {
+      approved_at: (await storedBrief(applicationId))?.approved_at,
+      decision: "approved",
+      declaration: NO_CONFLICT,
+      notes: `E2E fixture: ${notes}.`,
+      ...change,
+    },
+  });
+}
+
 /** Confirms a status for the synthesis as it stands, as its page would. */
 async function confirmVoiceAlignment(
   request: APIRequestContext,
@@ -276,14 +290,20 @@ const MATERIAL_CHANGES: Array<{
 }> = [
   {
     audit: "external_check_saved",
-    make: (staff) =>
-      staff.post(staffApi("external-checks"), {
+    make: async (staff) => {
+      const check = await find("external_checks", "id, checked_at", {
+        source: "website",
+      });
+      return staff.post(staffApi("external-checks"), {
         data: {
+          check_id: check.id,
+          expected_checked_at: check.checked_at,
           source: "website",
           status: "pass",
           summary: "E2E fixture: a reviewer read the site.",
         },
-      }),
+      });
+    },
     name: "an external check a reviewer recorded",
     reason: "the website external check was changed",
   },
@@ -491,14 +511,9 @@ test("an approval or publication sent at the same moment as a change leaves noth
       data: await approvalRequest(applicationId),
     });
     expect(approval.status(), await approval.text()).toBe(200);
+    const publishing = await publicationRequest(applicationId);
     const [publication, change] = await Promise.all([
-      lead.request.post("/api/brief", {
-        data: {
-          action: "publish",
-          application_id: applicationId,
-          declaration: NO_CONFLICT,
-        },
-      }),
+      lead.request.post("/api/brief", { data: publishing }),
       override(lead.request, score),
     ]);
     expect([200, 400, 409]).toContain(publication.status());
@@ -509,6 +524,225 @@ test("an approval or publication sent at the same moment as a change leaves noth
     });
     await expectDonorsRead(null);
   }
+});
+
+test("SAVE decides and publishes only on the approval the page showed", async () => {
+  const shown = (await ensurePublished()).approved_at!;
+  // A colleague changes the score, and the reviewer approves the Brief again.
+  expect((await override(lead.request, 7)).status()).toBe(200);
+  const again = await reviewer.request.post("/api/brief/approve", {
+    data: await approvalRequest(applicationId),
+  });
+  expect(again.status(), await again.text()).toBe(200);
+  const before = await record();
+  expect(before.brief.approved_at).not.toBe(shown);
+
+  const decision = await decide("the earlier page", { approved_at: shown });
+  const publication = await lead.request.post("/api/brief", {
+    data: { ...(await publicationRequest(applicationId)), approved_at: shown },
+  });
+  for (const answer of [decision, publication]) {
+    expect(answer.status(), await answer.text()).toBe(409);
+  }
+  expect(await record()).toEqual(before);
+  await expectDonorsRead(null);
+});
+
+test("the editor never publishes wording the person has not seen", async () => {
+  if (!(await storedBrief(applicationId))?.approved_by) {
+    const approval = await reviewer.request.post("/api/brief/approve", {
+      data: await approvalRequest(applicationId),
+    });
+    expect(approval.status(), await approval.text()).toBe(200);
+  }
+  const [mine, theirs] = await Promise.all([lead.newPage(), lead.newPage()]);
+  for (const page of [mine, theirs]) {
+    await page.goto(`/applications/${applicationId}/brief`);
+  }
+  await declareNoConflict(mine, "assessment_lead");
+  const headline = "E2E fixture brief: approved since that page opened";
+  await theirs.getByLabel("Headline").fill(headline);
+  await theirs.getByRole("button", { name: "Save draft" }).click();
+  await expect(theirs.getByText(/^Approval withdrawn on/)).toBeVisible({
+    timeout: 20_000,
+  });
+  await theirs.close();
+  const approval = await reviewer.request.post("/api/brief/approve", {
+    data: await approvalRequest(applicationId),
+  });
+  expect(approval.status(), await approval.text()).toBe(200);
+
+  // Refused, and the page then shows the new wording and asks again.
+  const publish = mine.getByRole("button", { name: "Publish to donors" });
+  await publish.click();
+  await expect(mine.getByLabel("Headline")).toHaveValue(headline, {
+    timeout: 20_000,
+  });
+  await expect(publish).toBeDisabled();
+  await mine.close();
+  await expectDonorsRead(null);
+});
+
+test("whoever wrote some of a Brief, or changed its score, leaves the approval to someone else", async ({
+  browser,
+}) => {
+  const refused = async (staff: BrowserContext, reason: RegExp) => {
+    const answer = await staff.request.post("/api/brief/approve", {
+      data: await approvalRequest(applicationId),
+    });
+    expect(answer.status()).toBe(403);
+    expect((await answer.json()).error).toMatch(reason);
+  };
+  const [writer, scorer] = await Promise.all(
+    ["writer", "scorer"].map(async (label) => {
+      const identity = await createStaff({
+        displayName: `E2E ${label} ${state.runId}`,
+        email: `e2e-${label}-${state.runId}@example.test`,
+        password: `E2e-${randomBytes(12).toString("base64url")}`,
+        role: "reviewer",
+      });
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      await signIn(page, identity, `/applications/${applicationId}/brief`);
+      return { context, page };
+    }),
+  );
+
+  // Before they change the wording, the editor says what that would mean.
+  await expect(
+    writer.page.getByText("you become one of its authors"),
+  ).toBeVisible();
+  await writer.page
+    .getByLabel("Headline")
+    .fill("E2E fixture brief: a third pair of hands");
+  await declareNoConflict(writer.page, "brief_author");
+  await writer.page.getByRole("button", { name: "Save draft" }).click();
+  await expect(
+    writer.page.getByText(/^Approval withdrawn on .+headline/),
+  ).toBeVisible({ timeout: 20_000 });
+  const review = `/applications/${applicationId}/brief/review`;
+  await writer.page.goto(review);
+  await expect(
+    writer.page.getByText("You wrote some or all of this Brief"),
+  ).toBeVisible();
+  await refused(writer.context, /author/);
+
+  const why = "E2E fixture: two baptisms were counted twice.";
+  expect((await override(scorer.context.request, 6, why)).status()).toBe(200);
+  await scorer.page.goto(review);
+  await expect(
+    scorer.page.getByText("You overrode this score", { exact: true }),
+  ).toBeVisible();
+  await declareNoConflict(scorer.page, "second_reviewer");
+  await expect(
+    scorer.page.getByRole("button", { name: "Approve this Brief" }),
+  ).toBeDisabled();
+  await refused(scorer.context, /score/);
+
+  // The reviewer who approves it reads who changed the score, and why.
+  const page = await reviewer.newPage();
+  await page.goto(review);
+  await expect(page.locator("[data-score-overrides]")).toContainText(
+    `E2E scorer ${state.runId} changed the fruit score from 7 to 6`,
+  );
+  await expect(page.locator("[data-score-overrides]")).toContainText(why);
+  await expect(page.locator("[data-approval-basis]")).toContainText(
+    /Documents on file:\s*\d+, all reviewed/,
+  );
+  await approveAsSecondReviewer(page, applicationId);
+  await page.close();
+  await Promise.all([writer.context.close(), scorer.context.close()]);
+});
+
+test("a conflict declared after working on an assessment withdraws its approval", async ({
+  browser,
+}) => {
+  const conflicted = async (label: string, work: "note" | null) => {
+    const identity = await createStaff({
+      displayName: `E2E ${label} ${state.runId}`,
+      email: `e2e-${label}-${state.runId}@example.test`,
+      password: `E2e-${randomBytes(12).toString("base64url")}`,
+      role: "reviewer",
+    });
+    const context = await browser.newContext();
+    await signIn(await context.newPage(), identity, "/dashboard");
+    if (work) {
+      const note = await context.request.post(staffApi("notes"), {
+        data: { note: `E2E fixture: a note by ${label}.` },
+      });
+      expect(note.status()).toBe(200);
+    }
+    return { context, userId: identity.userId! };
+  };
+  const declare = async (staff: BrowserContext) => {
+    const answer = await staff.request.post("/api/brief/approve", {
+      data: {
+        ...(await approvalRequest(applicationId)),
+        declaration: {
+          has_disqualifying_conflict: true,
+          relationships: "E2E: a relative joined its staff (fixture).",
+        },
+      },
+    });
+    expect(answer.status()).toBe(403);
+  };
+  const [bystander, colleague] = await Promise.all([
+    conflicted("bystander", null),
+    conflicted("co-worker", "note"),
+  ]);
+  const published = await ensurePublished();
+
+  // Someone who had no part in it takes nothing away from it.
+  await declare(bystander.context);
+  await expectDonorsRead(published.versions[0].content);
+
+  await declare(colleague.context);
+  await expectDonorsRead(null);
+  const { approvals } = await record();
+  expect(approvals[approvals.length - 1]).toMatchObject({
+    actor_id: colleague.userId,
+    event: "withdrawn",
+    version_id: published.approved_version_id,
+  });
+  // They change nothing more on it, on any path.
+  for (const [path, data] of [
+    ["notes", { note: "E2E fixture: one more." }],
+    ["roadmap", { title: "E2E fixture: one more." }],
+    ["voice-alignment/summary", {}],
+  ] as const) {
+    const answer = await colleague.context.request.post(staffApi(path), {
+      data,
+    });
+    expect(answer.status(), path).toBe(403);
+  }
+  await Promise.all([bystander.context.close(), colleague.context.close()]);
+});
+
+test("a check recorded while a new evaluation ran is not lost, and does not replace it unread", async () => {
+  const page = await lead.newPage();
+  await page.goto(`/applications/${applicationId}`);
+  const row = page
+    .locator("#external .divide-y > div")
+    .filter({ hasText: "News" })
+    .first();
+  await row.getByRole("button", { name: "Record result" }).click();
+  await row.getByLabel("Status").selectOption("pass");
+  const typed = "E2E fixture: read by hand while the checks ran again.";
+  await row.getByLabel("Summary").fill(typed);
+  const run = await reviewer.request.post(`/api/vetting/${applicationId}/run`);
+  expect(run.status(), await run.text()).toBe(200);
+
+  await row.getByRole("button", { name: "Save" }).click();
+  await expect(row).toContainText("changed since you opened it", {
+    timeout: 20_000,
+  });
+  await expect(row.getByLabel("Summary")).toHaveValue(typed);
+  await row.getByRole("button", { name: "Save" }).click();
+  await expect(row.getByRole("button", { name: "Record result" })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(row).toContainText(typed);
+  await page.close();
 });
 
 test("two people editing one Brief lose nothing", async () => {
@@ -663,24 +897,14 @@ test("SAVE's decision closes uploads, and only a documented reopening lets a min
   // it back: SAVE decides again first, which closes uploads.
   await approveAsSecondReviewer(workspace, applicationId);
   await workspace.close();
-  const publish = () =>
+  const publish = async () =>
     lead.request.post("/api/brief", {
-      data: {
-        action: "publish",
-        application_id: applicationId,
-        declaration: NO_CONFLICT,
-      },
+      data: await publicationRequest(applicationId),
     });
   const early = await publish();
   expect(early.status()).toBe(400);
   expect((await early.json()).error).toContain("Evidence collection is open");
-  const decision = await lead.request.post(staffApi("decision"), {
-    data: {
-      decision: "approved",
-      declaration: NO_CONFLICT,
-      notes: "E2E fixture: approved again after reading the correction.",
-    },
-  });
+  const decision = await decide("approved again after reading the correction");
   expect(decision.status(), await decision.text()).toBe(200);
   await expectClosed();
   const again = await publish();

@@ -34,6 +34,10 @@ async function requireStaffRunner(applicationId: string) {
 /**
  * Nothing changes until the run has its results: they are recorded, and an
  * approval they make stale is withdrawn, in one transaction at the end.
+ *
+ * A submission is answered at once, and its run goes on by itself. Staff wait
+ * for theirs, so that they see it finish or why it failed; it goes on too if
+ * they leave the page.
  */
 export async function POST(
   _request: Request,
@@ -49,8 +53,10 @@ export async function POST(
       ? null
       : await requireStaffRunner(applicationId);
 
+    const run = runFullVetting(applicationId, actor);
+
     waitUntil(
-      runFullVetting(applicationId, actor).catch((error) => {
+      run.catch((error) => {
         console.error(
           `The evaluation of application ${applicationId} failed, and nothing was recorded.`,
           error,
@@ -58,8 +64,15 @@ export async function POST(
       }),
     );
 
+    if (actor) {
+      await run;
+    }
+
     return NextResponse.json({ applicationId, started: true });
   } catch (error) {
-    return staffErrorResponse(error, "Unable to start the evaluation run.");
+    return staffErrorResponse(
+      error,
+      "The evaluation failed, and nothing was recorded. Try again.",
+    );
   }
 }

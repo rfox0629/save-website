@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DECLARED_CONFLICT_MESSAGE } from "@/lib/declaration-shared";
 import { APP, supabase } from "@/lib/supabase.fixture";
 
 /**
@@ -21,9 +22,9 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: () => new Headers() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
-vi.mock("@/lib/ai/openai", () => ({
+vi.mock("@/lib/ai/openai", async (original) => ({
+  ...(await original<typeof import("@/lib/ai/openai")>()),
   completeJson: ai.completeJson,
-  extractJsonObject: (text: string) => text,
 }));
 vi.mock("@/lib/supabase/admin", async () => {
   const { supabase } = await import("@/lib/supabase.fixture");
@@ -157,6 +158,43 @@ describe("past the door", () => {
       expect(answer.error).toMatch(/administrator/);
       expect(supabase.calls).toEqual([]);
       expect(supabase.writes).toEqual([]);
+    },
+  );
+
+  it.each<[string, unknown, string?]>([
+    ["applications/[id]/ai-summary", {}],
+    ["applications/[id]/roadmap", { title: "E2E fixture" }],
+    ["applications/[id]/roadmap", { action: "set_findings_shared" }],
+    ["applications/[id]/roadmap/[itemId]", { status: "verified" }],
+    [
+      "applications/[id]/voice-alignment/requests",
+      {
+        requestType: "external",
+        respondentEmail: "e2e@example.test",
+        respondentName: "E2E Respondent",
+      },
+    ],
+    ["applications/[id]/voice-alignment/summary", {}, "POST"],
+    ["vetting/[applicationId]/run", {}],
+    ["organizations/[id]/library-visibility", { visible: true }],
+  ])(
+    "someone who declared a conflict adds nothing to the assessment: %s %j",
+    async (name, body, method) => {
+      supabase.signInAs("admin");
+      supabase.tables.applications = [{ id: APP, organization_id: APP }];
+      supabase.tables.assessment_declarations = [
+        {
+          application_id: APP,
+          declarant_id: "admin-1",
+          has_disqualifying_conflict: true,
+        },
+      ];
+      const [answer] = await call(name, body, method);
+
+      expect(answer).toEqual({ error: DECLARED_CONFLICT_MESSAGE, status: 403 });
+      expect(supabase.calls).toEqual([]);
+      expect(supabase.writes).toEqual([]);
+      expect(ai.completeJson).not.toHaveBeenCalled();
     },
   );
 
