@@ -1,15 +1,18 @@
 import { NextResponse } from "next/server";
 
+import { getCurrentUserRole } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
+/**
+ * Whether SAVE's evaluation of a Complete Application has begun, for the
+ * ministry that has just submitted it. Row-level security shows a ministry
+ * only its own application.
+ */
 export async function GET(
   _request: Request,
   { params }: { params: { applicationId: string } },
 ) {
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { role, user } = await getCurrentUserRole();
 
   if (!user) {
     return NextResponse.json(
@@ -18,51 +21,27 @@ export async function GET(
     );
   }
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("organization_id, role")
-    .eq("id", user.id)
-    .maybeSingle();
-  const resolvedProfile = profile as {
-    organization_id: string | null;
-    role: string;
-  } | null;
-
-  if (!resolvedProfile) {
-    return NextResponse.json({ error: "Profile not found." }, { status: 403 });
+  if (role !== "ministry") {
+    return NextResponse.json({ error: "Unauthorized." }, { status: 403 });
   }
 
-  const { data: application } = await supabase
+  const { data: application } = await createClient()
     .from("applications")
-    .select("id, organization_id, status, updated_at")
+    .select("id, status")
     .eq("id", params.applicationId)
     .maybeSingle();
-  const resolvedApplication = application as {
-    id: string;
-    organization_id: string;
-    status: string;
-    updated_at: string;
-  } | null;
 
-  if (!resolvedApplication) {
+  if (!application) {
     return NextResponse.json(
       { error: "Application not found." },
       { status: 404 },
     );
   }
 
-  const hasAccess =
-    ["admin", "reviewer"].includes(resolvedProfile.role) ||
-    (resolvedProfile.role === "ministry" &&
-      resolvedProfile.organization_id === resolvedApplication.organization_id);
-
-  if (!hasAccess) {
-    return NextResponse.json({ error: "Unauthorized." }, { status: 403 });
-  }
-
   return NextResponse.json({
-    applicationId: resolvedApplication.id,
-    status: resolvedApplication.status,
-    updatedAt: resolvedApplication.updated_at,
+    applicationId: application.id,
+    // What an evaluation found is not a stage of the assessment.
+    status:
+      application.status === "hard_stop" ? "under_review" : application.status,
   });
 }

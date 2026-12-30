@@ -7,11 +7,11 @@ import { RUN_START_ATTEMPTS, startEvaluationRun } from "@/lib/evaluation-run";
 import { vettingRunToken } from "@/lib/internal-token";
 import { createClient } from "@/lib/supabase/server";
 import { hasEarlierRiskWording } from "@/lib/risk-disclosures";
+import { describeSaveError } from "@/lib/save-error";
 import type {
   Applications,
   Document as DocumentRow,
   InquiryResponse,
-  Organizations,
   VettingResponse,
 } from "@/lib/supabase/types";
 import { getViewerContext } from "@/lib/view-mode";
@@ -174,7 +174,9 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
       .maybeSingle(),
     supabase
       .from("organizations")
-      .select("*")
+      .select(
+        "legal_name, dba_name, ein, year_founded, state_of_incorporation, entity_type, primary_focus, countries, geographic_scope, website_url",
+      )
       .eq("id", organizationId)
       .maybeSingle(),
   ]);
@@ -194,7 +196,7 @@ export async function loadVettingDraft(): Promise<VettingLoadResult> {
   ] = reads;
   const inquiryContext = buildInquiryContext({
     inquiry: inquiry as InquiryResponse | null,
-    organization: organization as Organizations | null,
+    organization,
     vetting: vetting as VettingResponse | null,
   });
 
@@ -631,7 +633,7 @@ export async function saveVettingDraft(
   );
 
   if (error) {
-    return { error: error.message };
+    return { error: describeSaveError(error) };
   }
 
   return { applicationId: resolvedApplicationId };
@@ -698,7 +700,7 @@ export async function submitVetting(
     .eq("application_id", resolvedApplicationId);
 
   if (vettingError) {
-    return { error: vettingError.message };
+    return { error: describeSaveError(vettingError) };
   }
 
   const { error } = await db
@@ -708,7 +710,7 @@ export async function submitVetting(
     .eq("organization_id", organizationId);
 
   if (error) {
-    return { error: error.message };
+    return { error: describeSaveError(error) };
   }
 
   // The submission is recorded and locked from here on, so a run that cannot

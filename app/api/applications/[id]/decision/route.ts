@@ -12,6 +12,7 @@ export async function POST(
 
     await recordSaveDecision({
       applicationId: params.id,
+      approvedAt: body?.approved_at,
       declaration: body?.declaration,
       decision: body?.decision,
       notes: body?.notes,

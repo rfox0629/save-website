@@ -1,7 +1,3 @@
-import "server-only";
-
-import { createClient as createSupabaseClient } from "@supabase/supabase-js";
-
 import { scoreDoctrine } from "@/lib/scoring/categories/doctrine";
 import {
   scoreExternal,
@@ -14,24 +10,13 @@ import { scoreLeadership } from "@/lib/scoring/categories/leadership";
 import { compileFlags } from "@/lib/scoring/flags";
 import { normalizeReferences } from "@/lib/scoring/references";
 import type {
+  InquiryRow,
   NormalizedInquiry,
   NormalizedVetting,
   ScoringResult,
+  VettingRow,
 } from "@/lib/scoring/types";
-import type { Database, Json } from "@/lib/supabase/types";
-
-function createScoringClient() {
-  return createSupabaseClient<Database>(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!,
-    {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    },
-  );
-}
+import type { Json } from "@/lib/supabase/types";
 
 function getRawData(value: Json | null | undefined) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -55,9 +40,7 @@ function getOptionalBoolean(
   return typeof raw[key] === "boolean" ? (raw[key] as boolean) : null;
 }
 
-function normalizeInquiry(
-  inquiry: Database["public"]["Tables"]["inquiry_responses"]["Row"],
-): NormalizedInquiry {
+function normalizeInquiry(inquiry: InquiryRow): NormalizedInquiry {
   const raw = getRawData(inquiry.raw_data);
   const doctrinalStatementPublic = getOptionalString(
     raw,
@@ -81,7 +64,7 @@ function normalizeInquiry(
 }
 
 function normalizeVetting(
-  vetting: Database["public"]["Tables"]["vetting_responses"]["Row"],
+  vetting: VettingRow,
   inquiry: NormalizedInquiry,
 ): NormalizedVetting {
   const raw = getRawData(vetting.raw_data);
@@ -130,52 +113,20 @@ function normalizeVetting(
   };
 }
 
-export async function runScoringEngine(
-  application_id: string,
-): Promise<ScoringResult> {
-  const supabase = createScoringClient();
-  const [
-    { data: inquiry, error: inquiryError },
-    { data: vetting, error: vettingError },
-    { data: externalChecks },
-  ] = await Promise.all([
-    supabase
-      .from("inquiry_responses")
-      .select("*")
-      .eq("application_id", application_id)
-      .maybeSingle(),
-    supabase
-      .from("vetting_responses")
-      .select("*")
-      .eq("application_id", application_id)
-      .maybeSingle(),
-    // Scoring reads SAVE's own checks so external credit follows the evidence
-    // rather than being assumed while verification is outstanding.
-    supabase
-      .from("external_checks")
-      .select("source, status")
-      .eq("application_id", application_id)
-      // Newest first: checks accumulate across runs, and the category reads
-      // the first match per source, which must be the current evidence.
-      .order("checked_at", { ascending: false }),
-  ]);
-
-  if (inquiryError) {
-    throw new Error(inquiryError.message);
-  }
-
-  if (vettingError) {
-    throw new Error(vettingError.message);
-  }
-
-  if (!inquiry) {
-    throw new Error("Inquiry response not found for this application.");
-  }
-
-  if (!vetting) {
-    throw new Error("Vetting response not found for this application.");
-  }
-
+/**
+ * Scores the ministry's answers and SAVE's own checks. `checks` is newest
+ * first: each category reads the first one from its source. A failed IRS
+ * check (revoked 501(c)(3) status) is a hard stop.
+ */
+export function runScoringEngine({
+  checks,
+  inquiry,
+  vetting,
+}: {
+  checks: Array<ExternalCheckEvidence & { summary?: string | null }>;
+  inquiry: InquiryRow;
+  vetting: VettingRow;
+}): ScoringResult {
   const normalizedInquiry = normalizeInquiry(inquiry);
   const normalizedVetting = normalizeVetting(vetting, normalizedInquiry);
 
@@ -184,10 +135,7 @@ export async function runScoringEngine(
   const governance = scoreGovernance(normalizedVetting);
   const financial = scoreFinancial(normalizedVetting, normalizedInquiry);
   const fruit = scoreFruit(normalizedVetting);
-  const external = scoreExternal(
-    normalizedVetting,
-    (externalChecks ?? []) as ExternalCheckEvidence[],
-  );
+  const external = scoreExternal(normalizedVetting, checks);
 
   const components = [
     ...leadership.components,
@@ -197,7 +145,7 @@ export async function runScoringEngine(
     ...fruit.components,
     ...external.components,
   ];
-  const { flags, hard_stop_reason, is_hard_stop } = compileFlags([
+  const compiled = compileFlags([
     ...leadership.flags,
     ...doctrine.flags,
     ...governance.flags,
@@ -205,7 +153,8 @@ export async function runScoringEngine(
     ...fruit.flags,
     ...external.flags,
   ]);
-  const calculated_at = new Date().toISOString();
+  const irsCheck = checks.find((check) => check.source === "irs_teos");
+  const irsRevoked = irsCheck?.status === "fail";
   const total_score =
     leadership.score +
     doctrine.score +
@@ -215,18 +164,19 @@ export async function runScoringEngine(
     external.score;
 
   return {
-    application_id,
-    calculated_at,
     calculated_by: "engine",
     components,
     doctrine_score: doctrine.score,
     external_trust_score: external.score,
     financial_score: financial.score,
-    flags,
+    flags: compiled.flags,
     fruit_score: fruit.score,
     governance_score: governance.score,
-    hard_stop_reason,
-    is_hard_stop,
+    hard_stop_reason: irsRevoked
+      ? (irsCheck.summary ??
+        "IRS verification indicates revoked 501(c)(3) status.")
+      : compiled.hard_stop_reason,
+    is_hard_stop: irsRevoked || compiled.is_hard_stop,
     leadership_score: leadership.score,
     max_score:
       leadership.max +

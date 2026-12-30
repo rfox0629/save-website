@@ -58,6 +58,24 @@ export function scoreIndicatedLevel(
   return "Not Recommended";
 }
 
+/**
+ * Whether the Brief must explain its level (decision M-2): it differs from the
+ * one the score indicates, no valid score indicates any, or a hard stop calls
+ * for "Not Recommended". The database refuses the approval without it.
+ */
+export function needsJustification(
+  level: string | null,
+  basis: { hard_stop: boolean; indicated_level: string | null },
+) {
+  if (!basis.indicated_level) {
+    return true;
+  }
+
+  return (
+    level !== (basis.hard_stop ? "Not Recommended" : basis.indicated_level)
+  );
+}
+
 /** The published bands, for the methodology and the home page legend. */
 export const SCORE_BANDS: ReadonlyArray<{
   level: RecommendationLevel;

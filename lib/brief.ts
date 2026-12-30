@@ -1,172 +1,182 @@
 import { redirect } from "next/navigation";
 
 import {
-  buildLiveBriefDocument,
+  AssessmentChangeError,
+  buildLiveBrief,
+  readBriefInputs,
+  toAssessmentChangeError,
+  type LiveBrief,
+} from "@/lib/assessment-change";
+import {
+  toBriefDocumentContext,
+  type BriefWording,
+} from "@/lib/brief-document-inputs";
+import type { BriefApprovalBasis, ScoreOverride } from "@/lib/brief-review";
+import {
   getApprovedBriefDocument,
   getBriefHistory,
-  loadBriefDocumentContext,
   type BriefHistory,
 } from "@/lib/brief-versions";
+import { hasAuthorDeclaration } from "@/lib/declarations";
 import type {
   BriefDocumentContext,
   DonorBriefDocument,
 } from "@/lib/donor-brief-view";
 import { requireReviewerPageAccess } from "@/lib/review";
 import { getRequestBaseUrl } from "@/lib/site-url";
-import {
-  parseVoiceAlignmentInsight,
-  type VoiceAlignmentInsight,
-} from "@/lib/voice-alignment";
+import { parseVoiceAlignmentInsight } from "@/lib/voice-alignment";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type {
-  Applications,
-  BriefVersion,
-  DonorBrief,
-  Organizations,
-  VoiceAlignmentSummaryRecord,
-} from "@/lib/supabase/types";
-
-export type PublicVoiceAlignmentData = {
-  generatedAt: string;
-  status: "aligned" | "misaligned" | "partially_aligned";
-  summary: VoiceAlignmentInsight;
-};
+import type { BriefVersion, DonorBrief } from "@/lib/supabase/types";
 
 export type BriefEditorData = {
-  application: Applications;
   /** When the second reviewer approved this brief, if one has. */
   approvedAt: string | null;
-  approvedByEmail: string | null;
+  approvedBy: string | null;
   /** The hash of the approved version, if there is one. */
   approvedHash: string | null;
+  /** The score and record an approval would rest on, as they stand now. */
+  basis: BriefApprovalBasis;
   brief: DonorBrief | null;
   /** Everything around the author's words, for the editor's live preview. */
-  context: BriefDocumentContext | null;
+  context: BriefDocumentContext;
   /** The signed-in person has a clear Brief-author declaration on record. */
   hasAuthorDeclaration: boolean;
   history: BriefHistory | null;
-  /** True when the signed-in reviewer wrote this brief, so cannot approve it. */
+  /** True when the signed-in reviewer wrote any of it, so cannot approve it. */
   isAuthor: boolean;
   /** The Brief as it stands, built exactly as donors would read it. */
-  live: { document: DonorBriefDocument; hash: string } | null;
-  org: Organizations;
+  live: LiveBrief | null;
+  organizationName: string;
+  /** Reviewers' changes to the score the Brief rests on, oldest first. */
+  overrides: ScoreOverride[];
+  /** True when the signed-in reviewer made one, so cannot approve it. */
+  overrodeScore: boolean;
   publicUrl: string | null;
+  /** Documents on file that nobody has marked as reviewed. */
+  unreviewedDocuments: number;
   /**
    * The AI Voice Alignment synthesis's insight, offered to the author as a
    * starting point. Staff only; never part of the donor document.
    */
   voiceAlignmentDraft: string | null;
+  /** The author's words exactly as stored: what an edit starts from. */
+  wording: BriefWording | null;
 };
+
+/** The record a Brief is built from. No such application: back to the queue. */
+async function readInputsOrLeave(
+  admin: ReturnType<typeof createAdminClient>,
+  applicationId: string,
+) {
+  try {
+    return await readBriefInputs(admin, applicationId);
+  } catch (error) {
+    if (error instanceof AssessmentChangeError && error.status === 404) {
+      redirect("/dashboard");
+    }
+
+    throw error;
+  }
+}
 
 export async function getBriefEditorData(
   applicationId: string,
 ): Promise<BriefEditorData> {
-  const context = await requireReviewerPageAccess();
+  const { user } = await requireReviewerPageAccess();
   const admin = createAdminClient();
-  const { data: application } = await admin
-    .from("applications")
-    .select("*")
-    .eq("id", applicationId)
-    .maybeSingle();
-  const resolvedApplication = application as Applications | null;
-
-  if (!resolvedApplication) {
-    redirect("/dashboard");
-  }
-
+  const inputs = await readInputsOrLeave(admin, applicationId);
   const [
-    { data: organization },
     { data: brief },
+    { data: basis, error: basisError },
     { data: voiceAlignment },
-    { count: authorDeclarations },
+    { data: overrides, error: overridesError },
+    declaredAsAuthor,
   ] = await Promise.all([
-    admin
-      .from("organizations")
-      .select("*")
-      .eq("id", resolvedApplication.organization_id)
-      .maybeSingle(),
     admin
       .from("donor_briefs")
       .select("*")
       .eq("application_id", applicationId)
-      .order("generated_at", { ascending: false })
-      .limit(1)
       .maybeSingle(),
+    admin.rpc("brief_approval_basis", { p_application_id: applicationId }),
     admin
       .from("voice_alignment_summaries")
-      .select("*")
+      .select("status, summary")
       .eq("application_id", applicationId)
       .maybeSingle(),
     admin
-      .from("assessment_declarations")
-      .select("id", { count: "exact", head: true })
+      .from("staff_audit_events")
+      .select(
+        "id, occurred_at, actor_id, actor_name, actor_email, reason, details",
+      )
       .eq("application_id", applicationId)
-      .eq("declarant_id", context.user.id)
-      .eq("role", "brief_author")
-      .eq("has_disqualifying_conflict", false),
+      .eq("action", "score_overridden")
+      .order("occurred_at", { ascending: true }),
+    hasAuthorDeclaration(admin, applicationId, user.id),
   ]);
 
-  const resolvedOrganization = organization as Organizations | null;
-
-  if (!resolvedOrganization) {
-    redirect("/dashboard");
+  if (basisError || overridesError) {
+    throw toAssessmentChangeError((basisError ?? overridesError)!);
   }
 
-  const resolvedBrief = brief as DonorBrief | null;
-  const baseUrl = getRequestBaseUrl();
-  const documentContext = await loadBriefDocumentContext(
-    admin,
-    resolvedApplication,
-    resolvedBrief,
+  const resolvedBasis = basis as unknown as BriefApprovalBasis;
+  // A new evaluation is a new score: overrides of an earlier one are history.
+  const currentOverrides = (overrides ?? []).filter(
+    ({ details }) =>
+      (details as { score_id?: string } | null)?.score_id ===
+      resolvedBasis.score_id,
   );
-  const live =
-    resolvedBrief && documentContext
-      ? await buildLiveBriefDocument(admin, resolvedApplication, resolvedBrief)
-      : null;
-  const history = resolvedBrief
-    ? await getBriefHistory(admin, resolvedBrief.id)
-    : null;
-  const approvedHash =
-    resolvedBrief?.approved_version_id && history
-      ? (history.versions.find(
-          (version) => version.id === resolvedBrief.approved_version_id,
-        )?.hash ?? null)
-      : null;
 
-  let approvedByEmail: string | null = null;
-  if (resolvedBrief?.approved_by) {
-    const { data: approver } = await admin.auth.admin.getUserById(
-      resolvedBrief.approved_by,
-    );
-    approvedByEmail = approver.user?.email ?? null;
-  }
-
-  const summaryRecord =
-    (voiceAlignment as VoiceAlignmentSummaryRecord | null) ?? null;
+  const history = brief ? await getBriefHistory(admin, brief.id) : null;
   const insight =
-    summaryRecord && summaryRecord.status !== "insufficient_data"
-      ? parseVoiceAlignmentInsight(summaryRecord.summary)
+    voiceAlignment && voiceAlignment.status !== "insufficient_data"
+      ? parseVoiceAlignmentInsight(voiceAlignment.summary)
       : null;
 
   return {
-    application: resolvedApplication,
-    approvedAt: resolvedBrief?.approved_at ?? null,
-    approvedByEmail,
-    approvedHash,
-    brief: resolvedBrief,
-    context: documentContext,
-    hasAuthorDeclaration: (authorDeclarations ?? 0) > 0,
+    approvedAt: brief?.approved_at ?? null,
+    approvedBy: brief?.approved_by
+      ? (brief.approved_actor_name ?? brief.approved_actor_email)
+      : null,
+    approvedHash:
+      history?.versions.find(
+        (version) => version.id === brief?.approved_version_id,
+      )?.hash ?? null,
+    basis: resolvedBasis,
+    brief,
+    context: toBriefDocumentContext(inputs),
+    hasAuthorDeclaration: declaredAsAuthor,
     history,
-    isAuthor: Boolean(
-      resolvedBrief && resolvedBrief.generated_by === context.user.id,
+    isAuthor:
+      brief !== null && (brief.generated_by === user.id || declaredAsAuthor),
+    live: buildLiveBrief(inputs),
+    organizationName: inputs.organization.name,
+    overrides: currentOverrides.map((event) => {
+      const details = event.details as {
+        category?: string;
+        from?: number;
+        to?: number;
+      };
+
+      return {
+        at: event.occurred_at,
+        by: event.actor_name ?? event.actor_email ?? "A SAVE reviewer",
+        category: details.category ?? "score",
+        from: details.from ?? null,
+        id: event.id,
+        reason: event.reason,
+        to: details.to ?? null,
+      };
+    }),
+    overrodeScore: currentOverrides.some(
+      ({ actor_id }) => actor_id === user.id,
     ),
-    live,
-    org: resolvedOrganization,
     publicUrl:
-      resolvedBrief?.published && resolvedBrief.slug
-        ? `${baseUrl}/donors/${resolvedBrief.slug}`
+      brief?.published && brief.slug
+        ? `${getRequestBaseUrl()}/donors/${brief.slug}`
         : null,
+    unreviewedDocuments: inputs.record.unreviewed_documents,
     voiceAlignmentDraft: insight?.alignment_insight?.trim() || null,
+    wording: inputs.brief,
   };
 }
 
@@ -235,50 +245,26 @@ export async function getBriefExportData(
   await requireReviewerPageAccess();
 
   const admin = createAdminClient();
-  const { data: application } = await admin
-    .from("applications")
-    .select("*")
-    .eq("id", applicationId)
-    .maybeSingle();
-  const resolvedApplication = application as Applications | null;
-
-  if (!resolvedApplication) {
-    redirect("/dashboard");
-  }
-
-  const { data: brief } = await admin
-    .from("donor_briefs")
-    .select("*")
-    .eq("application_id", applicationId)
-    .order("generated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const resolvedBrief = brief as DonorBrief | null;
-
-  if (!resolvedBrief) {
-    redirect(`/applications/${applicationId}/brief`);
-  }
-
-  const live = await buildLiveBriefDocument(
-    admin,
-    resolvedApplication,
-    resolvedBrief,
-  );
+  const live = buildLiveBrief(await readInputsOrLeave(admin, applicationId));
 
   if (!live) {
     redirect(`/applications/${applicationId}/brief`);
   }
 
+  const { data: brief } = await admin
+    .from("donor_briefs")
+    .select("approved_by, approved_version_id")
+    .eq("application_id", applicationId)
+    .maybeSingle();
   let isApproved = false;
-  if (resolvedBrief.approved_by && resolvedBrief.approved_version_id) {
+
+  if (brief?.approved_by && brief.approved_version_id) {
     const { data: version } = await admin
       .from("brief_versions")
       .select("content_hash")
-      .eq("id", resolvedBrief.approved_version_id)
+      .eq("id", brief.approved_version_id)
       .maybeSingle();
-    isApproved =
-      (version as Pick<BriefVersion, "content_hash"> | null)?.content_hash ===
-      live.hash;
+    isApproved = version?.content_hash === live.hash;
   }
 
   return { document: live.document, isApproved };

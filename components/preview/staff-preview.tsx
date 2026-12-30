@@ -28,7 +28,7 @@ import {
   Td,
   Th,
 } from "@/components/save/primitives";
-import { toBriefFormData } from "@/lib/brief-shared";
+import { toBriefWording } from "@/lib/brief-shared";
 import {
   formatAsOf,
   type Demonstration,
@@ -522,7 +522,7 @@ export function StaffPreview({
                   <BriefEditor
                     applicationId={brief.application_id}
                     approvedAt={new Date().toISOString()}
-                    approvedByEmail={
+                    approvedBy={
                       review
                         ? "the second reviewer"
                         : "a second reviewer (simulated)"
@@ -531,7 +531,7 @@ export function StaffPreview({
                       publishedHref: donorBriefHref,
                       quiet: review,
                     }}
-                    initialData={toBriefFormData(brief)}
+                    initialWording={toBriefWording(brief)}
                     context={demonstrationBriefContext(preview)}
                     initialGeneratedAt={brief.generated_at}
                     initialPublicUrl={null}

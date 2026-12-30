@@ -13,6 +13,7 @@ import {
   type RiskField,
   riskWordingForSave,
 } from "@/lib/risk-disclosures";
+import { describeSaveError } from "@/lib/save-error";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type {
@@ -429,9 +430,10 @@ export async function saveInquiryDraft(
 
     if (applicationError || !application) {
       return {
-        error:
-          applicationError?.message ??
-          "We could not create your draft application.",
+        error: describeSaveError(
+          applicationError,
+          "We could not create your draft application. Please try again.",
+        ),
       };
     }
 
@@ -444,7 +446,14 @@ export async function saveInquiryDraft(
     .eq("id", organizationId);
 
   if (organizationError) {
-    return { error: organizationError.message };
+    return {
+      error: describeSaveError(
+        organizationError,
+        organizationError.code === "23505"
+          ? "SAVE could not save this EIN. Check the number; if it is right, contact SAVE."
+          : undefined,
+      ),
+    };
   }
 
   // The stored answers say which wording the risk questions were answered
@@ -480,7 +489,7 @@ export async function saveInquiryDraft(
   );
 
   if (inquiryError) {
-    return { error: inquiryError.message };
+    return { error: describeSaveError(inquiryError) };
   }
 
   return { applicationId: resolvedApplicationId ?? undefined };
@@ -511,7 +520,7 @@ export async function submitInquiry(
     .eq("application_id", draftResult.applicationId);
 
   if (inquiryError) {
-    return { error: inquiryError.message };
+    return { error: describeSaveError(inquiryError) };
   }
 
   const { error: applicationError } = await db
@@ -521,7 +530,7 @@ export async function submitInquiry(
     .eq("organization_id", organizationId);
 
   if (applicationError) {
-    return { error: applicationError.message };
+    return { error: describeSaveError(applicationError) };
   }
 
   const { error: organizationError } = await db
@@ -530,7 +539,7 @@ export async function submitInquiry(
     .eq("id", organizationId);
 
   if (organizationError) {
-    return { error: organizationError.message };
+    return { error: describeSaveError(organizationError) };
   }
 
   // `inquiry_responses.submitted_at` holds only the latest submission, so each

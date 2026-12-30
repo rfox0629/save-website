@@ -15,27 +15,44 @@ import {
 /**
  * Reviewer workspace actions, on the approved design system.
  *
- * These call the exact same API routes and payloads as the legacy dark
- * workspace — only the interface changed. Backend behaviour (scoring,
- * overrides, flags, documents, notes, status, assignment, the vetting
- * pipeline) is untouched.
+ * Every action here is one server route, and behind it one database change
+ * that is saved whole or not at all (USA-381). Text typed into a form stays in
+ * it when a request is refused.
  */
 
 type ApiResult = { error?: string };
 
-export async function postJson(
+/** A written reason, as the database requires one (at least 10 characters). */
+export function isReason(value: string) {
+  return value.trim().length >= 10;
+}
+
+export const REASON_HELP =
+  "At least 10 characters. Kept in the assessment's history with your name.";
+
+class RequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function postJson<Result = ApiResult>(
   url: string,
   body: Record<string, unknown> = {},
+  method: "PATCH" | "POST" = "POST",
 ) {
   const response = await fetch(url, {
     body: JSON.stringify(body),
     headers: { "Content-Type": "application/json" },
-    method: "POST",
+    method,
   });
-  const data = (await response.json().catch(() => ({}))) as ApiResult;
+  const data = (await response.json().catch(() => ({}))) as ApiResult & Result;
 
   if (!response.ok) {
-    throw new Error(data.error ?? "Request failed.");
+    throw new RequestError(data.error ?? "Request failed.", response.status);
   }
 
   return data;
@@ -43,8 +60,11 @@ export async function postJson(
 
 export function useAction() {
   const router = useRouter();
-  const [, startTransition] = useTransition();
-  const [pending, setPending] = useState(false);
+  const [refreshing, startTransition] = useTransition();
+  const [sending, setPending] = useState(false);
+  // Until the page shows the record as it now is, a second click would act on
+  // the earlier one.
+  const pending = sending || refreshing;
   const [error, setError] = useState<string | null>(null);
 
   async function run(fn: () => Promise<unknown>, fallback: string) {
@@ -56,6 +76,14 @@ export function useAction() {
       return true;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : fallback);
+      // The record changed meanwhile, or the person may no longer act on it (a
+      // conflict just declared): show it as it is now, around the form.
+      if (
+        caught instanceof RequestError &&
+        (caught.status === 409 || caught.status === 403)
+      ) {
+        startTransition(() => router.refresh());
+      }
       return false;
     } finally {
       setPending(false);
@@ -161,7 +189,10 @@ export function StatusForm({
         onClick={() =>
           run(
             () =>
-              postJson(`/api/applications/${applicationId}/status`, { status }),
+              postJson(`/api/applications/${applicationId}/status`, {
+                expected_status: current,
+                status,
+              }),
             "Unable to update status.",
           )
         }
@@ -185,32 +216,30 @@ export function RunAssessmentButton({
   blockedReason?: string | null;
 }) {
   const { error, pending, run } = useAction();
-  const [started, setStarted] = useState(false);
 
   return (
     <div className="flex flex-col items-end">
       <Btn
         disabled={pending || Boolean(blockedReason)}
-        onClick={async () => {
-          const ok = await run(
+        onClick={() =>
+          run(
             () => postJson(`/api/vetting/${applicationId}/run`),
-            "Unable to start the assessment pipeline.",
-          );
-          if (ok) setStarted(true);
-        }}
+            "The evaluation did not finish, and nothing was recorded. Try again.",
+          )
+        }
         size="sm"
         variant="secondary"
       >
-        {pending ? "Starting…" : "Run assessment pipeline"}
+        {pending ? "Running…" : "Run assessment pipeline"}
       </Btn>
       {blockedReason ? (
         <p className="mt-2 max-w-xs text-right text-caption text-clay-700">
           {blockedReason}
         </p>
-      ) : started ? (
+      ) : pending ? (
         <p className="mt-2 text-caption text-ink-500">
-          Running in the background — scoring, external checks and document
-          analysis. Refresh in a moment.
+          External checks, document analysis, then scoring: up to a minute. It
+          goes on if you leave this page.
         </p>
       ) : null}
       <ErrorText>{error}</ErrorText>
@@ -253,10 +282,10 @@ export function OverrideScoreForm({
   const [score, setScore] = useState("");
   const [note, setNote] = useState("");
 
-  const ready = Boolean(category && score && note.trim());
+  const ready = Boolean(category && score && isReason(note));
 
   return (
-    <div className="grid gap-4 md:grid-cols-[180px_110px_1fr_auto] md:items-end">
+    <div className="grid gap-4 md:grid-cols-[180px_110px_1fr]">
       <Field label="Category">
         <Select
           onChange={(event) => setCategory(event.target.value)}
@@ -276,14 +305,14 @@ export function OverrideScoreForm({
           value={score}
         />
       </Field>
-      <Field label="Override reason" required>
+      <Field help={REASON_HELP} label="Override reason" required>
         <Input
           onChange={(event) => setNote(event.target.value)}
           placeholder="Why the evidence supports a different score"
           value={note}
         />
       </Field>
-      <div>
+      <div className="md:col-span-3">
         <Btn
           disabled={pending || !ready}
           onClick={async () => {
@@ -305,8 +334,6 @@ export function OverrideScoreForm({
         >
           {pending ? "Saving…" : "Apply override"}
         </Btn>
-      </div>
-      <div className="md:col-span-4">
         <ErrorText>{error}</ErrorText>
       </div>
     </div>
@@ -336,7 +363,7 @@ export function ResolveFlagForm({
 
   return (
     <div className="w-full max-w-md">
-      <Field label="Resolution note" required>
+      <Field help={REASON_HELP} label="Resolution note" required>
         <Textarea
           onChange={(event) => setNote(event.target.value)}
           rows={3}
@@ -345,7 +372,7 @@ export function ResolveFlagForm({
       </Field>
       <div className="mt-2.5 flex gap-2">
         <Btn
-          disabled={pending || !note.trim()}
+          disabled={pending || !isReason(note)}
           onClick={async () => {
             const ok = await run(
               () =>
@@ -418,8 +445,8 @@ export function ExternalCheckForm({
 }: {
   applicationId: string;
   check: {
+    checked_at: string | null;
     id: string;
-    note?: string | null;
     score_impact: number | null;
     source: string;
     status: string;
@@ -433,7 +460,16 @@ export function ExternalCheckForm({
 
   if (!open) {
     return (
-      <Btn onClick={() => setOpen(true)} size="sm" variant="ghost">
+      <Btn
+        onClick={() => {
+          // From the result shown now, which may be newer than this form.
+          setStatus(check.status);
+          setSummary(check.summary ?? "");
+          setOpen(true);
+        }}
+        size="sm"
+        variant="ghost"
+      >
         Record result
       </Btn>
     );
@@ -450,6 +486,7 @@ export function ExternalCheckForm({
             <option value="pending">Pending</option>
             <option value="pass">Pass</option>
             <option value="flag">Flag</option>
+            <option value="fail">Fail</option>
             <option value="not_applicable">Not applicable</option>
           </Select>
         </Field>
@@ -468,7 +505,7 @@ export function ExternalCheckForm({
               () =>
                 postJson(`/api/applications/${applicationId}/external-checks`, {
                   check_id: check.id || undefined,
-                  note: check.note ?? undefined,
+                  expected_checked_at: check.checked_at || null,
                   score_impact: check.score_impact,
                   source: check.source,
                   status,

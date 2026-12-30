@@ -478,6 +478,7 @@ test.describe.serial("the whole journey on a phone", () => {
     const state = loadRunState();
     const { applicationId } = journey;
     await signIn(page, state.author, `/applications/${applicationId}/voice-alignment`);
+    await page.getByRole("button", { name: "Show individual answers" }).click();
     await expect(page.getByText(BOARD_ANSWER)).toBeVisible();
     await look(page, "phone-staff-voice-alignment");
 
@@ -492,6 +493,9 @@ test.describe.serial("the whole journey on a phone", () => {
     await page
       .getByLabel("Ministry description")
       .fill("E2E fixture: a test ministry assessed from start to finish on a phone.");
+    await page
+      .getByLabel("Recommendation level")
+      .selectOption("Recommended with Conditions");
     await page.getByPlaceholder("Commendation 1").fill("E2E: patient discipleship");
     await page.getByPlaceholder("Caution 1").fill("E2E: small independent board");
     await declareNoConflict(page, "brief_author");

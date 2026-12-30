@@ -1,10 +1,14 @@
 /**
- * The "Diligence completed" panel on a SAVE Brief, built from the record.
+ * The "Diligence on record" panel of a SAVE Brief, built from the record.
  *
  * Each line is ticked only when the activity it names is on record for the
  * application. The panel used to be fixed text with every line ticked whatever
  * had happened, which a donor would read as SAVE vouching for work that may
  * not have been done.
+ *
+ * The approval and the formal decision are not listed: they cannot be part of
+ * what the second reviewer approves (approving would change the document being
+ * approved), and every Brief a donor can read has both.
  *
  * This module is pure: the server reads the facts (counts, not rows) and this
  * decides what each line says.
@@ -15,18 +19,13 @@ export type BriefDiligenceFacts = {
   applicationStatus: string | null;
   /** Whether a staff approval of the inquiry is in its event history. */
   inquiryApprovalRecorded: boolean;
-  /** `vetting_responses.submitted_at`: when the Complete Application was submitted. */
-  completeApplicationSubmittedAt: string | null;
+  completeApplicationReceived: boolean;
   scoreCount: number;
   unresolvedRiskFlagCount: number;
   documentCount: number;
   unreviewedDocumentCount: number;
   externalCheckCount: number;
   reviewerNoteCount: number;
-  /** A second reviewer, other than the author, approved the current Brief. */
-  briefApproved: boolean;
-  /** `applications.decision` is set: SAVE recorded its formal decision. */
-  decisionRecorded: boolean;
 };
 
 export type BriefDiligenceItem = {
@@ -60,7 +59,7 @@ export function buildBriefDiligence(
   return [
     { done: inquiryApproved, label: "Inquiry reviewed and approved" },
     {
-      done: Boolean(facts.completeApplicationSubmittedAt),
+      done: facts.completeApplicationReceived,
       label: "Complete Application received",
     },
     { done: scored, label: "Score generated" },
@@ -75,7 +74,5 @@ export function buildBriefDiligence(
     },
     { done: facts.externalCheckCount > 0, label: "External checks run" },
     { done: facts.reviewerNoteCount > 0, label: "Reviewer notes recorded" },
-    { done: facts.briefApproved, label: "Approved by a second reviewer" },
-    { done: facts.decisionRecorded, label: "Formal decision recorded" },
   ];
 }

@@ -27,6 +27,7 @@ import {
   getDashboardData,
   getReviewerOptions,
   getStatusLabel,
+  requireReviewerPageAccess,
 } from "@/lib/review";
 import { describeStage, ONGOING_ACCOUNTABILITY } from "@/lib/assessment-stages";
 import type { Applications } from "@/lib/supabase/types";
@@ -71,6 +72,7 @@ function daysSince(value: string | null | undefined) {
 export default async function DashboardPage({
   searchParams,
 }: DashboardPageProps) {
+  await requireReviewerPageAccess();
   const [data, viewer, reviewers] = await Promise.all([
     getDashboardData({
       flagSeverity: searchParams?.flagSeverity,

@@ -42,7 +42,9 @@ export function safeRedirectPath(
       return fallback;
     }
 
-    return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+    const path = `${resolved.pathname}${resolved.search}${resolved.hash}`;
+
+    return path.startsWith("//") ? fallback : path;
   } catch {
     return fallback;
   }

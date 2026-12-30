@@ -1,7 +1,6 @@
 import "server-only";
 
-import { createAdminClient } from "@/lib/supabase/admin";
-import type { Database } from "@/lib/supabase/types";
+import type { CheckRow } from "@/lib/external/check-row";
 
 type OrganizationPayload = {
   asset_amount: number | null;
@@ -36,31 +35,6 @@ type ProPublicaOrganizationResponse = {
   organization?: OrganizationPayload & {
     out_of_date_of_501c3?: boolean | null;
   };
-};
-
-type IRSCheckResult = {
-  asset_amount: number | null;
-  employee_count: number | null;
-  found: boolean;
-  income_amount: number | null;
-  isHardStop: boolean;
-  latestFilingYear: number | null;
-  latestFiling?: {
-    employee_count: number | null;
-    paid_contractor_compensation: number | null;
-    program_expense_ratio: number | null;
-    total_assets: number | null;
-    total_expenses: number | null;
-    total_revenue: number | null;
-    year: number | null;
-  };
-  name: string | null;
-  ntee_code: string | null;
-  out_of_date_of_501c3: boolean;
-  paid_contractor_compensation: number | null;
-  revenue_amount: number | null;
-  ruling_date: string | null;
-  subsection_code: number | string | null;
 };
 
 function normalizeEin(ein: string) {
@@ -135,28 +109,10 @@ function isNotFoundOrganization(organization: OrganizationPayload | undefined) {
   );
 }
 
-export async function checkIRS(
-  ein: string,
-  applicationId: string,
-): Promise<IRSCheckResult> {
-  const normalizedEin = normalizeEin(ein);
-  const admin = createAdminClient();
-  const db = admin;
-
-  await db
-    .from("external_checks")
-    .delete()
-    .eq("application_id", applicationId)
-    .eq("source", "irs_teos");
-
-  await db
-    .from("external_checks")
-    .delete()
-    .eq("application_id", applicationId)
-    .like("source", "form_990%");
-
+/** The IRS record, and up to three years of Form 990 filings. */
+export async function checkIRS(ein: string): Promise<CheckRow[]> {
   const response = await fetch(
-    `https://projects.propublica.org/nonprofits/api/v2/organizations/${normalizedEin}.json`,
+    `https://projects.propublica.org/nonprofits/api/v2/organizations/${normalizeEin(ein)}.json`,
     {
       headers: {
         Accept: "application/json",
@@ -180,30 +136,15 @@ export async function checkIRS(
     .sort((left, right) => (right.tax_prd_yr ?? 0) - (left.tax_prd_yr ?? 0));
 
   if (isNotFoundOrganization(organization)) {
-    await db.from("external_checks").insert({
-      application_id: applicationId,
-      source: "irs_teos",
-      status: "flag",
-      summary: "EIN not found in IRS database",
-      raw_result: payload,
-      score_impact: null,
-    } satisfies Database["public"]["Tables"]["external_checks"]["Insert"]);
-
-    return {
-      asset_amount: null,
-      employee_count: null,
-      found: false,
-      income_amount: null,
-      isHardStop: false,
-      latestFilingYear: null,
-      name: null,
-      ntee_code: null,
-      out_of_date_of_501c3: false,
-      paid_contractor_compensation: null,
-      revenue_amount: null,
-      ruling_date: null,
-      subsection_code: null,
-    };
+    return [
+      {
+        source: "irs_teos",
+        status: "flag",
+        summary: "EIN not found in IRS database",
+        raw_result: payload,
+        score_impact: null,
+      },
+    ];
   }
 
   const subsectionCode =
@@ -224,83 +165,43 @@ export async function checkIRS(
       : String(subsectionCode) === "3"
         ? "pass"
         : "flag";
-  const latestFiling = filings[0] ?? null;
-  const latestProgramExpenseRatio = latestFiling
-    ? getProgramExpenseRatio(latestFiling)
-    : null;
-  const latestFilingStatus = getFilingStatus(latestProgramExpenseRatio);
-  const paidContractorCompensation = latestFiling
-    ? (asNumber(latestFiling.feesforsrvcmgmnt) ?? 0) +
-      (asNumber(latestFiling.feesforsrvcfundraising) ?? 0)
-    : null;
-
-  await db.from("external_checks").insert({
-    application_id: applicationId,
-    source: "irs_teos",
-    status: irsStatus,
-    summary:
-      irsStatus === "fail"
-        ? "Organization appears revoked or out of date as a 501(c)(3)."
-        : `IRS record found for ${organization?.name ?? "organization"}${String(subsectionCode) === "3" ? " with 501(c)(3) status." : "."}`,
-    raw_result: payload,
-    score_impact: revocationFlag ? -100 : null,
-  } satisfies Database["public"]["Tables"]["external_checks"]["Insert"]);
+  const rows: CheckRow[] = [
+    {
+      source: "irs_teos",
+      status: irsStatus,
+      summary:
+        irsStatus === "fail"
+          ? "Organization appears revoked or out of date as a 501(c)(3)."
+          : `IRS record found for ${organization?.name ?? "organization"}${String(subsectionCode) === "3" ? " with 501(c)(3) status." : "."}`,
+      raw_result: payload,
+      score_impact: revocationFlag ? -100 : null,
+    },
+  ];
+  const latestFiling = filings[0];
 
   if (latestFiling) {
-    await db.from("external_checks").insert({
-      application_id: applicationId,
+    const ratio = getProgramExpenseRatio(latestFiling);
+    const status = getFilingStatus(ratio);
+
+    rows.push({
       source: "form_990",
-      status: latestFilingStatus,
-      summary: `Latest Form 990 (${latestFiling.tax_prd_yr ?? "n/a"}): revenue ${formatCurrency(asNumber(latestFiling.totrevenue))}, expenses ${formatCurrency(asNumber(latestFiling.totfuncexpns))}, program ratio ${formatRatio(latestProgramExpenseRatio)}.`,
+      status,
+      summary: `Latest Form 990 (${latestFiling.tax_prd_yr ?? "n/a"}): revenue ${formatCurrency(asNumber(latestFiling.totrevenue))}, expenses ${formatCurrency(asNumber(latestFiling.totfuncexpns))}, program ratio ${formatRatio(ratio)}.`,
       raw_result: latestFiling,
-      score_impact:
-        latestFilingStatus === "pass"
-          ? 2
-          : latestFilingStatus === "flag"
-            ? 0
-            : -2,
-    } satisfies Database["public"]["Tables"]["external_checks"]["Insert"]);
+      score_impact: status === "pass" ? 2 : status === "flag" ? 0 : -2,
+    });
   }
 
-  if (filings.length > 0) {
-    await db.from("external_checks").insert(
-      filings.slice(0, 3).map((filing) => ({
-        application_id: applicationId,
+  return [
+    ...rows,
+    ...filings.slice(0, 3).map(
+      (filing): CheckRow => ({
         source: `form_990_${filing.tax_prd_yr ?? "unknown"}`,
         status: getFilingStatus(getProgramExpenseRatio(filing)),
         summary: `Form 990 ${filing.tax_prd_yr ?? "n/a"}: revenue ${formatCurrency(asNumber(filing.totrevenue))}, expenses ${formatCurrency(asNumber(filing.totfuncexpns))}, assets ${formatCurrency(asNumber(filing.totassetsend))}.`,
         raw_result: filing,
         score_impact: null,
-      })),
-    );
-  }
-
-  return {
-    asset_amount: organization?.asset_amount ?? null,
-    employee_count: latestFiling
-      ? asNumber(latestFiling.noemplyeesw3cnt)
-      : null,
-    found: true,
-    income_amount: organization?.income_amount ?? null,
-    isHardStop: revocationFlag === true,
-    latestFiling: latestFiling
-      ? {
-          employee_count: asNumber(latestFiling.noemplyeesw3cnt),
-          paid_contractor_compensation: paidContractorCompensation,
-          program_expense_ratio: latestProgramExpenseRatio,
-          total_assets: asNumber(latestFiling.totassetsend),
-          total_expenses: asNumber(latestFiling.totfuncexpns),
-          total_revenue: asNumber(latestFiling.totrevenue),
-          year: latestFiling.tax_prd_yr ?? null,
-        }
-      : undefined,
-    latestFilingYear: latestFiling?.tax_prd_yr ?? null,
-    name: organization?.name ?? null,
-    ntee_code: organization?.ntee_code ?? null,
-    out_of_date_of_501c3: revocationFlag === true,
-    paid_contractor_compensation: paidContractorCompensation,
-    revenue_amount: organization?.revenue_amount ?? null,
-    ruling_date: organization?.ruling_date ?? null,
-    subsection_code: subsectionCode,
-  };
+      }),
+    ),
+  ];
 }

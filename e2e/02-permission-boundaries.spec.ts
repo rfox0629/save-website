@@ -1,7 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 
 import { adminClient, signedInClient } from "./support/env";
 import { loadRunState } from "./support/identities";
+import { staffRoutes } from "./support/staff-routes";
 import { signIn } from "./support/ui";
 
 /**
@@ -15,7 +16,7 @@ import { signIn } from "./support/ui";
 test.describe("permission boundaries", () => {
   test("a ministry cannot approve itself or touch SAVE's fields", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const ministry = await signedInClient(state.ministry);
     const admin = adminClient();
 
     const approve = await ministry
@@ -58,7 +59,7 @@ test.describe("permission boundaries", () => {
 
   test("a submitted inquiry cannot be edited or deleted behind the form", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const ministry = await signedInClient(state.ministry);
     const admin = adminClient();
 
     const edit = await ministry
@@ -108,7 +109,7 @@ test.describe("permission boundaries", () => {
 
   test("a ministry cannot start the Complete Application before approval", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const ministry = await signedInClient(state.ministry);
 
     const early = await ministry
       .from("vetting_responses")
@@ -125,7 +126,7 @@ test.describe("permission boundaries", () => {
 
   test("documents stay inside the ministry's own folder and arrive unreviewed", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const ministry = await signedInClient(state.ministry);
 
     const otherFolder = await ministry.from("documents").insert({
       application_id: state.applicationId!,
@@ -161,7 +162,7 @@ test.describe("permission boundaries", () => {
 
   test("one ministry cannot see another ministry's records", async () => {
     const state = loadRunState();
-    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const ministry = await signedInClient(state.ministry);
 
     const { data: applications } = await ministry
       .from("applications")
@@ -178,7 +179,7 @@ test.describe("permission boundaries", () => {
 
   test("a donor cannot read applications or answers", async () => {
     const state = loadRunState();
-    const donor = await signedInClient(state.donor.email, state.donor.password);
+    const donor = await signedInClient(state.donor);
 
     const { data: applications } = await donor.from("applications").select("id");
     expect(applications ?? []).toHaveLength(0);
@@ -189,7 +190,7 @@ test.describe("permission boundaries", () => {
 
   test("a reviewer cannot write a donor brief directly", async () => {
     const state = loadRunState();
-    const reviewer = await signedInClient(state.reviewer.email, state.reviewer.password);
+    const reviewer = await signedInClient(state.reviewer);
 
     const forged = await reviewer.from("donor_briefs").insert({
       application_id: state.applicationId!,
@@ -206,9 +207,10 @@ test.describe("permission boundaries", () => {
     expect(count ?? 0).toBe(0);
   });
 
-  test("only SAVE staff read an assessment's flags, scores and checks", async () => {
+  test("no ministry or donor reads an assessment's flags, scores and checks", async () => {
     // The flag a Yes to a risk question raises is internal (M-4), and these
-    // rows carry reviewers' notes. The ministry sees what SAVE shares with it.
+    // rows carry reviewers' notes. The ministry sees what SAVE shares with it;
+    // staff read them on SAVE's own pages.
     const state = loadRunState();
     const admin = adminClient();
     const application = { application_id: state.applicationId! };
@@ -238,17 +240,12 @@ test.describe("permission boundaries", () => {
     ];
 
     try {
-      for (const [who, visible] of [
-        [state.author, 1],
-        [state.reviewer, 1],
-        [state.ministry, 0],
-        [state.donor, 0],
-      ] as const) {
-        const session = await signedInClient(who.email, who.password);
+      for (const who of [state.ministry, state.donor]) {
+        const session = await signedInClient(who);
 
         for (const [table, id] of rows) {
           const { data } = await session.from(table).select("id").eq("id", id);
-          expect(data ?? [], `${who.displayName} read ${table}`).toHaveLength(visible);
+          expect(data ?? [], `${who.displayName} read ${table}`).toHaveLength(0);
         }
       }
     } finally {
@@ -306,7 +303,7 @@ test.describe("permission boundaries", () => {
       expect(error).toBeNull();
 
       for (const who of [state.author, state.reviewer, state.ministry, state.donor]) {
-        const session = await signedInClient(who.email, who.password);
+        const session = await signedInClient(who);
         const table = () => session.from("voice_alignment_responses");
         const read = await table().select("id").eq("id", stored!.id);
         expect(read.data ?? [], `${who.displayName} read it`).toHaveLength(0);
@@ -420,85 +417,67 @@ test.describe("permission boundaries", () => {
     expect(stored?.status).toBe("pending");
   });
 
-  test("server endpoints refuse anonymous callers and ministries", async ({
+  test("server endpoints refuse anonymous callers, ministries and donors", async ({
+    browser,
     page,
     request,
   }) => {
     const state = loadRunState();
-
-    const anonymousRun = await request.post(`/api/vetting/${state.applicationId}/run`);
-    expect(anonymousRun.status()).toBe(401);
+    const admin = adminClient();
+    const stored = async () => {
+      const [application, notes, events] = await Promise.all([
+        admin.from("applications").select("*").eq("id", state.applicationId!).single(),
+        admin.from("reviewer_notes").select("id").eq("application_id", state.applicationId!),
+        admin.from("staff_audit_events").select("id").eq("application_id", state.applicationId!),
+      ]);
+      return [application.data, notes.data, events.data];
+    };
+    const before = await stored();
 
     const forgedToken = await request.post(`/api/vetting/${state.applicationId}/run`, {
       headers: { "x-save-background-token": "0".repeat(64) },
     });
     expect(forgedToken.status()).toBe(401);
 
-    const anonymousSummary = await request.post(
-      `/api/applications/${state.applicationId}/ai-summary`,
-    );
-    expect(anonymousSummary.status()).toBe(401);
-
-    const anonymousBrief = await request.post("/api/brief", {
-      data: { application_id: state.applicationId },
-    });
-    expect(anonymousBrief.status()).toBe(401);
-
-    for (const removed of ["/api/score", "/api/scoring"]) {
+    for (const removed of ["/api/score", "/api/scoring", "/api/profile/display-name"]) {
       const response = await request.post(removed, { data: {} });
       expect(response.status(), removed).toBe(404);
     }
 
-    // Staff routes refuse before they read the request: 401 without a
+    // Every staff route refuses before it reads the request: 401 without a
     // session, 403 for a session that is not staff, never a 400.
-    const staffRoutes = [
-      `/api/applications/${state.applicationId}/notes`,
-      `/api/applications/${state.applicationId}/inquiry-decision`,
-      `/api/applications/${state.applicationId}/status`,
-      `/api/applications/${state.applicationId}/scores/override`,
-      `/api/applications/${state.applicationId}/voice-alignment/requests`,
-      `/api/organizations/${state.organizationId}/library-visibility`,
-      "/api/profile/display-name",
-    ];
-
-    for (const path of staffRoutes) {
-      const response = await request.post(path, { data: {} });
-      expect(response.status(), path).toBe(401);
-      expect(await response.json(), path).toEqual({ error: "Unauthorized" });
-    }
-
-    // A ministry session is a real session, but not a staff one.
-    await signIn(page, state.ministry, "/portal");
-    const ministryRun = await page.request.post(
-      `/api/vetting/${state.applicationId}/run`,
-    );
-    expect(ministryRun.status()).toBe(403);
-
-    const ministryApprove = await page.request.post("/api/brief/approve", {
-      data: { application_id: state.applicationId, approve: true },
-    });
-    expect(ministryApprove.status()).toBe(403);
-
-    for (const path of staffRoutes) {
-      const response = await page.request.post(path, {
-        data: { action: "approve", note: "set by the ministry", visible: true },
+    const routes = staffRoutes(state.applicationId!, state.organizationId!);
+    expect(routes.length).toBeGreaterThan(20);
+    const call = (caller: APIRequestContext, method: string, url: string) =>
+      caller.fetch(url, {
+        data:
+          method === "GET"
+            ? undefined
+            : { action: "approve", note: "set from outside SAVE", visible: true },
+        maxRedirects: 0,
+        method,
       });
-      expect(response.status(), path).toBe(403);
+
+    for (const { method, url } of routes) {
+      const response = await call(request, method, url);
+      expect(response.status(), `${method} ${url}`).toBe(401);
+      expect(await response.json(), url).toEqual({ error: "Unauthorized" });
     }
 
-    // Nothing the ministry sent was acted on.
-    const admin = adminClient();
-    const { data: application } = await admin
-      .from("applications")
-      .select("status")
-      .eq("id", state.applicationId!)
-      .single();
-    expect(application?.status).toBe("inquiry_submitted");
-    const { count: notes } = await admin
-      .from("reviewer_notes")
-      .select("id", { count: "exact", head: true })
-      .eq("application_id", state.applicationId!);
-    expect(notes ?? 0).toBe(0);
+    // A ministry and a donor hold real sessions, but not staff ones.
+    await signIn(page, state.ministry, "/portal");
+    const donor = await browser.newContext();
+    await signIn(await donor.newPage(), state.donor, "/donors");
+    for (const caller of [page.request, donor.request]) {
+      for (const { method, url } of routes) {
+        const response = await call(caller, method, url);
+        expect(response.status(), `${method} ${url}`).toBe(403);
+      }
+    }
+    await donor.close();
+
+    // Nothing any of them sent was acted on.
+    expect(await stored()).toEqual(before);
   });
 
   test("staff cannot switch into a ministry's portal", async ({

@@ -113,19 +113,13 @@ test.describe.serial("inquiry approval and Complete Application", () => {
       )
       .toBe("inquiry_approved");
 
-    // The decision updates the status first and records its event second, so
-    // wait for the event rather than read it the moment the status changes.
-    const eventKinds = async () =>
-      (
-        (
-          await admin
-            .from("inquiry_events")
-            .select("kind")
-            .eq("application_id", state.applicationId!)
-        ).data ?? []
-      ).map((event) => event.kind);
-    await expect.poll(eventKinds, { timeout: 20_000 }).toContain("approved");
-    expect(await eventKinds()).toContain("submitted");
+    // The decision and its event are saved together.
+    const { data: events } = await admin
+      .from("inquiry_events")
+      .select("kind")
+      .eq("application_id", state.applicationId!)
+      .order("created_at");
+    expect(events?.map((event) => event.kind)).toEqual(["submitted", "approved"]);
   });
 
   test("the ministry completes and submits the Complete Application", async ({
@@ -188,7 +182,7 @@ test.describe.serial("inquiry approval and Complete Application", () => {
   test("a document SAVE holds cannot be replaced, before or after review", async () => {
     const state = loadRunState();
     const admin = adminClient();
-    const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+    const ministry = await signedInClient(state.ministry);
     const bucket = "ministry-documents";
 
     const { data: document } = await admin
@@ -364,8 +358,21 @@ test.describe.serial("inquiry approval and Complete Application", () => {
         )
         .toEqual([true, true]);
 
-      // ...and the evidence the earlier run recorded is still on file.
+      // ...and the evidence the earlier run recorded is still on file, with
+      // the history saying which checks kept it.
       expect(await searchEvidence()).toEqual(evidenceBefore);
+      const { data: evaluation } = await admin
+        .from("staff_audit_events")
+        .select("actor_id, details")
+        .eq("application_id", applicationId)
+        .eq("action", "evaluation_recorded")
+        .order("occurred_at", { ascending: false })
+        .limit(1)
+        .single();
+      expect(evaluation?.actor_id).toBe(state.author.userId);
+      expect(evaluation?.details.incomplete).toEqual(
+        expect.arrayContaining(["ecfa_search", "news_search"]),
+      );
     } finally {
       await resetMockOpenAI();
     }
@@ -414,15 +421,13 @@ test.describe.serial("inquiry approval and Complete Application", () => {
     await page.goto(`/applications/${applicationId}`);
     await expect(page.getByText("Evaluation did not finish")).toBeVisible();
 
-    await page.getByRole("button", { name: "Run assessment pipeline" }).click();
-    await expect(page.getByText(/Running in the background/)).toBeVisible();
-    await expect
-      .poll(status, { timeout: 60_000, intervals: [2_000] })
-      .not.toBe("vetting_submitted");
-
-    await page.reload();
-    await expect(page.getByRole("button", { name: "Run assessment pipeline" })).toBeVisible();
+    // The page waits for the run, then shows what it found.
+    const run = page.getByRole("button", { name: "Run assessment pipeline" });
+    await run.click();
+    await expect(page.getByRole("button", { name: "Running…" })).toBeDisabled();
+    await expect(run).toBeEnabled({ timeout: 60_000 });
     await expect(page.getByText("Evaluation did not finish")).toHaveCount(0);
+    expect(await status()).not.toBe("vetting_submitted");
 
     await page.goto("/dashboard");
     await expect(row).toBeVisible();

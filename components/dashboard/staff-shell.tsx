@@ -1,10 +1,9 @@
 import { Fraunces, Inter } from "next/font/google";
 import type { ReactNode } from "react";
 
-import { DisplayNamePrompt } from "@/components/dashboard/display-name-prompt";
+import { Btn, Callout } from "@/components/save/primitives";
 import { AppShell, type NavGroup } from "@/components/save/shell";
-import { createClient } from "@/lib/supabase/server";
-import type { Profile } from "@/lib/supabase/types";
+import { getAuthenticators, getSignedInProfile } from "@/lib/staff-session";
 
 /**
  * Authenticated SAVE staff shell — the approved design system (AppShell) wired
@@ -25,7 +24,7 @@ const saveSans = Inter({
   variable: "--font-save-sans",
 });
 
-export type StaffNavKey = "queue";
+export type StaffNavKey = "queue" | "security" | "staff";
 
 function QueueIcon() {
   return (
@@ -53,7 +52,39 @@ function QueueIcon() {
   );
 }
 
-function staffNavGroups(active: StaffNavKey): NavGroup[] {
+function PeopleIcon() {
+  return (
+    <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
+      <circle cx="6" cy="5.2" fill="currentColor" r="2.4" />
+      <path
+        d="M1.6 13c.3-2.6 2-4.1 4.4-4.1s4.1 1.5 4.4 4.1H1.6Z"
+        fill="currentColor"
+      />
+      <circle cx="11.6" cy="6" fill="currentColor" opacity="0.5" r="1.8" />
+      <path
+        d="M11.7 13h2.8c-.2-2-1.4-3.3-3.2-3.5.5.9.6 2.1.4 3.5Z"
+        fill="currentColor"
+        opacity="0.5"
+      />
+    </svg>
+  );
+}
+
+function KeyIcon() {
+  return (
+    <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
+      <circle cx="5.4" cy="8" r="2.9" stroke="currentColor" strokeWidth="1.6" />
+      <path
+        d="M8.4 8h5.8m-2.4 0v2.6"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeWidth="1.6"
+      />
+    </svg>
+  );
+}
+
+function staffNavGroups(active: StaffNavKey, isAdmin: boolean): NavGroup[] {
   return [
     {
       label: "Assessments",
@@ -66,7 +97,37 @@ function staffNavGroups(active: StaffNavKey): NavGroup[] {
         },
       ],
     },
+    {
+      label: "Accounts",
+      items: [
+        ...(isAdmin
+          ? [
+              {
+                active: active === "staff",
+                href: "/admin/staff",
+                icon: <PeopleIcon />,
+                label: "Staff",
+              },
+            ]
+          : []),
+        {
+          active: active === "security",
+          href: "/dashboard/security",
+          icon: <KeyIcon />,
+          label: "Sign-in security",
+        },
+      ],
+    },
   ];
+}
+
+/** The staff design language, for pages with and without the navigation. */
+export function StaffRoot({ children }: { children: ReactNode }) {
+  return (
+    <div className={`${saveDisplay.variable} ${saveSans.variable} save-root`}>
+      {children}
+    </div>
+  );
 }
 
 export async function StaffShell({
@@ -78,31 +139,16 @@ export async function StaffShell({
   children: ReactNode;
   topBar?: ReactNode;
 }) {
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  let role: Profile["role"] | null = null;
-  let displayName: string | null = null;
-  if (user) {
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role, display_name")
-      .eq("id", user.id)
-      .maybeSingle();
-    const resolved = profile as Pick<
-      Profile,
-      "display_name" | "role"
-    > | null;
-    role = resolved?.role ?? null;
-    displayName = resolved?.display_name?.trim() || null;
-  }
+  const signedIn = await getSignedInProfile();
+  const role = signedIn?.profile?.role ?? null;
 
   const account = {
     // The name a colleague recognises, falling back to the email rather than to
     // something invented.
-    name: displayName ?? user?.email ?? "SAVE Staff",
+    name:
+      signedIn?.profile?.display_name?.trim() ||
+      signedIn?.user.email ||
+      "SAVE Staff",
     role:
       role === "admin"
         ? "SAVE Admin"
@@ -112,17 +158,37 @@ export async function StaffShell({
   };
 
   return (
-    <div className={`${saveDisplay.variable} ${saveSans.variable} save-root`}>
+    <StaffRoot>
       <AppShell
         account={account}
-        groups={staffNavGroups(active)}
+        groups={staffNavGroups(active, role === "admin")}
         homeHref="/dashboard"
         persona="staff"
         topBar={topBar}
       >
-        {role && !displayName ? <DisplayNamePrompt /> : null}
+        {active !== "security" &&
+        signedIn &&
+        getAuthenticators(signedIn.user).length === 1 ? (
+          <Callout
+            className="mb-6"
+            title="Add a second authenticator"
+            tone="brass"
+          >
+            <p>
+              If you lose your only one, you cannot sign in until it is reset.
+            </p>
+            <Btn
+              className="mt-2.5"
+              href="/dashboard/security"
+              size="sm"
+              variant="secondary"
+            >
+              Add one on another device
+            </Btn>
+          </Callout>
+        ) : null}
         {children}
       </AppShell>
-    </div>
+    </StaffRoot>
   );
 }

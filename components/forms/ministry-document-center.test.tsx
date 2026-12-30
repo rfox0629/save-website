@@ -45,6 +45,7 @@ async function uploadOnce(name: string) {
       applicationId="app-1"
       documents={[]}
       organizationId="org-1"
+      uploadsClosed={false}
       userId="ministry-user-1"
     />,
   );
@@ -84,4 +85,19 @@ describe("uploading from the document center", () => {
       storage_path: first,
     });
   });
+});
+
+it("offers no upload once SAVE has recorded its decision (M-11)", () => {
+  const { container } = render(
+    <MinistryDocumentCenter
+      applicationId="app-1"
+      documents={[]}
+      organizationId="org-1"
+      uploadsClosed
+      userId="ministry-user-1"
+    />,
+  );
+
+  expect(container.querySelector('input[type="file"]')).toBeNull();
+  expect(screen.queryByRole("button", { name: "Upload document" })).toBeNull();
 });

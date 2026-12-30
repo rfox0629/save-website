@@ -1,17 +1,15 @@
 import "server-only";
 
-import { revalidatePath } from "next/cache";
-
 import { ForbiddenError } from "@/lib/access-error";
-import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
-import { canRecordDecision } from "@/lib/brief-review";
-import { requireClearDeclaration } from "@/lib/declarations";
+import { changeAssessment } from "@/lib/assessment-change";
+import { toActorIdentity } from "@/lib/attribution";
+import { toShownApproval } from "@/lib/brief-review";
+import { takeDeclaration } from "@/lib/declarations";
 import { assertSaveDecision } from "@/lib/decision-shared";
 import { requireReviewerMutationAccess } from "@/lib/review";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export * from "@/lib/decision-shared";
-import type { DonorBrief } from "@/lib/supabase/types";
 
 /**
  * SAVE's formal assessment decision.
@@ -24,10 +22,14 @@ import type { DonorBrief } from "@/lib/supabase/types";
  * `decision_notes` reaches the ministry — the portal shows it as the
  * explanation when an application is declined — so it is written for the
  * ministry to read. Internal reasoning belongs in a reviewer note, not here.
+ *
+ * It waits for the second reviewer's approval of the Brief as it stands, and
+ * closes evidence collection (decision M-11).
  */
-
 export async function recordSaveDecision(params: {
   applicationId: string;
+  /** The approval of the Brief the administrator was shown. */
+  approvedAt?: unknown;
   declaration?: unknown;
   decision: unknown;
   notes: unknown;
@@ -51,68 +53,56 @@ export async function recordSaveDecision(params: {
   }
 
   const admin = createAdminClient();
-  const db = admin;
-
-  const { data } = await admin
-    .from("donor_briefs")
-    .select("approved_at, approved_version_id, review_outcome")
-    .eq("application_id", params.applicationId)
-    .order("generated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  const gate = canRecordDecision(
-    data as Pick<DonorBrief, "approved_at" | "review_outcome"> | null,
-  );
-
-  if (!gate.allowed) {
-    throw new Error(
-      gate.reason ?? "This application is not ready for a decision.",
-    );
-  }
-
-  const { data: applicationRow } = await admin
-    .from("applications")
-    .select("status")
-    .eq("id", params.applicationId)
-    .maybeSingle();
 
   // The assessment lead declares any conflict of interest before recording
-  // SAVE's decision, every time; the record names the approved version.
-  await requireClearDeclaration({
+  // SAVE's decision, every time.
+  const declaration = await takeDeclaration({
     admin,
     applicationId: params.applicationId,
-    applicationStatus:
-      (applicationRow as { status: string | null } | null)?.status ?? null,
-    briefVersionId:
-      (data as { approved_version_id: string | null } | null)
-        ?.approved_version_id ?? null,
     declaration: params.declaration,
-    everyTime: true,
     profile,
+    required: true,
     role: "assessment_lead",
     stage: "formal_decision",
     user,
   });
 
-  const { error } = await db
-    .from("applications")
-    .update({
-      decision,
-      decision_date: new Date().toISOString(),
-      decision_made_by: user.id,
-      decision_notes: notes,
-      // The status follows the decision rather than standing in for it.
-      status: decision,
-      ...buildActorSnapshot("decision", toActorIdentity(user, profile)),
-    })
-    .eq("id", params.applicationId);
+  await changeAssessment(admin, params.applicationId, () => ({
+    call: (plan) =>
+      admin.rpc("assessment_decide", {
+        p_actor: toActorIdentity(user, profile),
+        p_application_id: params.applicationId,
+        p_approved_at: toShownApproval(params.approvedAt),
+        p_decision: decision,
+        p_declaration: declaration,
+        p_notes: notes,
+        p_plan: plan,
+      }),
+  }));
+}
 
-  if (error) {
-    throw new Error(error.message);
-  }
+/**
+ * Reopens document uploads after a decision, or closes them again (decision
+ * M-11). Reopening withdraws the approval and unpublishes the Brief: what SAVE
+ * stands behind is under review again. The earlier decision, the version it
+ * rested on and every document stay exactly as they were.
+ */
+export async function setEvidenceCollection(params: {
+  applicationId: string;
+  open: boolean;
+  reason: unknown;
+}) {
+  const { profile, user } = await requireReviewerMutationAccess();
+  const admin = createAdminClient();
 
-  revalidatePath("/dashboard");
-  revalidatePath(`/applications/${params.applicationId}`);
-  revalidatePath(`/applications/${params.applicationId}/brief`);
+  await changeAssessment(admin, params.applicationId, () => ({
+    call: (plan) =>
+      admin.rpc("evidence_collection_set", {
+        p_actor: toActorIdentity(user, profile),
+        p_application_id: params.applicationId,
+        p_open: params.open,
+        p_plan: plan,
+        p_reason: typeof params.reason === "string" ? params.reason : "",
+      }),
+  }));
 }

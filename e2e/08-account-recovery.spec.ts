@@ -4,6 +4,7 @@ import { expect, test, type Browser } from "@playwright/test";
 
 import { adminClient } from "./support/env";
 import { loadRunState } from "./support/identities";
+import { emailedLinkFor } from "./support/mail";
 import { signIn } from "./support/ui";
 
 /**
@@ -13,43 +14,14 @@ import { signIn } from "./support/ui";
  * whether or not an account exists, and the reset page refuses a browser the
  * link did not sign in.
  *
- * The reset email is read from the local stack's mail catcher (Mailpit), so
- * `supabase start` must not exclude it.
+ * The reset email is read from the local stack's mail catcher.
  */
 test.describe.configure({ mode: "serial" });
-
-const MAILPIT = process.env.E2E_MAILPIT_URL ?? "http://127.0.0.1:54324";
 
 const NO_ACCOUNT_ANSWER = "If an account uses that email, a reset link is on its way.";
 
 function newPassword() {
   return `E2e-${randomBytes(12).toString("base64url")}`;
-}
-
-type MailpitSummary = { ID: string; To: { Address: string }[] };
-
-/** The reset link from the newest email to `email`, waiting for it to arrive. */
-async function resetLinkFor(email: string) {
-  const deadline = Date.now() + 20_000;
-  while (Date.now() < deadline) {
-    const response = await fetch(`${MAILPIT}/api/v1/messages?limit=50`);
-    expect(response.ok, "Mailpit is reachable (do not exclude it from supabase start)").toBe(true);
-    const { messages } = (await response.json()) as { messages: MailpitSummary[] };
-    const message = messages.find((item) =>
-      item.To.some((to) => to.Address.toLowerCase() === email.toLowerCase()),
-    );
-    if (message) {
-      const full = (await (await fetch(`${MAILPIT}/api/v1/message/${message.ID}`)).json()) as {
-        HTML: string;
-        Text: string;
-      };
-      const href = /href="([^"]*verify[^"]*)"/.exec(full.HTML)?.[1] ?? /(https?:\/\/\S*verify\S*)/.exec(full.Text)?.[1];
-      expect(href, "the email carries a reset link").toBeTruthy();
-      return href!.replace(/&amp;/g, "&");
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  throw new Error(`No reset email reached ${email}`);
 }
 
 async function freshPage(browser: Browser) {
@@ -113,7 +85,7 @@ test("a reset link, opened where it was requested, sets a new password", async (
   await expect(page.getByRole("status")).toContainText(NO_ACCOUNT_ANSWER);
 
   // Another browser cannot use the link: the reset page offers a new one.
-  const link = await resetLinkFor(identity.email);
+  const link = await emailedLinkFor(identity.email, /reset/i);
   const other = await freshPage(browser);
   await other.page.goto("/reset-password");
   await expect(other.page.getByText("This reset link is invalid or has expired")).toBeVisible();

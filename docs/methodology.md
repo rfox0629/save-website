@@ -19,10 +19,10 @@ Approved by the founder on December 11, 2026, unless noted otherwise.
 | # | Decision | Implemented |
 |---|---|---|
 | P-1 | Positioning as above | Phase 1b: public copy, `/methodology` |
-| P-2 | AI assists; qualified humans decide. AI output is labelled and is never an approval, an official recommendation or a publication | Phase 1b labels; Phase 2: the Complete Application and the SAVE Brief say where AI helps and that reviewers decide; Phase 3 reviewer confirmation of the Voice Alignment status |
+| P-2 | AI assists; qualified humans decide. AI output is labelled and is never an approval, an official recommendation or a publication | Phase 1b labels; Phase 2: the Complete Application and the SAVE Brief say where AI helps and that reviewers decide; Phase 3: the AI only suggests a Voice Alignment status, and a reviewer confirms it (`voice_alignment_confirm_status`) |
 | P-3 | Publish the methodology, scoring framework, levels, process, approval rules, reassessment and limitations; keep evidence confidential | Phase 1b: `/methodology` |
 | M-1 | Four levels only: Strongly Recommended, Recommended, Recommended with Conditions, Not Recommended. The SAVE tier is retired from donor views | Phase 1a (PR #71) |
-| M-2 | One threshold implementation: 85–100, 70 to below 85, 55 to below 70, below 55. A score informs and never replaces judgement; a departure from the score-indicated level is justified and independently approved | Phase 1a: `lib/recommendation-thresholds.ts`; Phase 3: departures |
+| M-2 | One threshold implementation: 85–100, 70 to below 85, 55 to below 70, below 55. A score informs and never replaces judgement; a departure from the score-indicated level is justified and independently approved | Phase 1a: `lib/recommendation-thresholds.ts`; Phase 3: departures and overrides (below) |
 | M-3 | Donors see approved content only | PRs #67–#69 |
 | M-12 | Hybrid access: an approved public summary without an account, the full Brief for registered donors | Phase 4 |
 | M-5 | Valid 12 months, then 90 days marked Review Due, then withdrawn until reassessed and approved. Material adverse findings trigger an early review | Phase 4 |
@@ -33,10 +33,10 @@ Approved by the founder on December 11, 2026, unless noted otherwise.
 | M-8 | A shorter Complete Application, from a full crosswalk of the existing questions (below) | Phase 2: `lib/vetting.ts`, `components/forms/vetting-form.tsx` |
 | M-10 | Add "Missionary Sending and Support" as a focus (descriptive) | Phase 2: `lib/inquiry.ts` |
 | F-3 | ECFA: current, former or never a member; ask about a lapse only for current and former members | Phase 2: `ecfa_status` in `lib/vetting.ts` |
-| M-11 | Uploads close at the decision; an authorised reviewer may reopen them, with an audited reason | Phase 3 |
+| M-11 | Uploads close at the decision; an authorised reviewer may reopen them, with an audited reason | Phase 3: `evidence_collection_set` (below) |
 | M-9 | Five stages, used everywhere (below) | Phase 1b: `lib/assessment-stages.ts` |
 | E-1 | Four evidence classes: self-reported, documented, Voice Alignment, reviewer finding | Phase 1b: `lib/evidence-classes.ts` |
-| B4 | Strongly Recommended needs completed time with leadership (or a documented exception) | Earlier decision; enforced at approval in Phase 3 |
+| B4 | Strongly Recommended needs completed time with leadership (or a documented exception) | Earlier decision; Phase 3: `check_approval_rules`, at approval |
 | F-4 to F-7 | One Brief layout, External Signals wording, no flag count for donors, version history | Earlier decisions; live |
 
 ## The five stages (M-9)
@@ -71,6 +71,74 @@ The scoring engine (`lib/scoring`) is mechanical and unchanged by these
 decisions: no weights, inputs or factors were added or removed. The score
 indicates a level through `lib/recommendation-thresholds.ts`; the official
 level is the one in the approved SAVE Brief.
+
+## How an assessment changes (Phase 3)
+
+Every change to an assessment is one database function, called through
+`lib/assessment-change.ts`. It takes a lock on the application, checks who is
+asking, saves the change, records the Brief version it produces, withdraws the
+approval and publication it makes out of date, and writes its history entry:
+all of it, or none of it. Donors read the approved Brief or nothing.
+
+**What withdraws an approval.** A score override, a changed or added external
+check, a resolved risk flag, a new evaluation, an exception to in-person time,
+reopened evidence, and time with leadership that found something new always do.
+So do confirming another Voice Alignment status, moving the application back to
+the inquiry, and a conflict of interest declared by someone who had worked on
+the assessment. Anything else does when it changes what donors read. An internal note, a new AI summary or a new AI
+synthesis changes nothing a Brief rests on, so it does not (F-7).
+
+**Overrides (M-2).** A score override needs a written reason. The score it
+replaces is kept, and every override is in the history. The weights and the
+thresholds are the same for an overridden score.
+
+**Departing from the score (M-2).** The score indicates a level; the author
+chooses one. When they differ, or there is no valid score, the author explains
+why in the Brief's Recommendation rationale (20 characters or more). The second
+reviewer sees both levels and approves the reasons with the Brief, and donors
+read them. After a hard stop every level but Not Recommended is a departure.
+
+**Strongly Recommended (B4)** cannot be approved without completed in-person
+time with leadership, or an administrator's documented exception, which stays
+in the history.
+
+**Voice Alignment (P-2).** The status the AI suggests is shown to staff as a
+suggestion. A reviewer reads the synthesis and confirms a status, with a reason
+when it is not the suggested one. A Brief that includes Voice Alignment cannot
+be approved until the status of the latest synthesis is confirmed. A
+disagreement is something to discuss, not evidence of wrongdoing (M-6).
+
+**Independent approval (B3).** Everyone who has changed a Brief's wording is one
+of its authors and cannot approve it. Neither can the reviewer who overrode the
+score it rests on: that would be approving their own departure from the score.
+The second reviewer sees each override, who made it and why. The decision and
+the publication each name the approval they rest on, and are refused if the
+Brief has been approved again since the page was opened.
+
+**Evidence collection (M-11).** Once SAVE has recorded its decision, a ministry
+can add no document: not on the page, not through the database, not in file
+storage. A reviewer without a conflict can reopen uploads with a reason, which
+withdraws approval and unpublishes the Brief. Documents already reviewed cannot
+be replaced or removed, and later ones are marked as added after the decision.
+A new decision, or a reviewer with a reason, closes uploads again. Until the
+decision a ministry can still add documents: one added after the approval has
+to be reviewed before SAVE decides.
+
+**Conflicts of interest.** Whoever declares a disqualifying conflict on an
+assessment can no longer change it, except to hand it to a colleague, withdraw
+an approval or take a Brief down. Individual Voice Alignment answers are shown
+only to staff who have declared none. Opening them, or a ministry's
+document, is recorded.
+
+**History.** `staff_audit_events` holds who did what, when and why.
+`assessment_record_history` keeps the record as it was before each change,
+including the answers and organization details a ministry submitted before a
+reopened inquiry changed them. The database refuses to edit or delete either.
+
+**External checks.** A lookup that fails keeps the evidence SAVE already had,
+and a result a reviewer recorded is never replaced by a new run. A website that
+does not answer SAVE's server is a check not performed, for a reviewer to do by
+hand. Only a site that answers that the page is gone is a concern.
 
 ## Application crosswalk (M-8)
 
@@ -123,14 +191,13 @@ period. Voice Alignment asks the board question above.
   recorded or not, with any document received, and the decision panel names
   those still open. They inform the reviewer; they do not block a decision.
 - **Board answers stay confidential.** Only staff with a clear
-  conflict-of-interest declaration on that assessment see an individual
-  answer; everyone else on staff sees how many were received. They are not
-  scored, sent to AI, or shown to the ministry or donors.
+  conflict-of-interest declaration on that assessment can open an individual
+  answer, and each opening is recorded; everyone else on staff sees how many
+  were received. They are not scored, sent to AI, or shown to the ministry or
+  donors.
 
 ## Published ahead of enforcement
 
-`/methodology` states the approved rules. These parts are policy today and are
-enforced by the product in later phases, all before any Brief is published:
-the written, approved reason for departing from the score-indicated level and
-the time-with-leadership rule (Phase 3), and the twelve-month validity, Review
-Due and withdrawal dates (Phase 4).
+`/methodology` states the approved rules. The twelve-month validity, Review Due
+and withdrawal dates (M-5) are policy today. The product enforces them from
+Phase 4, before any Brief is published.

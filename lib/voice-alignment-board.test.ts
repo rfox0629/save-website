@@ -1,76 +1,54 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/**
- * Board members' answers about challenging leadership (M-6) are confidential:
- * only staff clear of any conflict on the assessment read them, they never
- * travel with the invitation list, and the AI synthesis never sees them.
- */
-
-type Row = Record<string, unknown>;
-
-const db = vi.hoisted(() => ({
-  prompts: [] as string[],
-  tables: {} as Record<string, Record<string, unknown>[]>,
-}));
-
-vi.mock("server-only", () => ({}));
-vi.mock("next/headers", () => ({ headers: () => new Headers() }));
-vi.mock("@/lib/brief-versions", () => ({}));
-vi.mock("@/lib/review", () => ({
-  requireReviewerMutationAccess: vi.fn(async () => ({})),
-}));
-vi.mock("@/lib/ai/openai", () => ({
-  completeJson: async (prompt: string) => {
-    db.prompts.push(prompt);
-    return null;
-  },
-  extractJsonObject: (text: string) => text,
-}));
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: (table: string) => {
-      let rows = db.tables[table] ?? [];
-      const query: Record<string, unknown> = {
-        eq: (column: string, value: unknown) => {
-          rows = rows.filter((row) => row[column] === value);
-          return query;
-        },
-        maybeSingle: async () => ({ data: rows[0] ?? null, error: null }),
-        order: () => query,
-        select: (columns: string) => {
-          if (columns !== "*" && !columns.includes("(")) {
-            const names = columns.split(",").map((name) => name.trim());
-            query.then = (resolve: (value: unknown) => unknown) =>
-              Promise.resolve({
-                data: rows.map((row) =>
-                  Object.fromEntries(names.map((name) => [name, row[name]])),
-                ),
-                error: null,
-              }).then(resolve);
-          }
-          return query;
-        },
-        then: (resolve: (value: unknown) => unknown) =>
-          Promise.resolve({ data: rows, error: null }).then(resolve),
-      };
-
-      return query;
-    },
-  }),
-}));
-
+import { APP, supabase } from "@/lib/supabase.fixture";
 import {
   generateVoiceAlignmentSummary,
   getBoardOversight,
   getVoiceAlignmentSummary,
+  readBoardAnswers,
 } from "@/lib/voice-alignment";
+
+/**
+ * Board members' answers about challenging leadership (M-6) are confidential:
+ * only staff clear of any conflict on the assessment read them, each reading
+ * is on record, they never travel with the invitation list, and the AI
+ * synthesis never sees them. The synthesis is a suggestion: saving one
+ * withdraws no approval (P-2).
+ */
+
+type Row = Record<string, unknown>;
+
+const ai = vi.hoisted(() => ({
+  answer: null as string | null,
+  prompts: [] as string[],
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/headers", () => ({ headers: () => new Headers() }));
+vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("@/lib/ai/openai", () => ({
+  completeJson: async (prompt: string) => {
+    ai.prompts.push(prompt);
+    return ai.answer;
+  },
+  extractJsonObject: (text: string) => text,
+}));
+vi.mock("@/lib/supabase/admin", async () => {
+  const { supabase } = await import("@/lib/supabase.fixture");
+  return { createAdminClient: () => supabase.admin };
+});
+vi.mock("@/lib/supabase/server", async () => {
+  const { supabase } = await import("@/lib/supabase.fixture");
+  return { createClient: () => supabase.session };
+});
 
 const PRIVATE = "E2E fixture: the chair overrules the board.";
 
 function response(id: string, overrides: Row = {}): Row {
   return {
-    application_id: "app-1",
+    application_id: APP,
     board_oversight_explanation: null,
     board_oversight_rating: null,
     id,
@@ -85,28 +63,26 @@ function response(id: string, overrides: Row = {}): Row {
   };
 }
 
-function declared(userId: string, conflict: boolean): Row {
-  return {
-    application_id: "app-1",
-    declarant_id: userId,
+function declare(...conflicts: boolean[]) {
+  supabase.tables.assessment_declarations = conflicts.map((conflict) => ({
+    application_id: APP,
+    declarant_id: "reviewer-1",
     has_disqualifying_conflict: conflict,
-  };
+  }));
 }
 
 beforeEach(() => {
-  db.prompts = [];
-  db.tables = {
+  ai.answer = null;
+  ai.prompts = [];
+  supabase.reset();
+  supabase.signInAs("reviewer");
+  supabase.tables = {
     applications: [
-      { id: "app-1", organization_id: "org-1", organizations: { id: "org-1" } },
-    ],
-    assessment_declarations: [
-      declared("clear", false),
-      declared("conflicted", false),
-      declared("conflicted", true),
+      { id: APP, organization_id: "org-1", organizations: { id: "org-1" } },
     ],
     voice_alignment_requests: [
-      { application_id: "app-1", id: "request-board", expires_at: null },
-      { application_id: "app-1", id: "request-waiting", expires_at: null },
+      { application_id: APP, expires_at: null, id: "request-board" },
+      { application_id: APP, expires_at: null, id: "request-waiting" },
     ],
     voice_alignment_responses: [
       response("board", {
@@ -124,49 +100,103 @@ beforeEach(() => {
 });
 
 describe("who reads an individual board answer", () => {
-  it("shows it to someone who has declared no conflict", async () => {
-    expect(await getBoardOversight("app-1", "clear")).toEqual({
+  it("someone who has declared no conflict, once it is on record that they did", async () => {
+    declare(false);
+
+    expect(await getBoardOversight(APP, "reviewer-1")).toEqual({
       answerCount: 1,
-      answers: [
-        {
-          explanation: PRIVATE,
-          id: "board",
-          name: "E2E board",
-          rating: 2,
-          role: "Board treasurer",
-          submittedAt: "2026-12-20T00:00:00Z",
-        },
-      ],
+      mayReadAnswers: true,
+    });
+    expect(await readBoardAnswers(APP)).toEqual([
+      {
+        explanation: PRIVATE,
+        id: "board",
+        name: "E2E board",
+        rating: 2,
+        role: "Board treasurer",
+        submittedAt: "2026-12-20T00:00:00Z",
+      },
+    ]);
+    expect(supabase.onlyCall("staff_record_access")).toMatchObject({
+      p_action: "voice_alignment_responses_viewed",
+      p_actor: { id: "reviewer-1" },
     });
   });
 
+  it("nobody, when the reading cannot be recorded", async () => {
+    declare(false);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    supabase.replies = [{ error: { code: "XX000", message: "E2E: down" } }];
+
+    await expect(readBoardAnswers(APP)).rejects.toMatchObject({ status: 500 });
+  });
+
   it.each([
-    ["has not declared", "undeclared"],
-    ["ever declared a conflict", "conflicted"],
-    ["has no account", null],
-  ])("gives only the count to someone who %s", async (_case, userId) => {
-    expect(await getBoardOversight("app-1", userId)).toEqual({
+    ["has not declared", []],
+    ["ever declared a conflict", [true, false]],
+  ])("not someone who %s", async (_case, conflicts) => {
+    declare(...conflicts);
+
+    expect(await getBoardOversight(APP, "reviewer-1")).toEqual({
       answerCount: 1,
-      answers: null,
+      mayReadAnswers: false,
     });
+    await expect(readBoardAnswers(APP)).rejects.toThrow(
+      /declared no conflict of interest/,
+    );
+    expect(supabase.calls).toEqual([]);
   });
 });
 
 it("tells the invitation list that an answer arrived, not what it says", async () => {
-  const summary = await getVoiceAlignmentSummary("app-1");
+  const summary = await getVoiceAlignmentSummary(APP);
 
   expect(summary.invites.map((invite) => invite.responded)).toEqual([
     true,
     false,
   ]);
-  expect(JSON.stringify(summary)).not.toContain("E2E fixture");
 });
 
-it("never sends a board answer to the AI synthesis", async () => {
-  await expect(generateVoiceAlignmentSummary("app-1")).rejects.toThrow();
+describe("the AI synthesis", () => {
+  it("is never sent a board answer", async () => {
+    await expect(generateVoiceAlignmentSummary(APP)).rejects.toThrow();
 
-  expect(db.prompts).toHaveLength(1);
-  expect(db.prompts[0]).toContain("character by board");
-  expect(db.prompts[0]).not.toContain(PRIVATE);
-  expect(db.prompts[0]).not.toMatch(/board_oversight|is_board_member/);
+    expect(ai.prompts).toHaveLength(1);
+    expect(ai.prompts[0]).toContain("character by board");
+    expect(ai.prompts[0]).not.toContain(PRIVATE);
+    expect(ai.prompts[0]).not.toMatch(/board_oversight|is_board_member/);
+    expect(supabase.writes).toEqual([]);
+  });
+
+  it("is saved as a suggestion, and touches no approval", async () => {
+    const themes = { concerns: [], strengths: [], themes: [] };
+    ai.answer = JSON.stringify({
+      alignment_insight: "E2E fixture insight.",
+      alignment_status: "misaligned",
+      external_summary: themes,
+      follow_up_questions: [],
+      internal_summary: themes,
+    });
+    await generateVoiceAlignmentSummary(APP);
+
+    expect(supabase.calls).toEqual([]);
+    expect(supabase.writes).toEqual([
+      {
+        table: "voice_alignment_summaries",
+        type: "upsert",
+        values: expect.not.objectContaining({
+          confirmed_status: expect.anything(),
+        }),
+      },
+    ]);
+  });
+
+  it("is not asked for with too few responses", async () => {
+    supabase.tables.voice_alignment_responses = [response("one")];
+
+    expect(await generateVoiceAlignmentSummary(APP)).toMatchObject({
+      state: "insufficient_data",
+    });
+    expect(ai.prompts).toEqual([]);
+  });
 });

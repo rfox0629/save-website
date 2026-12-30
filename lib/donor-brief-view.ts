@@ -1,6 +1,5 @@
 import type { BriefDiligenceItem } from "@/lib/brief-diligence";
 import { getBriefRationale } from "@/lib/brief-shared";
-import type { ExternalCheck } from "@/lib/supabase/types";
 
 /**
  * The SAVE Brief as one document (founder decision F-4).
@@ -18,17 +17,6 @@ import type { ExternalCheck } from "@/lib/supabase/types";
  * Kept free of server-only imports so it can be unit tested and used by the
  * Brief editor's live preview.
  */
-
-export type DonorRelationalDiligence = {
-  exception: string | null;
-  met: boolean;
-};
-
-type VoiceAlignmentStatus =
-  | "aligned"
-  | "insufficient_data"
-  | "misaligned"
-  | "partially_aligned";
 
 function nonEmpty(items: string[] | null | undefined) {
   return (items ?? []).map((item) => item.trim()).filter(Boolean);
@@ -146,19 +134,19 @@ const DONOR_CHECKS: Array<{
 
 /**
  * A lookup that did not complete records why in its raw result. It was not
- * run, so it says nothing about the ministry.
+ * run, so it says nothing about the ministry. Once a reviewer has made the
+ * check by hand and recorded what they found, it has been performed.
  */
 const NOT_RUN_MARKERS = new Set(["manual_review", "not_configured"]);
 
-function checkWasNotRun(check: Pick<ExternalCheck, "raw_result">) {
-  const raw =
-    check.raw_result &&
-    typeof check.raw_result === "object" &&
-    !Array.isArray(check.raw_result)
-      ? (check.raw_result as Record<string, unknown>)
-      : null;
-
-  return typeof raw?.status === "string" && NOT_RUN_MARKERS.has(raw.status);
+export function checkWasNotRun(
+  check: Pick<BriefCheck, "raw_status" | "recorded_by_reviewer">,
+) {
+  return (
+    !check.recorded_by_reviewer &&
+    check.raw_status !== null &&
+    NOT_RUN_MARKERS.has(check.raw_status)
+  );
 }
 
 /**
@@ -220,17 +208,6 @@ export function hasPotentialConcern(rows: DonorCheckRow[]) {
 export const ABOUT_THIS_BRIEF =
   "Written by one SAVE reviewer and independently approved by a second. A Brief reflects what SAVE found as of the date above; it is guidance for donors, not a guarantee.";
 
-/**
- * Diligence lines that describe the approval itself or what follows it. They
- * cannot be part of what the reviewer approves (approving would change the
- * document being approved), and every Brief a donor can read is approved and
- * decided, so they are left out of the document.
- */
-const POST_APPROVAL_DILIGENCE = new Set([
-  "Approved by a second reviewer",
-  "Formal decision recorded",
-]);
-
 export type DonorBriefDocument = {
   /** Bumped if the document's shape changes, so old snapshots still render. */
   schemaVersion: 1;
@@ -271,17 +248,20 @@ export type BriefDocumentContent = {
   headline: string | null;
   include_voice_alignment: boolean;
   ministry_description: string | null;
-  rationale?: string | null;
+  /** The author's reasons for the level; a fixed sentence stands in for none. */
+  rationale: string | null;
   recommendation_level: string | null;
   voice_alignment_statement: string | null;
 };
 
-export type BriefCheck = Pick<
-  ExternalCheck,
-  "checked_at" | "raw_result" | "source" | "status"
-> & {
+export type BriefCheck = {
+  checked_at: string | null;
+  /** What the automated lookup said about itself, such as "not_configured". */
+  raw_status: string | null;
   /** False while the result is still the automated check's own. */
   recorded_by_reviewer: boolean;
+  source: string;
+  status: string | null;
 };
 
 /** What SAVE's record supplies around the author's words. */
@@ -294,15 +274,6 @@ export type BriefDocumentContext = {
     location: string;
     name: string;
   };
-  relationalDiligence: DonorRelationalDiligence | null;
-  /**
-   * The relational-diligence record and Voice Alignment status. They are
-   * material findings (a change withdraws approval, F-7) but no longer feed a
-   * donor-facing tier: the SAVE tier was retired by decision M-1. Decision B4
-   * (Strongly Recommended needs completed time with leadership) is enforced at
-   * approval, not derived here.
-   */
-  voiceAlignmentStatus: VoiceAlignmentStatus | null;
 };
 
 export function formatMonthYear(value: string | null | undefined) {
@@ -366,9 +337,10 @@ export function buildDonorBriefDocument(
       rows,
     },
     diligence: context.diligence
-      ? context.diligence
-          .filter((item) => !POST_APPROVAL_DILIGENCE.has(item.label))
-          .map((item) => ({ done: item.done, label: item.label }))
+      ? context.diligence.map((item) => ({
+          done: item.done,
+          label: item.label,
+        }))
       : null,
     about: ABOUT_THIS_BRIEF,
   };

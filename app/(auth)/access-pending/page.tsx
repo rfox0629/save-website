@@ -17,16 +17,17 @@ export default async function AccessPendingPage() {
     redirect("/login");
   }
 
-  const { data: profile } = await supabase
+  const { data } = await supabase
     .from("profiles")
-    .select("role")
+    .select("role, deactivated_at")
     .eq("id", user.id)
     .maybeSingle();
-  const role = (profile as Pick<Profile, "role"> | null)?.role ?? null;
+  const profile = data as Pick<Profile, "deactivated_at" | "role"> | null;
+  const isClosed = Boolean(profile?.deactivated_at);
 
   // Access has been granted since they landed here — move them along.
-  if (role) {
-    redirect(getPathForRole(role));
+  if (profile?.role && !isClosed) {
+    redirect(getPathForRole(profile.role));
   }
 
   return (
@@ -65,24 +66,26 @@ export default async function AccessPendingPage() {
           className="mt-6 text-3xl leading-tight text-[#1A4480]"
           style={{ fontFamily: "var(--font-auth-serif)" }}
         >
-          SAVE access not yet assigned
+          {isClosed ? "SAVE access closed" : "SAVE access not yet assigned"}
         </h1>
 
         <p className="mt-4 text-[15px] leading-7 text-[#4F6357]">
           You&rsquo;re signed in as{" "}
-          <span className="font-semibold text-[#1A4480]">{user.email}</span>.
-          Your account is verified, but it doesn&rsquo;t have a SAVE role yet.
-          If you were invited to SAVE, you&rsquo;ll be able to continue once an
-          administrator assigns your role.
+          <span className="font-semibold text-[#1A4480]">{user.email}</span>.{" "}
+          {isClosed
+            ? "An administrator has closed this account's access to SAVE. The work you did stays on record under your name."
+            : "Your account is verified, but it doesn’t have a SAVE role yet. If you were invited to SAVE, you’ll be able to continue once an administrator assigns your role."}
         </p>
 
         <div className="mt-8 flex flex-col gap-3">
-          <Link
-            href="/access-pending"
-            className="inline-flex items-center justify-center rounded-full bg-[#1A4480] px-5 py-3 text-sm font-semibold text-[#FFFDF8] transition hover:bg-[#15386B]"
-          >
-            Check again
-          </Link>
+          {isClosed ? null : (
+            <Link
+              href="/access-pending"
+              className="inline-flex items-center justify-center rounded-full bg-[#1A4480] px-5 py-3 text-sm font-semibold text-[#FFFDF8] transition hover:bg-[#15386B]"
+            >
+              Check again
+            </Link>
+          )}
           <SignOutButton className="inline-flex items-center justify-center rounded-full border border-[#D8D1C3] px-5 py-3 text-sm font-semibold text-[#4F6357] transition hover:bg-[#EBE4D5] hover:text-[#1A4480]" />
         </div>
 

@@ -146,8 +146,6 @@ export function demonstrationBriefContext(
       location: getOrganizationLocation(preview.organization),
       name: preview.organization.legal_name,
     },
-    relationalDiligence: null,
-    voiceAlignmentStatus: null,
   };
 }
 
@@ -169,6 +167,7 @@ export function demonstrationBriefDocument(
     headline: brief.headline,
     include_voice_alignment: false,
     ministry_description: brief.ministry_description,
+    rationale: brief.rationale,
     recommendation_level: brief.recommendation_level,
     voice_alignment_statement: null,
   });

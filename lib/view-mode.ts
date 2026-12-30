@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 
-import { createClient } from "@/lib/supabase/server";
+import { getSignedInProfile } from "@/lib/staff-session";
 import type { Profile } from "@/lib/supabase/types";
 import {
   canUsePreviewMode,
@@ -27,12 +27,9 @@ function normalizeViewMode(value: string | null | undefined): ViewMode {
 }
 
 export async function getViewerContext(): Promise<ViewerContext> {
-  const supabase = createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const signedIn = await getSignedInProfile();
 
-  if (!user) {
+  if (!signedIn) {
     return {
       canPreview: false,
       currentViewMode: "admin",
@@ -43,22 +40,12 @@ export async function getViewerContext(): Promise<ViewerContext> {
     };
   }
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("organization_id, role, deactivated_at")
-    .eq("id", user.id)
-    .maybeSingle();
-  const resolvedProfile = profile as
-    | (Pick<Profile, "organization_id" | "role"> & {
-        deactivated_at?: string | null;
-      })
-    | null;
+  const { profile, staffStep, user } = signedIn;
   // A deactivated profile keeps its identity and loses every capability,
   // preview mode included (see lib/auth.ts getCurrentUserRole).
-  const realRole = resolvedProfile?.deactivated_at
-    ? null
-    : (resolvedProfile?.role ?? null);
-  const canPreview = canUsePreviewMode(realRole);
+  const realRole = profile?.deactivated_at ? null : (profile?.role ?? null);
+  // Staff look at the donor library only once they are fully signed in.
+  const canPreview = canUsePreviewMode(realRole) && !staffStep;
   const storedMode = normalizeViewMode(cookies().get(VIEW_MODE_COOKIE)?.value);
 
   return {
@@ -70,7 +57,7 @@ export async function getViewerContext(): Promise<ViewerContext> {
         : realRole === "ministry"
           ? "ministry"
           : "admin",
-    organizationId: resolvedProfile?.organization_id ?? null,
+    organizationId: profile?.organization_id ?? null,
     realRole,
     userEmail: user.email ?? null,
     userId: user.id,

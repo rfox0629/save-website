@@ -14,5 +14,6 @@ export const config = {
     "/portal/:path*",
     "/donors/:path*",
     "/map/:path*",
+    "/staff-access",
   ],
 };

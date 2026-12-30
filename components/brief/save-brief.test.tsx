@@ -15,7 +15,7 @@ const document = buildDonorBriefDocument(
     checks: [
       {
         checked_at: "2026-11-20T00:00:00Z",
-        raw_result: {},
+        raw_status: null,
         recorded_by_reviewer: false,
         source: "irs_teos",
         status: "pass",
@@ -28,8 +28,6 @@ const document = buildDonorBriefDocument(
       location: "Springfield, IL",
       name: "E2E Fixture Ministry",
     },
-    relationalDiligence: null,
-    voiceAlignmentStatus: "aligned",
   },
   {
     cautions: ["E2E caution (fixture)."],
@@ -38,6 +36,7 @@ const document = buildDonorBriefDocument(
     headline: null,
     include_voice_alignment: true,
     ministry_description: "E2E fixture summary.",
+    rationale: "E2E rationale (fixture).",
     recommendation_level: "Recommended",
     voice_alignment_statement: "E2E Voice Alignment statement (fixture).",
   },
@@ -79,6 +78,12 @@ describe("SaveBrief", () => {
     expect(html.match(/data-check-result=/g)).toHaveLength(4);
     expect(html).toContain(
       "“No findings” means SAVE&#x27;s search found nothing to report. It does not guarantee the absence of risk.",
+    );
+  });
+
+  it("shows the author's reasons with the recommendation", () => {
+    expect(renderToStaticMarkup(<SaveBrief document={document} />)).toContain(
+      "E2E rationale (fixture).",
     );
   });
 

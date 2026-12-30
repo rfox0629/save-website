@@ -6,6 +6,7 @@ import {
   DocumentUploadError,
   MAX_DOCUMENT_BYTES,
   STORAGE_UPLOAD_OPTIONS,
+  UPLOAD_FAILED_MESSAGE,
   uploadVettingDocument,
 } from "@/lib/vetting-documents";
 
@@ -145,6 +146,7 @@ describe("persisting a supplied document", () => {
   });
 
   it("does not record a row when the file never reached storage", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     const d = deps({
       uploadToStorage: vi.fn(async () => ({
         error: { message: "storage is full" },
@@ -153,11 +155,12 @@ describe("persisting a supplied document", () => {
 
     await expect(
       uploadVettingDocument({ ...base, deps: d, file: pdf() }),
-    ).rejects.toThrow("storage is full");
+    ).rejects.toThrow(UPLOAD_FAILED_MESSAGE);
     expect(d.insertDocument).not.toHaveBeenCalled();
   });
 
   it("surfaces a failed row write rather than reporting success", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     const d = deps({
       insertDocument: vi.fn(async () => ({
         error: { message: "row rejected" },
@@ -166,7 +169,7 @@ describe("persisting a supplied document", () => {
 
     await expect(
       uploadVettingDocument({ ...base, deps: d, file: pdf() }),
-    ).rejects.toThrow("row rejected");
+    ).rejects.toThrow(UPLOAD_FAILED_MESSAGE);
   });
 });
 

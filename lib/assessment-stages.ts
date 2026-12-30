@@ -108,14 +108,15 @@ export function getBriefProgress(
 }
 
 /**
- * Voice Alignment is complete once enough people responded for the responses
- * to be compared. A comparison that found too little to go on is not complete.
+ * Voice Alignment is complete once a reviewer has compared the responses and
+ * confirmed what they show (P-2); the AI's suggestion alone completes nothing.
+ * A comparison that found too little to go on is not complete.
  */
 export function getVoiceAlignmentProgress(
-  summaryStatus: string | null | undefined,
+  confirmedStatus: string | null | undefined,
 ): VoiceAlignmentProgress {
-  if (!summaryStatus) return "not_started";
-  return summaryStatus === "insufficient_data" ? "in_progress" : "complete";
+  if (!confirmedStatus) return "not_started";
+  return confirmedStatus === "insufficient_data" ? "in_progress" : "complete";
 }
 
 /**

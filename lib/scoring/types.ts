@@ -75,9 +75,8 @@ export type NormalizedVetting = {
 
 export type ScoringResult = Omit<
   ScoreInsert,
-  "application_id" | "id" | "override_by" | "override_notes"
+  "application_id" | "calculated_at" | "id" | "override_by" | "override_notes"
 > & {
-  application_id: string;
   components: EngineScoreComponent[];
   flags: EngineRiskFlag[];
   max_score: number;

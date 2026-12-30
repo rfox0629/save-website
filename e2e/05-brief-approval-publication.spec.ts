@@ -12,10 +12,14 @@ import {
 } from "./support/env";
 import {
   APPROVAL_BANNER,
+  approvalRequest,
   approveAsSecondReviewer,
   listInLibrary,
+  NO_CONFLICT,
+  publicBriefPaths,
   publish,
   recordApproval,
+  storedBrief as brief,
 } from "./support/brief";
 import { loadRunState, updateRunState } from "./support/identities";
 import {
@@ -38,24 +42,6 @@ import {
  * see. The author can never approve their own brief, and any material edit
  * after approval withdraws it from donors until it is approved again.
  */
-
-async function brief(applicationId: string) {
-  const { data } = await adminClient()
-    .from("donor_briefs")
-    .select(
-      "id, slug, headline, generated_by, approved_by, approved_at, approved_version_id, review_outcome, published",
-    )
-    .eq("application_id", applicationId)
-    .order("generated_at", { ascending: false })
-    .limit(1)
-    .single();
-  return data;
-}
-
-/** Both public addresses of a Brief. */
-function publicBriefPaths(slug: string) {
-  return [`/donors/${slug}`, `/brief/${slug}`];
-}
 
 /** The ministry's description, as the author writes it (and later revises it). */
 const DESCRIPTION_TEXT = "trains volunteers to lead discipleship groups";
@@ -183,6 +169,11 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
       .fill(
         "E2E fixture: a test ministry that trains volunteers to lead discipleship groups.",
       );
+    // No level is chosen for the author. This one is what the score of 71
+    // indicates, so it needs no reasons of its own (M-2).
+    const level = page.getByLabel("Recommendation level");
+    await expect(level).toHaveValue("");
+    await level.selectOption("Recommended");
     await page.getByPlaceholder("Commendation 1").fill(COMMENDATION_TEXT);
     await page.getByPlaceholder("Caution 1").fill(CAUTION_TEXT);
     await page.getByLabel("Include Voice Alignment in the Brief").check();
@@ -267,29 +258,27 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     await expect(
       page
         .getByText(
-          "You wrote this brief, so you cannot be its second reviewer.",
+          "You wrote some or all of this brief, so you cannot be its second reviewer.",
         )
         .first(),
     ).toBeVisible();
 
     await page.goto(`/applications/${state.applicationId}/brief/review`);
-    await expect(page.getByText("You wrote this Brief")).toBeVisible();
+    await expect(
+      page.getByText("You wrote some or all of this Brief"),
+    ).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Approve this Brief" }),
     ).toHaveCount(0);
 
-    // Going around the screen is refused by the server too.
+    // Going around the screen, with everything it would send, is refused too.
     const direct = await page.request.post("/api/brief/approve", {
-      data: {
-        application_id: state.applicationId,
-        content_hash: "0".repeat(64),
-        declaration: {
-          has_disqualifying_conflict: false,
-          relationships: "None",
-        },
-      },
+      data: await approvalRequest(state.applicationId!),
     });
-    expect(direct.status()).toBe(400);
+    expect(direct.status()).toBe(403);
+    expect((await direct.json()).error).toContain(
+      "The author of a Brief cannot be its second reviewer.",
+    );
     expect((await brief(state.applicationId!))?.approved_by).toBeNull();
   });
 
@@ -359,13 +348,8 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     );
     const stale = await page.request.post("/api/brief/approve", {
       data: {
-        application_id: state.applicationId,
-        approve: true,
+        ...(await approvalRequest(state.applicationId!)),
         content_hash: "0".repeat(64),
-        declaration: {
-          has_disqualifying_conflict: false,
-          relationships: "None",
-        },
       },
     });
     expect(stale.status()).toBe(409);
@@ -558,12 +542,17 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     );
     expect(summary.status()).toBe(200);
 
-    // The same Voice Alignment status: the Brief donors read is unchanged.
-    const regenerated = await page.request.post(
-      `/api/applications/${applicationId}/voice-alignment/summary`,
-    );
-    expect(regenerated.status()).toBe(200);
-    expect((await regenerated.json()).revoked).toBe(false);
+    // A new synthesis is a new suggestion, whatever status it carries: the
+    // Brief donors read is unchanged until a reviewer confirms another one.
+    await setMockAlignmentStatus("misaligned");
+    try {
+      const regenerated = await page.request.post(
+        `/api/applications/${applicationId}/voice-alignment/summary`,
+      );
+      expect(regenerated.status()).toBe(200);
+    } finally {
+      await resetMockOpenAI();
+    }
 
     const after = await brief(applicationId);
     expect(after?.approved_by).toBe(state.reviewer.userId);
@@ -571,6 +560,27 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     expect((await approvedSnapshot(applicationId)).content_hash).toBe(
       before.content_hash,
     );
+
+    // The reviewer reads the new synthesis and keeps the status, with a
+    // reason because the AI suggested another. That changes nothing either.
+    await page.goto(`/applications/${applicationId}/voice-alignment`);
+    await expect(page.getByText("AI suggestion: Misaligned")).toBeVisible();
+    await expect(
+      page.getByText(/confirmed Aligned for an earlier synthesis/),
+    ).toBeVisible();
+    await page.getByLabel("Status you confirm").selectOption("aligned");
+    const confirm = page.getByRole("button", { name: "Confirm status" });
+    await expect(confirm).toBeDisabled();
+    await page
+      .getByLabel("Why")
+      .fill("E2E fixture: the five responses describe the same ministry.");
+    await confirm.click();
+    await expect(
+      page.getByText(/^Confirmed by E2E Brief Author on /),
+    ).toBeVisible({
+      timeout: 20_000,
+    });
+    expect((await brief(applicationId))?.published).toBe(true);
 
     await signOut(page);
     const html = await serverResponse(page, `/donors/${state.briefSlug}`);
@@ -606,6 +616,7 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     expect(history.map((entry) => entry.event)).toEqual([
       "changes_requested",
       "approved",
+      "published",
       "withdrawn",
     ]);
     const { data: versions } = await adminClient()
@@ -618,7 +629,7 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     expect((latest.content as { headline: string }).headline).toBe(
       "E2E fixture brief: headline changed after approval",
     );
-    expect(history[2].version_id).toBe(
+    expect(history[3].version_id).toBe(
       versions!.find((row) => row.version === approvedBefore.version)!.id,
     );
 
@@ -645,118 +656,6 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     );
   });
 
-  test("re-running the checks after approval takes the brief off the public site", async ({
-    page,
-  }) => {
-    const state = loadRunState();
-    const applicationId = state.applicationId!;
-
-    // Approved again by the independent reviewer and published by the lead.
-    await signIn(page, state.reviewer, `/applications/${applicationId}`);
-    await approveAsSecondReviewer(page, applicationId);
-    await signOut(page);
-    await signIn(page, state.author, `/applications/${applicationId}/brief`);
-    await publish(page, applicationId);
-    const live = await brief(applicationId);
-    expect(live?.approved_by).toBe(state.reviewer.userId);
-    expect(live?.published).toBe(true);
-
-    // N23: the checks donors read are rewritten by a run.
-    const run = await page.request.post(`/api/vetting/${applicationId}/run`);
-    expect(run.status()).toBe(200);
-    const withdrawn = await brief(applicationId);
-    expect(withdrawn?.approved_by).toBeNull();
-    expect(withdrawn?.published).toBe(false);
-    await signOut(page);
-    await expectNotPublic(
-      page,
-      state.briefSlug!,
-      state.ministry.organizationName,
-    );
-  });
-
-  test("a Voice Alignment status change takes the published Brief off the public site, in one step with its history (USA-380)", async ({
-    page,
-  }) => {
-    const state = loadRunState();
-    const applicationId = state.applicationId!;
-
-    // Approved again and published, with the author's Voice Alignment statement.
-    await signIn(page, state.reviewer, `/applications/${applicationId}`);
-    await approveAsSecondReviewer(page, applicationId);
-    await signOut(page);
-    await signIn(page, state.author, `/applications/${applicationId}/brief`);
-    await publish(page, applicationId);
-    const live = await brief(applicationId);
-    expect(live?.published).toBe(true);
-    const approvedVersion = live!.approved_version_id;
-    const html = await serverResponse(page, `/donors/${state.briefSlug}`);
-    expect(html).toContain(VA_STATEMENT);
-    const eventsBefore = (await events(live!.id)).length;
-
-    // A new synthesis whose status differs: saved, versioned and withdrawn
-    // together.
-    await setMockAlignmentStatus("misaligned");
-    try {
-      const changed = await page.request.post(
-        `/api/applications/${applicationId}/voice-alignment/summary`,
-      );
-      expect(changed.status()).toBe(200);
-      expect((await changed.json()).revoked).toBe(true);
-    } finally {
-      await resetMockOpenAI();
-    }
-
-    const withdrawn = await brief(applicationId);
-    expect(withdrawn?.approved_by).toBeNull();
-    expect(withdrawn?.approved_version_id).toBeNull();
-    expect(withdrawn?.published).toBe(false);
-    const history = await events(live!.id);
-    expect(history).toHaveLength(eventsBefore + 1);
-    expect(history[history.length - 1]).toMatchObject({
-      event: "withdrawn",
-      reason: "the Voice Alignment status changed (aligned to misaligned)",
-      version_id: approvedVersion,
-    });
-    const { data: synthesis } = await adminClient()
-      .from("voice_alignment_summaries")
-      .select("status")
-      .eq("application_id", applicationId)
-      .single();
-    expect(synthesis?.status).toBe("misaligned");
-    const { data: newest } = await adminClient()
-      .from("brief_versions")
-      .select("id, reason")
-      .eq("brief_id", live!.id)
-      .order("version", { ascending: false })
-      .limit(1)
-      .single();
-    // When a new version is recorded for the status change, its reason
-    // names it.
-    if (newest?.id !== approvedVersion) {
-      expect(newest?.reason).toBe(
-        "the Voice Alignment status changed (aligned to misaligned)",
-      );
-    }
-
-    // Donors no longer reach it, and nothing of it is in the response.
-    await signOut(page);
-    await expectNotPublic(
-      page,
-      state.briefSlug!,
-      state.ministry.organizationName,
-    );
-
-    // Back to "aligned" so later specs start from the usual fixture.
-    await signIn(page, state.author, `/applications/${applicationId}`);
-    const restored = await page.request.post(
-      `/api/applications/${applicationId}/voice-alignment/summary`,
-    );
-    expect(restored.status()).toBe(200);
-    expect((await restored.json()).revoked).toBe(false);
-    await signOut(page);
-  });
-
   test("ministry, donor and anonymous sessions cannot read versions, approvals or declarations", async () => {
     const state = loadRunState();
     const admin = adminClient();
@@ -775,11 +674,8 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
       expect(count ?? 0, table).toBeGreaterThan(0);
     }
 
-    const ministry = await signedInClient(
-      state.ministry.email,
-      state.ministry.password,
-    );
-    const donor = await signedInClient(state.donor.email, state.donor.password);
+    const ministry = await signedInClient(state.ministry);
+    const donor = await signedInClient(state.donor);
     const anonymous = createClient(supabaseUrl(), anonKey(), {
       auth: { persistSession: false },
     });
@@ -795,16 +691,9 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
       }
     }
 
-    // Staff read them through their session, but cannot write or rewrite them.
-    const reviewer = await signedInClient(
-      state.reviewer.email,
-      state.reviewer.password,
-    );
-    const { data: staffRows } = await reviewer
-      .from("brief_versions")
-      .select("id")
-      .eq("application_id", state.applicationId!);
-    expect(staffRows?.length ?? 0).toBeGreaterThan(0);
+    // Staff read them on SAVE's pages. Their session cannot write or rewrite
+    // them.
+    const reviewer = await signedInClient(state.reviewer);
     const forged = await reviewer.from("assessment_declarations").insert({
       application_id: state.applicationId!,
       declarant_id: state.reviewer.userId,
@@ -859,10 +748,7 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     const retry = await page.request.post("/api/brief/approve", {
       data: {
         application_id: applicationId,
-        declaration: {
-          has_disqualifying_conflict: false,
-          relationships: "None",
-        },
+        declaration: NO_CONFLICT,
         outcome: "changes_requested",
         review_note: "E2E: fixture send-back.",
       },

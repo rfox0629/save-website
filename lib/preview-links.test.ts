@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createPreviewLink, revokePreviewLink } from "@/app/actions/preview-links";
+import {
+  createPreviewLink,
+  revokePreviewLink,
+} from "@/app/actions/preview-links";
 import {
   generatePreviewToken,
   hashPreviewToken,
@@ -26,11 +29,10 @@ const mocks = vi.hoisted(() => {
       profile: { display_name: string | null; role: string };
       user: { email: string; id: string };
     },
+    calls: [] as { name: string; params: Record<string, unknown> }[],
     contextError: null as Error | null,
-    inserts: [] as Record<string, unknown>[],
     linkRow: null as null | Record<string, unknown>,
     queriedHashes: [] as string[],
-    updates: [] as Record<string, unknown>[],
   };
 
   const client = {
@@ -44,10 +46,6 @@ const mocks = vi.hoisted(() => {
             state.queriedHashes.push(String(value));
           }
           filterValue = value;
-          return builder;
-        },
-        insert: (values: Record<string, unknown>) => {
-          state.inserts.push({ table, ...values });
           return builder;
         },
         is: chain,
@@ -68,17 +66,16 @@ const mocks = vi.hoisted(() => {
         },
         order: chain,
         select: chain,
-        single: async () => ({ data: { id: "link-1" }, error: null }),
         then: (
           resolve: (value: unknown) => unknown,
           reject: (reason: unknown) => unknown,
         ) => Promise.resolve({ data: null, error: null }).then(resolve, reject),
-        update: (values: Record<string, unknown>) => {
-          state.updates.push({ table, ...values });
-          return builder;
-        },
       });
       return builder;
+    },
+    rpc: async (name: string, params: Record<string, unknown>) => {
+      state.calls.push({ name, params });
+      return { data: "link-1", error: null };
     },
   };
 
@@ -88,7 +85,8 @@ const mocks = vi.hoisted(() => {
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/headers", () => ({
-  headers: () => new Headers({ host: "www.example.org", "x-forwarded-proto": "https" }),
+  headers: () =>
+    new Headers({ host: "www.example.org", "x-forwarded-proto": "https" }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => mocks.client,
@@ -101,7 +99,6 @@ vi.mock("@/lib/review", () => ({
     return mocks.state.context;
   },
 }));
-
 
 const admin = {
   profile: { display_name: "Fixture Admin", role: "admin" },
@@ -116,11 +113,10 @@ const future = () => new Date(Date.now() + 3_600_000).toISOString();
 beforeEach(() => {
   Object.assign(mocks.state, {
     context: admin,
+    calls: [],
     contextError: null,
-    inserts: [],
     linkRow: null,
     queriedHashes: [],
-    updates: [],
   });
 });
 
@@ -137,14 +133,19 @@ describe("tokens", () => {
     }
   });
 
-  it.each([undefined, null, 42, "", "short", "a".repeat(44), `${"a".repeat(42)}!`])(
-    "rejects the malformed token %s without a lookup",
-    async (token) => {
-      expect(isWellFormedPreviewToken(token)).toBe(false);
-      expect(await resolvePreviewToken(token)).toBeNull();
-      expect(mocks.state.queriedHashes).toEqual([]);
-    },
-  );
+  it.each([
+    undefined,
+    null,
+    42,
+    "",
+    "short",
+    "a".repeat(44),
+    `${"a".repeat(42)}!`,
+  ])("rejects the malformed token %s without a lookup", async (token) => {
+    expect(isWellFormedPreviewToken(token)).toBe(false);
+    expect(await resolvePreviewToken(token)).toBeNull();
+    expect(mocks.state.queriedHashes).toEqual([]);
+  });
 });
 
 describe("link state", () => {
@@ -152,18 +153,27 @@ describe("link state", () => {
     const now = new Date("2026-12-06T12:00:00Z");
     expect(
       previewLinkState(
-        { expires_at: "2026-12-07T00:00:00Z", revoked_at: "2026-12-06T11:00:00Z" },
+        {
+          expires_at: "2026-12-07T00:00:00Z",
+          revoked_at: "2026-12-06T11:00:00Z",
+        },
         now,
       ),
     ).toBe("revoked");
     expect(
-      previewLinkState({ expires_at: "2026-12-06T12:00:00Z", revoked_at: null }, now),
+      previewLinkState(
+        { expires_at: "2026-12-06T12:00:00Z", revoked_at: null },
+        now,
+      ),
     ).toBe("expired");
     expect(
       previewLinkState({ expires_at: "not a date", revoked_at: null }, now),
     ).toBe("expired");
     expect(
-      previewLinkState({ expires_at: "2026-12-06T12:00:01Z", revoked_at: null }, now),
+      previewLinkState(
+        { expires_at: "2026-12-06T12:00:01Z", revoked_at: null },
+        now,
+      ),
     ).toBe("active");
   });
 
@@ -228,13 +238,33 @@ describe("making and revoking links", () => {
       /^https:\/\/www\.example\.org\/preview-link\/[A-Za-z0-9_-]{43}$/,
     );
     const token = ("url" in result ? result.url : "").split("/").pop()!;
-    expect(mocks.state.inserts).toHaveLength(1);
-    expect(mocks.state.inserts[0]).toMatchObject({
-      created_by: "admin-1",
-      scope: "ministry",
-      token_hash: hashPreviewToken(token),
-    });
-    expect(JSON.stringify(mocks.state.inserts)).not.toContain(token);
+    expect(mocks.state.calls).toEqual([
+      {
+        name: "preview_link_create",
+        params: {
+          p_actor: expect.objectContaining({ id: "admin-1" }),
+          p_link: expect.objectContaining({
+            organization_id: "org-1",
+            scope: "ministry",
+            token_hash: hashPreviewToken(token),
+          }),
+        },
+      },
+    ]);
+    expect(JSON.stringify(mocks.state.calls)).not.toContain(token);
+  });
+
+  it("lets an administrator revoke one, in their own name", async () => {
+    expect(await revokePreviewLink("link-1")).toEqual({});
+    expect(mocks.state.calls).toEqual([
+      {
+        name: "preview_link_revoke",
+        params: {
+          p_actor: expect.objectContaining({ id: "admin-1" }),
+          p_link_id: "link-1",
+        },
+      },
+    ]);
   });
 
   it("refuses a reviewer", async () => {
@@ -245,14 +275,13 @@ describe("making and revoking links", () => {
     expect(await revokePreviewLink("link-1")).toEqual({
       error: "Only a SAVE administrator can manage preview links.",
     });
-    expect(mocks.state.inserts).toEqual([]);
-    expect(mocks.state.updates).toEqual([]);
+    expect(mocks.state.calls).toEqual([]);
   });
 
   it("refuses a caller with no session", async () => {
     mocks.state.contextError = new Error("Unauthorized");
     expect(await createPreviewLink(request)).toEqual({ error: "Unauthorized" });
-    expect(mocks.state.inserts).toEqual([]);
+    expect(mocks.state.calls).toEqual([]);
   });
 
   it.each([
@@ -260,6 +289,6 @@ describe("making and revoking links", () => {
     { ...request, lifetimeHours: 24 * 365 },
   ])("refuses a scope or lifetime it does not offer: %o", async (input) => {
     expect("error" in (await createPreviewLink(input))).toBe(true);
-    expect(mocks.state.inserts).toEqual([]);
+    expect(mocks.state.calls).toEqual([]);
   });
 });

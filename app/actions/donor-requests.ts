@@ -1,11 +1,12 @@
 "use server";
 
-import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { createAdminClient } from "@/lib/supabase/admin";
+import { sendInvitation } from "@/lib/invitations";
 import { requireAdminPageAccess } from "@/lib/review";
+import { describeSaveError } from "@/lib/save-error";
+import { createAdminClient } from "@/lib/supabase/admin";
 import type { DonorRequest } from "@/lib/supabase/types";
 
 const donorRequestSchema = z.object({
@@ -28,24 +29,6 @@ type ActionResult = {
   error?: string;
   success?: boolean;
 };
-
-function getBaseUrl() {
-  const headerList = headers();
-  const origin = headerList.get("origin");
-
-  if (origin) {
-    return origin;
-  }
-
-  const protocol = headerList.get("x-forwarded-proto") ?? "http";
-  const host = headerList.get("x-forwarded-host") ?? headerList.get("host");
-
-  if (host) {
-    return `${protocol}://${host}`;
-  }
-
-  return process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
-}
 
 export async function submitDonorAccessRequest(values: {
   email: string;
@@ -77,7 +60,7 @@ export async function submitDonorAccessRequest(values: {
   });
 
   if (error) {
-    return { error: error.message };
+    return { error: describeSaveError(error) };
   }
 
   return { success: true };
@@ -116,26 +99,33 @@ export async function approveDonorRequest(id: string): Promise<ActionResult> {
     return { success: true };
   }
 
-  const invite = await admin.auth.admin.inviteUserByEmail(donorRequest.email, {
-    redirectTo: `${getBaseUrl()}/auth/confirm`,
-    data: {
-      full_name: donorRequest.full_name,
-      role: "donor",
-    },
-  });
+  let invitation: Awaited<ReturnType<typeof sendInvitation>>;
 
-  if (invite.error || !invite.data.user) {
-    return { error: invite.error?.message ?? "Unable to send donor invite." };
+  try {
+    invitation = await sendInvitation(admin, {
+      email: donorRequest.email,
+      mayResend: ({ role }) => role === "donor",
+      metadata: { full_name: donorRequest.full_name, role: "donor" },
+    });
+  } catch (error) {
+    return {
+      error:
+        error instanceof Error
+          ? error.message
+          : "The invitation could not be sent. Try again.",
+    };
   }
 
-  const { error: profileError } = await db.from("profiles").upsert({
-    id: invite.data.user.id,
-    organization_id: null,
-    role: "donor",
-  });
+  if (!invitation.resent) {
+    const { error: profileError } = await db.from("profiles").insert({
+      id: invitation.userId,
+      organization_id: null,
+      role: "donor",
+    });
 
-  if (profileError) {
-    return { error: profileError.message };
+    if (profileError) {
+      return { error: describeSaveError(profileError) };
+    }
   }
 
   const { error: updateError } = await db
@@ -144,7 +134,7 @@ export async function approveDonorRequest(id: string): Promise<ActionResult> {
     .eq("id", id);
 
   if (updateError) {
-    return { error: updateError.message };
+    return { error: describeSaveError(updateError) };
   }
 
   revalidatePath("/admin/donor-requests");
@@ -162,7 +152,7 @@ export async function declineDonorRequest(id: string): Promise<ActionResult> {
     .eq("id", id);
 
   if (error) {
-    return { error: error.message };
+    return { error: describeSaveError(error) };
   }
 
   revalidatePath("/admin/donor-requests");

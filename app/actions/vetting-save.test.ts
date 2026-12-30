@@ -320,10 +320,14 @@ describe("scoring is unchanged", () => {
         raw_data: { ...shared, ...EARLIER_ANSWERS, ...earlierEcfa },
       };
 
-      db.rows.vetting_responses = row!;
-      const now = await runScoringEngine("app-fixture");
-      db.rows.vetting_responses = earlier;
-      const before = await runScoringEngine("app-fixture");
+      const score = (vetting: Row) =>
+        runScoringEngine({
+          checks: [],
+          inquiry: INQUIRY as never,
+          vetting: vetting as never,
+        });
+      const now = score(row!);
+      const before = score(earlier);
 
       expect(now.total_score).toBeGreaterThan(0);
       expect(now.max_score).toBe(before.max_score);

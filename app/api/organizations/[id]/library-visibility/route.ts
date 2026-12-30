@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 
 import { ForbiddenError } from "@/lib/access-error";
+import { toAssessmentChangeError } from "@/lib/assessment-change";
+import { assertNoDeclaredConflict } from "@/lib/declarations";
 import { runStaffRoute } from "@/lib/staff-route";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -18,7 +20,7 @@ export async function POST(
 ) {
   return runStaffRoute(
     "Unable to change the library listing.",
-    async ({ profile }) => {
+    async ({ profile, user }) => {
       if (profile?.role !== "admin") {
         throw new ForbiddenError(
           "Only a SAVE administrator can change whether a ministry is listed.",
@@ -38,13 +40,28 @@ export async function POST(
 
       const admin = createAdminClient();
 
+      if (body.visible) {
+        // Listing puts its Brief in front of donors. Taking it down is open.
+        const { data: applications, error: readError } = await admin
+          .from("applications")
+          .select("id")
+          .eq("organization_id", params.id);
+
+        if (readError) {
+          throw toAssessmentChangeError(readError);
+        }
+        for (const { id } of applications) {
+          await assertNoDeclaredConflict(admin, id, user.id);
+        }
+      }
+
       const { error } = await admin
         .from("organizations")
         .update({ library_visible: body.visible })
         .eq("id", params.id);
 
       if (error) {
-        throw new Error(error.message);
+        throw toAssessmentChangeError(error);
       }
 
       revalidatePath("/dashboard");

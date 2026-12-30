@@ -53,9 +53,8 @@ export function getOpenAIClient(): OpenAI {
   const apiKey = process.env.OPENAI_API_KEY;
 
   if (!apiKey) {
-    throw new Error(
-      "OPENAI_API_KEY is not set. Add it to your environment before generating AI content.",
-    );
+    console.error("OPENAI_API_KEY is not set: no AI content can be generated.");
+    throw new Error("SAVE's AI service is not set up. Tell an administrator.");
   }
 
   if (!cachedClient) {

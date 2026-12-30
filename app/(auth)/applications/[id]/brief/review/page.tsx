@@ -15,8 +15,14 @@ import {
 } from "@/components/save/primitives";
 import { TopBar } from "@/components/save/shell";
 import { getBriefEditorData } from "@/lib/brief";
-import { formatWithdrawalMessage } from "@/lib/brief-review";
+import {
+  formatWithdrawalMessage,
+  type BriefApprovalBasis,
+  type ScoreOverride,
+} from "@/lib/brief-review";
 import { hasPotentialConcern } from "@/lib/donor-brief-view";
+import { needsJustification } from "@/lib/recommendation-thresholds";
+import { getStatusLabel } from "@/lib/review";
 import { getViewerContext } from "@/lib/view-mode";
 
 type BriefReviewPageProps = {
@@ -28,9 +34,116 @@ type BriefReviewPageProps = {
 const EVENT_LABEL: Record<string, string> = {
   approved: "Approved",
   changes_requested: "Sent back",
+  published: "Published",
   saved: "Version saved",
+  unpublished: "Unpublished",
   withdrawn: "Approval withdrawn",
 };
+
+/**
+ * What the approval rests on besides the Brief: the score and any reviewer's
+ * change to it, time with leadership, the confirmed Voice Alignment status and
+ * the documents on file. Staff only. It is stored with the approval, and
+ * nothing is approved if it has changed since.
+ */
+function ApprovalBasis({
+  basis,
+  level,
+  overrides,
+  unreviewedDocuments,
+}: {
+  basis: BriefApprovalBasis;
+  level: string | null;
+  overrides: ScoreOverride[];
+  unreviewedDocuments: number;
+}) {
+  const facts = [
+    { label: "Level in the Brief", value: level ?? "Not chosen yet" },
+    {
+      label: "Score",
+      value: basis.score === null ? "Not scored" : `${basis.score} of 100`,
+    },
+    {
+      label: "Score indicates",
+      value: basis.hard_stop
+        ? "Hard stop: Not Recommended"
+        : (basis.indicated_level ?? "Nothing: there is no valid score"),
+    },
+    {
+      label: "In-person time",
+      value:
+        basis.in_person_engagements > 0
+          ? `${basis.in_person_engagements} completed`
+          : basis.in_person_exception
+            ? `None. Exception: ${basis.in_person_exception}`
+            : "None",
+    },
+    {
+      label: "Voice Alignment",
+      value: !basis.voice_alignment_status
+        ? "Not confirmed by a reviewer"
+        : `${getStatusLabel(basis.voice_alignment_status)}${
+            basis.voice_alignment_current
+              ? ", confirmed by a reviewer"
+              : ", confirmed for an earlier synthesis"
+          }`,
+    },
+    {
+      label: "Documents on file",
+      value:
+        basis.documents.length === 0
+          ? "None"
+          : `${basis.documents.length}, ${
+              unreviewedDocuments === 0
+                ? "all reviewed"
+                : `${unreviewedDocuments} not yet reviewed`
+            }`,
+    },
+  ];
+
+  return (
+    <div
+      className="rounded-lg border border-slate-300 bg-white p-4"
+      data-approval-basis=""
+    >
+      <p className="font-semibold text-ink-900">Score and recommendation</p>
+      <dl className="mt-2 space-y-1.5 text-caption leading-relaxed">
+        {facts.map((fact) => (
+          <div key={fact.label}>
+            <dt className="inline text-ink-500">{fact.label}: </dt>
+            <dd className="inline font-medium text-ink-800">{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {overrides.length > 0 ? (
+        <div
+          className="mt-3 space-y-2 border-t border-hairline pt-3 text-caption leading-relaxed"
+          data-score-overrides=""
+        >
+          <p className="font-semibold text-clay-700">
+            {overrides.length === 1
+              ? "A reviewer changed this score"
+              : "Reviewers changed this score"}
+          </p>
+          {overrides.map((override) => (
+            <p className="text-ink-800" key={override.id}>
+              {override.by} changed the {override.category} score from{" "}
+              {override.from ?? "none"} to {override.to ?? "none"} on{" "}
+              {formatDate(override.at)}: &ldquo;{override.reason}&rdquo;
+            </p>
+          ))}
+        </div>
+      ) : null}
+      {level && needsJustification(level, basis) ? (
+        <p className="mt-3 border-t border-hairline pt-3 text-caption font-semibold leading-relaxed text-clay-700">
+          The level differs from what the score indicates. The author&rsquo;s
+          reasons are the Brief&rsquo;s Recommendation rationale: approve only
+          if the evidence supports them.
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * The second reviewer's screen (decisions F-4, F-5, F-7). Inside the white
@@ -71,7 +184,10 @@ export default async function BriefReviewPage({
           }
           breadcrumb={[
             { href: "/dashboard", label: "Queue" },
-            { href: `/applications/${params.id}`, label: data.org.legal_name },
+            {
+              href: `/applications/${params.id}`,
+              label: data.organizationName,
+            },
             { href: `/applications/${params.id}/brief`, label: "Donor brief" },
             { label: "Review" },
           ]}
@@ -128,8 +244,8 @@ export default async function BriefReviewPage({
           {approved && !approvedIsCurrent ? (
             <p className="mt-3 text-sm font-semibold text-risk-700">
               The Brief as it stands no longer matches the approved version.
-              Donors still read the approved version; withdraw and approve again
-              to publish this one.
+              Donors read only the approved version; withdraw it and approve
+              again to publish this one.
             </p>
           ) : null}
           <div className="mt-4 grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
@@ -145,6 +261,12 @@ export default async function BriefReviewPage({
                   {live.hash.slice(0, 16)}
                 </p>
               </div>
+              <ApprovalBasis
+                basis={data.basis}
+                level={live.document.recommendation.level}
+                overrides={data.overrides}
+                unreviewedDocuments={data.unreviewedDocuments}
+              />
               <div className="rounded-lg border border-slate-300 bg-white p-4">
                 <p className="font-semibold text-ink-900">
                   Confidential (staff only)
@@ -167,12 +289,14 @@ export default async function BriefReviewPage({
                 <BriefReviewControls
                   applicationId={params.id}
                   approved={approvedIsCurrent}
+                  basis={data.basis}
                   contentHash={live.hash}
                   hasCautions={live.document.cautions.length > 0}
                   hasConcern={hasPotentialConcern(
                     live.document.externalChecks.rows,
                   )}
                   isAuthor={data.isAuthor}
+                  overrodeScore={data.overrodeScore}
                 />
               </div>
             </aside>

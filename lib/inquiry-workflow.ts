@@ -3,8 +3,9 @@
  *
  * SAVE reviews an inquiry and does one of three things: advances it into
  * assessment, asks the ministry for more information, or declines to advance
- * it. Those are the only moves available at this stage, and they are enforced
- * here — server-side — rather than by hiding options in the UI.
+ * it. Those are the only moves available at this stage. The database enforces
+ * them (`inquiry_decide`, `application_set_status`); this gives the reviewer a
+ * readable answer first.
  *
  * `inquiry_approved` is the required gateway into assessment: an inquiry can
  * never jump straight to `under_review`.
@@ -36,26 +37,6 @@ export const INQUIRY_ACTION_TARGET: Record<InquiryAction, string> = {
   request_more_info: "more_info_requested",
 };
 
-/**
- * The event recorded for each action, for the append-only history. The four
- * values are the ones `inquiry_events.kind` accepts, so the type says so rather
- * than leaving it to a database constraint to reject at runtime.
- */
-export type InquiryEventKind =
-  | "approved"
-  | "more_info_requested"
-  | "rejected"
-  | "submitted";
-
-export const INQUIRY_ACTION_EVENT: Record<InquiryAction, InquiryEventKind> = {
-  approve: "approved",
-  decline: "rejected",
-  request_more_info: "more_info_requested",
-};
-
-/** A ministry answering a request returns to the queue as a fresh submission. */
-export const INQUIRY_RESUBMISSION_STATUS = "inquiry_submitted";
-
 export function isInquiryAction(value: unknown): value is InquiryAction {
   return (
     typeof value === "string" &&
@@ -70,36 +51,12 @@ export function isInquiryStageStatus(status: string | null | undefined) {
   );
 }
 
-/**
- * Which statuses an inquiry-stage application may move to. Anything else — most
- * importantly `under_review` — must go through `inquiry_approved` first.
- */
-export function getAllowedInquiryTargets(): string[] {
-  return [...Object.values(INQUIRY_ACTION_TARGET), INQUIRY_RESUBMISSION_STATUS];
-}
-
-/**
- * Guard for the generic status control. Later-stage transitions are unchanged;
- * only the inquiry stage is constrained.
- */
-export function isBlockedInquiryTransition(
-  currentStatus: string | null | undefined,
-  nextStatus: string,
-): boolean {
-  if (!isInquiryStageStatus(currentStatus)) {
-    return false;
-  }
-
-  return !getAllowedInquiryTargets().includes(nextStatus);
-}
-
 export type InquiryActionInput = {
   ministryMessage?: string | null;
   staffNote?: string | null;
 };
 
 export type InquiryActionPlan = {
-  eventKind: InquiryEventKind;
   ministryMessage: string | null;
   staffNote: string | null;
   status: string;
@@ -140,7 +97,6 @@ export function planInquiryAction(
   }
 
   return {
-    eventKind: INQUIRY_ACTION_EVENT[action],
     ministryMessage,
     staffNote,
     status: INQUIRY_ACTION_TARGET[action],

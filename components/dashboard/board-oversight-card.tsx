@@ -1,33 +1,30 @@
+import { BoardAnswers } from "@/components/dashboard/board-answers";
+import { EvidenceTag } from "@/components/save/evidence";
 import {
-  Badge,
   Callout,
   Card,
   CardBody,
   CardHeader,
   DataList,
   DataRow,
-  formatDate,
 } from "@/components/save/primitives";
-import { EvidenceTag } from "@/components/save/evidence";
 import type { BoardOversight } from "@/lib/voice-alignment";
 
 /**
  * The leadership's view of the board beside the board members' own (M-6).
- * Rendered on the server: a reader who may not see the individual answers
- * receives only how many there are.
+ * The page holds only how many answered. A reader who may see the answers
+ * opens them, and that is recorded.
  */
 export function BoardOversightCard({
+  applicationId,
   leadershipRating,
   oversight,
 }: {
+  applicationId: string;
   leadershipRating: number | null;
   oversight: BoardOversight;
 }) {
-  const { answerCount, answers } = oversight;
-  const average = answers?.length
-    ? answers.reduce((total, answer) => total + answer.rating, 0) /
-      answers.length
-    : null;
+  const { answerCount, mayReadAnswers } = oversight;
 
   return (
     <Card>
@@ -47,16 +44,9 @@ export function BoardOversightCard({
                 : `${leadershipRating} of 5`
             }
           />
-          <DataRow
-            label="Board members who answered"
-            value={
-              average === null
-                ? answerCount
-                : `${answerCount}, average ${average.toFixed(1)} of 5`
-            }
-          />
+          <DataRow label="Board members who answered" value={answerCount} />
         </DataList>
-        {answers === null && answerCount > 0 ? (
+        {!mayReadAnswers && answerCount > 0 ? (
           <div className="mt-4">
             <Callout title="Individual answers are protected" tone="ink">
               They are shown only to staff who have declared no conflict of
@@ -66,26 +56,8 @@ export function BoardOversightCard({
           </div>
         ) : null}
       </CardBody>
-      {answers?.length ? (
-        <ul className="divide-y divide-hairline border-t border-hairline">
-          {answers.map((answer) => (
-            <li className="px-6 py-4" key={answer.id}>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <Badge tone="neutral">{answer.rating} of 5</Badge>
-                <span className="text-sm font-semibold text-ink-900">
-                  {answer.name}
-                </span>
-                <span className="text-caption text-ink-400">
-                  {answer.role ? `${answer.role} · ` : ""}
-                  {formatDate(answer.submittedAt)}
-                </span>
-              </div>
-              <p className="mt-2 max-w-prose whitespace-pre-wrap break-words text-sm leading-relaxed text-ink-700">
-                {answer.explanation}
-              </p>
-            </li>
-          ))}
-        </ul>
+      {mayReadAnswers && answerCount > 0 ? (
+        <BoardAnswers applicationId={applicationId} />
       ) : null}
     </Card>
   );

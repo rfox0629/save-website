@@ -22,6 +22,7 @@ import { RelocatedQuestions } from "@/components/dashboard/relocated-questions";
 import {
   BriefApprovalControls,
   DecisionControls,
+  EvidenceCollectionControls,
   LibraryVisibilityToggle,
 } from "@/components/dashboard/publishing-actions";
 import {
@@ -53,10 +54,12 @@ import {
   formatDate,
 } from "@/components/save/primitives";
 import { TopBar } from "@/components/save/shell";
+import { HistoryTable } from "@/components/dashboard/history-table";
 import { InquiryDecisionActions } from "@/components/dashboard/inquiry-actions";
 import { AiTag, EvidenceTag } from "@/components/save/evidence";
 import { StageStrip } from "@/components/save/stage-strip";
 import { parseReviewerSummary } from "@/lib/ai/reviewerSummary";
+import { getAssessmentHistory } from "@/lib/assessment-history";
 import {
   getAssessmentStage,
   getBriefProgress,
@@ -105,9 +108,8 @@ import { isWebUrl } from "@/lib/web-url";
  * backend. Evidence, scoring, flags, external checks and the decision live on
  * one page so a reviewer never has to hold context across tabs.
  *
- * Every action here calls the same API routes and the same `lib/review`
- * functions the legacy dark screen called. Nothing about scoring, overrides,
- * permissions or the audit trail changed — only the interface.
+ * Every material action is one database change: it is saved together with its
+ * history entry and with what it does to a standing approval, or not at all.
  */
 
 /** Stored category keys, with the maximum the scoring engine can award each. */
@@ -148,10 +150,13 @@ function severityTone(severity: RiskFlag["severity"]): BadgeTone {
   return "neutral";
 }
 
+function isAdverseCheck(status: string) {
+  return status === "flag" || status === "fail";
+}
+
 function checkTone(status: string): BadgeTone {
   if (status === "pass") return "sage";
-  if (status === "flag") return "risk";
-  if (status === "not_applicable") return "neutral";
+  if (isAdverseCheck(status)) return "risk";
   return "neutral";
 }
 
@@ -188,7 +193,10 @@ export default async function ApplicationWorkspacePage({
     getViewerContext(),
   ]);
   // Read after the access gate above, never alongside it.
-  const engagements = await getDiligenceEngagements(params.id);
+  const [engagements, history] = await Promise.all([
+    getDiligenceEngagements(params.id),
+    getAssessmentHistory(params.id),
+  ]);
   const relational = getRelationalDiligenceStatus(
     engagements,
     data.application,
@@ -247,17 +255,22 @@ export default async function ApplicationWorkspacePage({
     data.documents,
   ).filter(({ answer }) => !answer);
   const recordedChecks = data.externalChecks.filter((check) => check.id);
-  const adverseChecks = recordedChecks.filter(
-    (check) => check.status === "flag",
+  const adverseChecks = recordedChecks.filter((check) =>
+    isAdverseCheck(check.status),
   );
   const reviewedDocuments = data.documents.filter(
     (document) => document.reviewed,
   );
+  // Added since the decision in force: nobody weighed it when deciding.
+  const { decision_date: decidedAt } = data.application;
+  const isNewSinceDecision = (uploadedAt: string) =>
+    decidedAt !== null && Date.parse(uploadedAt) > Date.parse(decidedAt);
   const voice = data.voiceAlignment;
+  const confirmation = voice.alignmentSummary?.confirmation ?? null;
   const stage = getAssessmentStage({
     brief: getBriefProgress(data.brief),
     status: data.application.status,
-    voiceAlignment: getVoiceAlignmentProgress(voice.alignmentSummary?.status),
+    voiceAlignment: getVoiceAlignmentProgress(confirmation?.status),
   });
   const respondedInvites = voice.invites.filter((invite) => invite.responded);
 
@@ -345,6 +358,7 @@ export default async function ApplicationWorkspacePage({
               label: "Roadmap",
             },
             { href: "#decision", label: "Decision" },
+            { href: "#history", label: "History" },
           ]}
         />
       </div>
@@ -511,7 +525,7 @@ export default async function ApplicationWorkspacePage({
                   {reviewedDocuments.length} of {data.documents.length} reviewed
                 </Badge>
               }
-              description="Documents the ministry has supplied. Opening a file uses a short-lived signed link."
+              description="Documents the ministry has supplied. Each opening is recorded in this assessment's history. Read them here and keep no copies."
               title="Evidence"
             >
               <EvidenceTag kind="documented" />
@@ -535,23 +549,22 @@ export default async function ApplicationWorkspacePage({
                   {data.documents.map((document) => (
                     <tr key={document.id}>
                       <Td>
-                        {document.signedUrl ? (
-                          <a
-                            className="save-focus-ring rounded-sm font-medium text-ink-900 underline decoration-hairline underline-offset-4 hover:text-ink-600"
-                            href={document.signedUrl}
-                            rel="noreferrer"
-                            target="_blank"
-                          >
-                            {document.file_name}
-                          </a>
-                        ) : (
-                          <span className="font-medium text-ink-900">
-                            {document.file_name}
-                          </span>
-                        )}
+                        <a
+                          className="save-focus-ring rounded-sm font-medium text-ink-900 underline decoration-hairline underline-offset-4 hover:text-ink-600"
+                          href={`/api/applications/${params.id}/documents/${document.id}/open`}
+                          rel="noreferrer"
+                          target="_blank"
+                        >
+                          {document.file_name}
+                        </a>
                         {document.uploadedByEmail ? (
                           <p className="mt-0.5 text-caption text-ink-400">
                             {document.uploadedByEmail}
+                          </p>
+                        ) : null}
+                        {isNewSinceDecision(document.uploaded_at) ? (
+                          <p className="mt-1.5">
+                            <Badge tone="clay">Added after the decision</Badge>
                           </p>
                         ) : null}
                       </Td>
@@ -584,7 +597,7 @@ export default async function ApplicationWorkspacePage({
                   }
                 />
               }
-              description="Engine scores are advisory. Any override requires a written reason and is recorded against the score record."
+              description="Scores inform the assessment; they do not decide it. An override needs a written reason, and every earlier score is kept."
               title="Scoring"
             />
             <CardBody>
@@ -874,10 +887,20 @@ export default async function ApplicationWorkspacePage({
               title="External checks"
             />
             <div className="divide-y divide-hairline">
-              {data.externalChecks.map((check) => (
+              {data.externalChecks.map((check, index) => (
                 <div
                   className="px-6 py-4"
-                  key={check.id || `pending-${check.source}`}
+                  // A new run replaces its own rows, and what a reviewer was
+                  // typing about one stays in the form: by what was checked,
+                  // not by id. A reviewer's own row is never replaced.
+                  key={
+                    check.checked_by || check.checked_actor_id || !check.id
+                      ? check.id || `${check.source}-${index}`
+                      : `${check.source}-${
+                          (check.raw_result as { document_id?: string } | null)
+                            ?.document_id ?? "ministry"
+                        }`
+                  }
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4">
                     <div className="min-w-0">
@@ -904,6 +927,7 @@ export default async function ApplicationWorkspacePage({
                     <ExternalCheckForm
                       applicationId={params.id}
                       check={{
+                        checked_at: check.checked_at,
                         id: check.id,
                         score_impact: check.score_impact,
                         source: check.source,
@@ -1103,16 +1127,26 @@ export default async function ApplicationWorkspacePage({
                   label="Invitations sent"
                   value={`${respondedInvites.length} of ${voice.invites.length} returned`}
                 />
-                {voice.alignmentSummary ? (
-                  <DataRow
-                    label="AI synthesis"
-                    value={`${voice.alignmentSummary.status} · ${formatDate(
-                      voice.alignmentSummary.generatedAt,
-                    )}`}
-                  />
-                ) : (
-                  <DataRow label="AI synthesis" value="Not generated" />
-                )}
+                <DataRow
+                  label="AI synthesis"
+                  value={
+                    voice.alignmentSummary
+                      ? `Generated ${formatDate(voice.alignmentSummary.generatedAt)}`
+                      : "Not generated"
+                  }
+                />
+                <DataRow
+                  label="Status confirmed by a reviewer"
+                  value={
+                    confirmation
+                      ? `${getStatusLabel(confirmation.status)} · ${confirmation.by}${
+                          confirmation.isCurrent
+                            ? ""
+                            : " (for an earlier synthesis)"
+                        }`
+                      : "Not confirmed yet"
+                  }
+                />
               </DataList>
             </CardBody>
           </Card>
@@ -1257,11 +1291,14 @@ export default async function ApplicationWorkspacePage({
               {!isInquiryStageStatus(data.application.status) && isAdmin ? (
                 <DecisionControls
                   applicationId={params.id}
-                  briefApproved={Boolean(data.brief?.approved_at)}
+                  briefApprovedAt={data.brief?.approved_at ?? null}
                   decision={data.application.decision}
                   decisionActorEmail={data.application.decision_actor_email}
                   decisionDate={data.application.decision_date}
                   decisionNotes={data.application.decision_notes}
+                  evidenceReopened={Boolean(
+                    data.application.evidence_reopened_at,
+                  )}
                 />
               ) : data.application.decision ? (
                 <Callout title="Recorded decision" tone="ink">
@@ -1271,6 +1308,13 @@ export default async function ApplicationWorkspacePage({
                     ? ` — ${data.application.decision_notes}`
                     : ""}
                 </Callout>
+              ) : null}
+
+              {data.application.decision ? (
+                <EvidenceCollectionControls
+                  applicationId={params.id}
+                  reopenedAt={data.application.evidence_reopened_at}
+                />
               ) : null}
 
               {isInquiryStageStatus(data.application.status) ? (
@@ -1301,10 +1345,22 @@ export default async function ApplicationWorkspacePage({
               </Btn>
             </CardFooter>
           </Card>
+
+          {/* -------------------------------------------------------- History */}
+          <Card id="history">
+            <CardHeader
+              description="Who did what, when and why. Each entry was saved with the change it describes and cannot be edited or removed."
+              title="Assessment history"
+            />
+            <HistoryTable
+              empty="Submissions, decisions, score changes, documents opened and Brief approvals appear here."
+              entries={history}
+            />
+          </Card>
         </div>
 
         {/* ------------------------------------------------------------ Rail */}
-        <aside className="space-y-6">
+        <aside className="min-w-0 space-y-6">
           <Card>
             <CardHeader title="Assignment" />
             <CardBody>
@@ -1392,7 +1448,7 @@ export default async function ApplicationWorkspacePage({
                       applicationId={params.id}
                       approvedAt={data.brief.approved_at}
                       approvedByEmail={data.briefApproverEmail}
-                      isAuthor={data.brief.generated_by === viewer.userId}
+                      isAuthor={data.isBriefAuthor}
                       reviewNote={data.brief.review_note}
                       reviewOutcome={data.brief.review_outcome}
                       reviewedByEmail={data.brief.reviewed_actor_email}

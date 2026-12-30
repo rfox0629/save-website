@@ -27,7 +27,7 @@ import type { Database, Organizations } from "@/lib/supabase/types";
 
 type InquiryRow = Database["public"]["Tables"]["inquiry_responses"]["Row"];
 
-type OrganizationLike = Pick<
+export type OrganizationLike = Pick<
   Organizations,
   | "countries"
   | "dba_name"

@@ -10,6 +10,7 @@ import {
   buildVoiceAlignmentPayload,
   compactRecord,
 } from "@/lib/ai/reviewer-summary-payload";
+import { toAssessmentChangeError } from "@/lib/assessment-change";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   Applications,
@@ -226,7 +227,7 @@ Stay grounded in leadership integrity, doctrine, governance, financial stewardsh
 The evidence is separated by where it came from, and you must respect that separation:
 - "ministry_submitted" is the ministry's own account of itself. Never present it as verified.
 - "save_documents_and_external_checks" is what SAVE confirmed, or failed to confirm, from documents and public records. An absent or failed check is a gap in evidence, not proof of wrongdoing.
-- "save_voice_alignment" is the approved, unattributed synthesis of what people around the ministry said independently. Never guess who said what, and never attribute any of it to a named individual.
+- "save_voice_alignment" is an AI-written, unattributed synthesis of what people around the ministry said independently. Its "status" is what a SAVE reviewer confirmed; the "alignment_status" inside it is only the AI's suggestion. Never guess who said what, and never attribute any of it to a named individual.
 - "save_time_with_leadership" is SAVE's own record of relational diligence. Where several independent sources agree, say so — corroboration across sources is stronger evidence than any single account.
 - "reviewer_authored" is a SAVE reviewer's own opinion. Never present it as the ministry's testimony or as an independent voice.
 
@@ -333,10 +334,8 @@ export async function generateReviewerSummary(applicationId: string) {
     // their feedback is never attributed back to them.
     admin
       .from("voice_alignment_summaries")
-      .select("*")
+      .select("confirmed_status, generated_at, summary")
       .eq("application_id", applicationId)
-      .order("generated_at", { ascending: false })
-      .limit(1)
       .maybeSingle(),
   ]);
 
@@ -346,11 +345,7 @@ export async function generateReviewerSummary(applicationId: string) {
   const notes = (reviewerNotes.data ?? []) as ReviewerNote[];
   const engagements = (diligenceEngagements.data ??
     []) as DiligenceEngagement[];
-  const alignment = voiceAlignmentSummary.data as {
-    generated_at: string | null;
-    status: string | null;
-    summary: unknown;
-  } | null;
+  const alignment = voiceAlignmentSummary.data;
 
   // Every source of evidence keeps its own bucket, so the model cannot present
   // SAVE's own material, a reviewer's opinion, or a third party's testimony as
@@ -369,7 +364,7 @@ export async function generateReviewerSummary(applicationId: string) {
     voiceAlignment: alignment
       ? buildVoiceAlignmentPayload({
           generatedAt: alignment.generated_at,
-          status: alignment.status,
+          status: alignment.confirmed_status ?? "not confirmed yet",
           summary: alignment.summary,
         })
       : undefined,
@@ -399,7 +394,7 @@ export async function generateReviewerSummary(applicationId: string) {
     .eq("id", applicationId);
 
   if (error) {
-    throw new Error(error.message);
+    throw toAssessmentChangeError(error);
   }
 
   return summary;

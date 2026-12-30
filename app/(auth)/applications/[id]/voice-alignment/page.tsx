@@ -13,9 +13,10 @@ import { getViewerContext } from "@/lib/view-mode";
  * Voice alignment for one application, on the approved design.
  *
  * Access is gated by getApplicationDetail (admin/reviewer only). Responses are
- * confidential internal diligence. Board members' answers are shown with the
- * respondent attached, which is what makes them usable as evidence, and only
- * to staff clear of any conflict on this assessment. Nothing outside SAVE ever
+ * confidential internal diligence. Board members' answers carry the
+ * respondent's name, which is what makes them usable as evidence: only staff
+ * clear of any conflict on this assessment may open them, and each opening is
+ * recorded. Nothing outside SAVE ever
  * attributes a finding back to the person who gave it — ministries, donors and
  * the public see only the unattributed synthesis.
  */
@@ -71,6 +72,7 @@ export default async function VoiceAlignmentPage({
 
       <div className="mt-7 space-y-6">
         <BoardOversightCard
+          applicationId={params.id}
           leadershipRating={
             data.vetting?.board_confrontation_willingness ?? null
           }

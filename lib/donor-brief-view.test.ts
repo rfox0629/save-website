@@ -14,7 +14,6 @@ import {
   type BriefDocumentContent,
   type BriefDocumentContext,
 } from "@/lib/donor-brief-view";
-import type { ExternalCheck } from "@/lib/supabase/types";
 
 /**
  * One SAVE Brief (F-4), its four external checks (F-5) and the library card
@@ -26,12 +25,12 @@ type Check = BriefDocumentContext["checks"][number];
 function check(
   source: string,
   status: string,
-  raw: Record<string, unknown> = {},
-  checkedAt = "2026-12-01T00:00:00Z",
+  raw_status: string | null = null,
+  checked_at = "2026-12-01T00:00:00Z",
 ): Check {
   return {
-    checked_at: checkedAt,
-    raw_result: raw as ExternalCheck["raw_result"],
+    checked_at,
+    raw_status,
     recorded_by_reviewer: false,
     source,
     status,
@@ -41,21 +40,15 @@ function check(
 const context: BriefDocumentContext = {
   checks: [
     check("irs_teos", "pass"),
-    check("website", "pass", {}, "2026-11-15T00:00:00Z"),
+    check("website", "pass", null, "2026-11-15T00:00:00Z"),
   ],
-  diligence: [
-    { done: true, label: "Documents reviewed" },
-    { done: true, label: "Approved by a second reviewer" },
-    { done: false, label: "Formal decision recorded" },
-  ],
+  diligence: [{ done: true, label: "Documents reviewed" }],
   organization: {
     focus: ["Discipleship"],
     founded: 2010,
     location: "Springfield, IL",
     name: "E2E Fixture Ministry",
   },
-  relationalDiligence: null,
-  voiceAlignmentStatus: "aligned",
 };
 
 const content: BriefDocumentContent = {
@@ -66,6 +59,7 @@ const content: BriefDocumentContent = {
   include_voice_alignment: true,
   ministry_description:
     "E2E fixture: trains volunteers. Runs groups weekly. Serves families.",
+  rationale: null,
   recommendation_level: "Recommended",
   voice_alignment_statement: "E2E: both groups describe the same ministry.",
 };
@@ -108,10 +102,8 @@ describe("the external checks (F-5)", () => {
 
   it("calls a lookup that did not run Not performed, never No findings", () => {
     const rows = getDonorCheckRows([
-      check("charity_navigator", "not_applicable", {
-        status: "not_configured",
-      }),
-      check("website", "flag", { status: "manual_review" }),
+      check("charity_navigator", "not_applicable", "not_configured"),
+      check("website", "flag", "manual_review"),
       check("news_search", "not_applicable"),
       check("irs_teos", "pending"),
     ]);
@@ -120,6 +112,17 @@ describe("the external checks (F-5)", () => {
     expect(rows.every((row) => row.result === "Not performed")).toBe(true);
     expect(text).not.toMatch(/not_configured|manual_review|not_applicable/);
     expect(hasPotentialConcern(rows)).toBe(false);
+  });
+
+  it("counts a check a reviewer made by hand, whatever the lookup said", () => {
+    const [, , website] = getDonorCheckRows([
+      {
+        ...check("website", "pass", "manual_review"),
+        recorded_by_reviewer: true,
+      },
+    ]);
+
+    expect(website.result).toBe("Verified");
   });
 
   it("credits a public search to AI only while the result is the automated one", () => {
@@ -162,12 +165,16 @@ describe("the Brief document (F-4)", () => {
     expect(document.externalChecks.asOf).toBe("December 2026");
   });
 
-  it("leaves the approval and decision lines out of the diligence it approves", () => {
-    const document = buildDonorBriefDocument(context, content);
+  it("gives the author's reasons for the level, or a fixed sentence", () => {
+    const rationale = (value: string | null) =>
+      buildDonorBriefDocument(context, { ...content, rationale: value })
+        .recommendation.rationale;
 
-    expect(document.diligence).toEqual([
-      { done: true, label: "Documents reviewed" },
-    ]);
+    expect(rationale(" E2E: the new board is six months old (fixture). ")).toBe(
+      "E2E: the new board is six months old (fixture).",
+    );
+    expect(rationale(null)).toBe(rationale("  "));
+    expect(rationale(null)).toMatch(/^This ministry demonstrates/);
   });
 
   it("shows no Voice Alignment unless it is included and written", () => {

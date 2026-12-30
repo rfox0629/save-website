@@ -265,7 +265,7 @@ test("revoked, expired, malformed and wrong-scope links open nothing", async ({
 test("anonymous and ministry sessions cannot read preview tables directly", async () => {
   const state = loadRunState();
   const { signedInClient } = await import("./support/env");
-  const ministry = await signedInClient(state.ministry.email, state.ministry.password);
+  const ministry = await signedInClient(state.ministry);
   for (const table of ["preview_links", "preview_demonstrations"]) {
     const { data, error } = await ministry.from(table).select("*");
     expect(error !== null || (data ?? []).length === 0, `${table} must not be readable`).toBe(true);

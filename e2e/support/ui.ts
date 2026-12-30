@@ -1,8 +1,32 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import type { Identity } from "./identities";
+import { totpCode } from "./totp";
 
+/** Signs in through the page; staff also give their authenticator's code. */
 export async function signIn(page: Page, identity: Identity, redirectTo?: string) {
+  await signInWithPassword(page, identity, redirectTo);
+
+  if (identity.totpSecret) {
+    await giveCode(page, identity.totpSecret);
+  }
+}
+
+/** Answers the sign-in code page, and waits to be sent on from it. */
+export async function giveCode(page: Page, secret: string) {
+  await page.waitForURL(/\/staff-access/, { timeout: 30_000 });
+  await page.getByLabel("6-digit code").fill(totpCode(secret));
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.waitForURL((current) => !current.pathname.startsWith("/staff-access"), {
+    timeout: 30_000,
+  });
+}
+
+export async function signInWithPassword(
+  page: Page,
+  identity: Identity,
+  redirectTo?: string,
+) {
   const url = redirectTo
     ? `/login?redirectTo=${encodeURIComponent(redirectTo)}`
     : "/login";

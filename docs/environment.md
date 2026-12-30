@@ -10,6 +10,13 @@ is consumed by application code — do not add integration-synced variants
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Browser + server clients                                                       | Public by design; RLS is the security boundary                                                   |
 | `SUPABASE_SERVICE_ROLE_KEY`     | Admin client (`lib/supabase/admin.ts`), scoring engine, public brief rendering | Secret — server only, never exposed to the client                                                |
 
+Two Supabase settings must stay at their defaults, both under Authentication:
+
+- **Two-step sign-in by authenticator app (TOTP)**, under Multi-Factor: on.
+  Staff cannot set up or use an authenticator without it.
+- **Confirm email**, under Sign In / Providers, Email: on. An account belongs to
+  whoever can read its address's mail.
+
 The AI features (reviewer summaries, voice-alignment synthesis, reputation
 checks, document analysis) additionally require:
 
@@ -21,11 +28,20 @@ checks, document analysis) additionally require:
 `ANTHROPIC_API_KEY` is no longer read by any code path — the AI features moved
 to OpenAI in USA-133 Phase A.
 
+## Staff two-step sign-in
+
+| Variable                 | Used by                | Notes                                                                                                                                                            |
+| ------------------------ | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STAFF_TWO_STEP_SIGN_IN` | `lib/staff-session.ts` | Server only. `required` makes an authenticator mandatory for all staff. Unset, setting one up is a choice. Any other value than `optional` counts as `required`. |
+
+A change takes effect with the next deployment. It has to be `required` before
+public launch and before any reviewer is invited: `docs/staff-accounts.md`.
+
 ## Public preview
 
-| Variable                 | Used by                  | Notes                                                                                     |
-| ------------------------ | ------------------------ | ----------------------------------------------------------------------------------------- |
-| `PUBLIC_PREVIEW_ENABLED` | `lib/public-preview.ts`  | Optional. Set to `false` to turn off `/preview` and its perspectives (they answer 404).   |
+| Variable                 | Used by                 | Notes                                                                                   |
+| ------------------------ | ----------------------- | --------------------------------------------------------------------------------------- |
+| `PUBLIC_PREVIEW_ENABLED` | `lib/public-preview.ts` | Optional. Set to `false` to turn off `/preview` and its perspectives (they answer 404). |
 
 The preview can also be turned off without a deploy, from the database:
 `update public.public_preview set enabled = false;` (set it back to `true` to
@@ -51,23 +67,12 @@ hand; `20261209210000_remove_save_pilot_test_ministry` removed them. See
 
 ## Provisioning a staff account
 
-Staff are created directly in Supabase; there is no in-product staff signup. A
-display name is required by a database constraint, because attribution reads
-`profiles.display_name` and a profile without one produces snapshots that name
-only an email — which is permanent once that person leaves.
+An administrator invites staff from the Staff page. `docs/staff-accounts.md`
+has the whole procedure, two-step sign-in and recovery included, and the one
+SQL statement that creates the first administrator of a new database.
 
-Create the auth user in Supabase Auth, then insert the profile **with the name in
-the same statement**:
-
-```sql
-insert into profiles (id, role, display_name)
-values ('<auth-user-uuid>', 'reviewer', 'Their Name');
-```
-
-Omitting `display_name` fails on
-`profiles_active_staff_need_display_name`. A staff member can change their own
-name later from the staff header.
-
-Existing accounts created before this constraint may still have a null name.
-They keep acting, and their past attribution snapshots are left alone — an
-absent snapshot is honest, a backfilled one is not.
+A staff profile needs a display name (`profiles_active_staff_need_display_name`)
+because attribution copies it: without one, a record names only an email
+address, for good. Accounts older than that constraint are asked for a name
+when they next sign in. Their earlier attribution stays as it is: an absent
+name is honest, a backfilled one is not.

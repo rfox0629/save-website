@@ -1,11 +1,11 @@
 import { hasEarlierRiskWording } from "@/lib/risk-disclosures";
-import { buildInquirySections, type InquirySection } from "@/lib/staff-inquiry";
+import {
+  buildInquirySections,
+  type InquirySection,
+  type OrganizationLike,
+} from "@/lib/staff-inquiry";
 import { buildRetiredAnswers } from "@/lib/staff-vetting";
-import type {
-  InquiryResponse,
-  Organizations,
-  VettingResponse,
-} from "@/lib/supabase/types";
+import type { InquiryResponse, VettingResponse } from "@/lib/supabase/types";
 import type { VettingSectionRow } from "@/lib/staff-vetting";
 
 /**
@@ -50,7 +50,7 @@ export function buildInquiryContext({
   vetting,
 }: {
   inquiry: InquiryResponse | null;
-  organization: Organizations | null;
+  organization: OrganizationLike | null;
   vetting: VettingResponse | null;
 }): InquiryContext {
   const raw =

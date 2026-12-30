@@ -1,275 +1,224 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { POST } from "@/app/api/brief/route";
+import { buildLiveBrief } from "@/lib/assessment-change";
+import type { BriefWording } from "@/lib/brief-document-inputs";
+import { APP, briefInputs, supabase } from "@/lib/supabase.fixture";
+
 /**
- * Saving a SAVE Brief (USA-380). An author's edit, its version and any
- * withdrawal of approval are ONE database transaction (brief_save_edit): the
- * route never updates the Brief row directly, so a failed history write or a
- * concurrent approval cannot leave an outdated Brief approved. All data is a
- * fictional E2E fixture.
+ * Saving, publishing and unpublishing a SAVE Brief (USA-380, USA-381). Each is
+ * one database function: the route never writes the Brief itself, so a failed
+ * history write or an approval given meanwhile cannot leave an outdated Brief
+ * in front of donors.
  */
-
-const mocks = vi.hoisted(() => {
-  const state = {
-    brief: null as Record<string, unknown> | null,
-    latestVersion: null as { content_hash: string; id: string } | null,
-  };
-
-  return {
-    buildLiveBriefDocument: vi.fn(async () => ({
-      document: { fixture: true },
-      hash: "b".repeat(64),
-    })),
-    insert: vi.fn(),
-    requireClearDeclaration: vi.fn(async () => undefined),
-    saveBriefEditAtomically: vi.fn(async () => ({
-      revoked: false,
-      version: 2,
-      versionId: "version-2",
-      wasPublished: false,
-    })),
-    state,
-    update: vi.fn(),
-  };
-});
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({
   headers: () => new Headers({ origin: "https://example.test" }),
 }));
-vi.mock("@/lib/review", () => ({
-  requireReviewerMutationAccess: async () => ({
-    profile: { full_name: "E2E Author", role: "reviewer" },
-    user: { email: "author@example.test", id: "author-1" },
-  }),
-}));
-vi.mock("@/lib/brief-versions", () => {
-  class ReviewActionError extends Error {}
-  class BriefChangedError extends Error {}
-  return {
-    BriefChangedError,
-    buildLiveBriefDocument: mocks.buildLiveBriefDocument,
-    getLatestBriefVersion: async () => mocks.state.latestVersion,
-    ReviewActionError,
-    saveBriefEditAtomically: mocks.saveBriefEditAtomically,
-    withdrawBriefApprovalAtomically: vi.fn(),
-  };
+vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("@/lib/supabase/admin", async () => {
+  const { supabase } = await import("@/lib/supabase.fixture");
+  return { createAdminClient: () => supabase.admin };
 });
-vi.mock("@/lib/declarations", async () => {
-  const shared = await import("@/lib/declaration-shared");
-  return { ...shared, requireClearDeclaration: mocks.requireClearDeclaration };
+vi.mock("@/lib/supabase/server", async () => {
+  const { supabase } = await import("@/lib/supabase.fixture");
+  return { createClient: () => supabase.session };
 });
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: (table: string) => {
-      const single = async () => ({
-        data:
-          table === "donor_briefs"
-            ? mocks.state.brief
-            : table === "organizations"
-              ? { legal_name: "E2E Fixture Ministry" }
-              : {
-                  decision: null,
-                  id: "app-1",
-                  organization_id: "org-1",
-                  status: "under_review",
-                },
-        error: null,
-      });
-      const chain = {
-        eq: () => chain,
-        limit: () => chain,
-        maybeSingle: single,
-        order: () => chain,
-      };
 
-      return {
-        insert: (payload: Record<string, unknown>) => {
-          mocks.insert(table, payload);
-          return {
-            select: () => ({
-              single: async () => ({
-                data: { ...payload, id: "brief-new" },
-                error: null,
-              }),
-            }),
-          };
-        },
-        select: () => chain,
-        update: (payload: unknown) => {
-          mocks.update(table, payload);
-          return {
-            eq: () => ({ select: () => ({ single: async () => ({}) }) }),
-          };
-        },
-      };
-    },
-  }),
-}));
-
-import { POST } from "@/app/api/brief/route";
-import { BriefChangedError, ReviewActionError } from "@/lib/brief-versions";
-
-const declaration = {
+const DECLARATION = {
   has_disqualifying_conflict: false,
   relationships: "None",
 };
 
-function post(body: Record<string, unknown>) {
-  return new Request("http://localhost/api/brief", {
-    body: JSON.stringify({
-      application_id: "app-1",
-      cautions: [],
-      commendations: ["E2E fixture commendation"],
-      declaration,
-      headline: "E2E fixture headline",
-      include_voice_alignment: false,
-      ministry_description: "E2E fixture description",
-      recommendation_level: "Recommended",
-      ...body,
-    }),
-    method: "POST",
-  });
+function savedWording(): BriefWording {
+  const { generated_at, ...wording } = briefInputs().brief!;
+  void generated_at;
+
+  return wording;
 }
 
-const approvedBrief = {
-  application_id: "app-1",
-  approved_by: "reviewer-2",
-  approved_version_id: "version-1",
-  cautions: [],
-  commendations: ["E2E fixture commendation"],
-  generated_actor_id: "author-1",
-  generated_at: "2026-12-01T00:00:00.000Z",
-  generated_by: "author-1",
-  headline: "E2E fixture headline",
-  id: "brief-1",
-  include_voice_alignment: false,
-  ministry_description: "E2E fixture description",
-  published: true,
-  published_at: "2026-12-02T00:00:00.000Z",
-  recommendation_level: "Recommended",
-  slug: "e2e-fixture",
-  voice_alignment_statement: null,
-};
+async function post(body: Record<string, unknown>) {
+  const response = await POST(
+    new Request("http://localhost/api/brief", {
+      body: JSON.stringify({ application_id: APP, ...body }),
+      method: "POST",
+    }),
+  );
+
+  return { body: await response.json(), status: response.status };
+}
+
+const save = (
+  change: Partial<BriefWording> = {},
+  expected: BriefWording | null = savedWording(),
+) =>
+  post({
+    action: "save",
+    declaration: DECLARATION,
+    expected,
+    wording: { ...savedWording(), ...change },
+  });
+
+let author: unknown;
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  mocks.state.brief = { ...approvedBrief };
-  mocks.state.latestVersion = { content_hash: "a".repeat(64), id: "version-1" };
+  supabase.reset();
+  author = supabase.signInAs("reviewer");
+  supabase.tables.donor_briefs = [
+    {
+      ...savedWording(),
+      application_id: APP,
+      generated_actor_name: "E2E Colleague",
+      generated_at: "2026-12-01T00:00:00.000Z",
+      published: false,
+      slug: "e2e-fixture",
+    },
+  ];
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
-describe("saving an approved, published Brief (USA-380)", () => {
-  it("saves a material edit, its version and the withdrawal in one call, built on the version read", async () => {
-    mocks.saveBriefEditAtomically.mockResolvedValueOnce({
-      revoked: true,
-      version: 2,
-      versionId: "version-2",
-      wasPublished: true,
-    });
-    const response = await POST(
-      post({ headline: "E2E fixture headline, changed", published: true }),
-    );
-    const body = (await response.json()) as {
-      published: boolean;
-      public_url: string | null;
-      revocation: { changed: string[]; wasPublished: boolean } | null;
-    };
+describe("saving", () => {
+  it("sends an edit with the wording it started from and the Brief it makes", async () => {
+    supabase.replies = [{ data: { revoked: true, was_published: true } }];
+    const { body, status } = await save({ headline: "E2E: a new headline" });
 
-    expect(response.status).toBe(200);
-    expect(mocks.saveBriefEditAtomically).toHaveBeenCalledOnce();
-    expect(mocks.saveBriefEditAtomically).toHaveBeenCalledWith(
-      expect.objectContaining({
-        briefId: "brief-1",
-        expectedVersionId: "version-1",
-        hash: "b".repeat(64),
-        reason: "donor-facing content changed (headline)",
-      }),
-    );
-    const call = mocks.saveBriefEditAtomically.mock.calls[0] as unknown as [
-      { fields: Record<string, unknown> },
+    expect(status).toBe(200);
+    const call = supabase.onlyCall("brief_save");
+    expect(call).toMatchObject({
+      p_actor: author,
+      p_declaration: { relationships: "None" },
+      p_expected: savedWording(),
+      p_reason: "donor-facing content changed (headline)",
+      p_wording: { headline: "E2E: a new headline" },
+    });
+    expect(call.p_plan!.document.headline).toBe("E2E: a new headline");
+    expect(call.p_plan!.hash).not.toBe(buildLiveBrief(briefInputs())!.hash);
+    expect(supabase.writes).toEqual([]);
+    expect(body).toMatchObject({
+      public_url: null,
+      published: false,
+      revocation: { changed: ["headline"], wasPublished: true },
+    });
+    expect(body.revocation.message).toMatch(/^Approval withdrawn on /);
+  });
+
+  it("leaves the author's words and date alone when nothing changed", async () => {
+    const { body } = await save();
+
+    const call = supabase.onlyCall("brief_save");
+    expect(call.p_wording).toEqual(savedWording());
+    expect(call.p_plan).toMatchObject(buildLiveBrief(briefInputs())!);
+    expect(body.revocation).toBeNull();
+  });
+
+  it("saves a first draft without a starting point", async () => {
+    supabase.inputs = briefInputs({ brief: null });
+    const { status } = await save({}, null);
+
+    expect(status).toBe(200);
+    expect(supabase.onlyCall("brief_save")).toMatchObject({
+      p_expected: null,
+      p_reason: "First draft",
+      p_slug: `e2e-fixture-ministry-e2e-fixture-headline-${APP}`,
+    });
+  });
+
+  it("overwrites nothing a colleague saved meanwhile, and shows it", async () => {
+    supabase.replies = Array.from({ length: 3 }, () => ({
+      error: { code: "PT409", message: "E2E: a colleague saved this Brief." },
+    }));
+    supabase.tables.donor_briefs[0].headline = "E2E: the colleague's";
+    const { body, status } = await save({ headline: "E2E: mine" });
+
+    expect(status).toBe(409);
+    expect(body).toMatchObject({
+      current: { ...savedWording(), headline: "E2E: the colleague's" },
+      error: "E2E: a colleague saved this Brief.",
+      updatedBy: "E2E Colleague",
+    });
+  });
+
+  it("says that nothing was changed when the transaction fails", async () => {
+    supabase.replies = [{ error: { code: "XX000", message: "E2E: down" } }];
+    const { body, status } = await save({ headline: "E2E: changed" });
+
+    expect(status).toBe(500);
+    expect(body.error).toMatch(/nothing was changed/);
+    expect(supabase.writes).toEqual([]);
+  });
+
+  it("refuses a level that is not one of the four, and an empty Voice Alignment section", async () => {
+    const level = await save({ recommendation_level: "Highly Recommended" });
+    expect(level.status).toBe(400);
+
+    const statement = await save({ include_voice_alignment: true });
+    expect(statement.status).toBe(400);
+    expect(statement.body.error).toMatch(/Write the Voice Alignment statement/);
+    expect(supabase.calls).toEqual([]);
+  });
+
+  it("tells an editor opened before this version to reload", async () => {
+    const { body, status } = await post({
+      headline: "E2E",
+      published: true,
+      recommendation_level: "Recommended",
+    });
+
+    expect(status).toBe(400);
+    expect(body.error).toMatch(/Copy any unsaved text, then reload/);
+    expect(supabase.calls).toEqual([]);
+  });
+});
+
+describe("publishing", () => {
+  it("publishes the Brief as it stands, with the lead's declaration", async () => {
+    supabase.replies = [{ data: { slug: "e2e-fixture" } }];
+    const { body } = await post({
+      action: "publish",
+      declaration: DECLARATION,
+    });
+
+    expect(body).toMatchObject({
+      public_url: "https://example.test/donors/e2e-fixture",
+      published: true,
+    });
+    const call = supabase.onlyCall("brief_set_published");
+    expect(call).toMatchObject({
+      p_declaration: { relationships: "None" },
+      p_published: true,
+    });
+    expect(call.p_plan).toMatchObject(buildLiveBrief(briefInputs())!);
+    expect(supabase.writes).toEqual([]);
+  });
+
+  it("needs the declaration, and the database's agreement", async () => {
+    expect((await post({ action: "publish" })).status).toBe(400);
+    expect(supabase.calls).toEqual([]);
+
+    supabase.replies = [
+      { error: { code: "PT400", message: "E2E: no decision yet." } },
     ];
-    // The edit is never published: the changed wording was not approved.
-    expect(call[0].fields.published).toBe(false);
-    expect(call[0].fields).not.toHaveProperty("application_id");
-    expect(call[0].fields).not.toHaveProperty("approved_by");
-    // The document is built from the edited fields, before anything is saved.
-    expect(mocks.buildLiveBriefDocument).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      expect.objectContaining({ headline: "E2E fixture headline, changed" }),
+    expect(await post({ action: "publish", declaration: DECLARATION })).toEqual(
+      { body: { error: "E2E: no decision yet." }, status: 400 },
     );
-    // Nothing else writes the Brief.
-    expect(mocks.update).not.toHaveBeenCalled();
-    expect(mocks.insert).not.toHaveBeenCalled();
-    expect(body.published).toBe(false);
-    expect(body.public_url).toBeNull();
-    expect(body.revocation).toMatchObject({
-      changed: ["headline"],
-      wasPublished: true,
+  });
+
+  it("takes a Brief down whatever state it is in", async () => {
+    supabase.inputs = null;
+    supabase.replies = [{ data: { slug: "e2e-fixture" } }];
+    const { body, status } = await post({
+      action: "unpublish",
+      reason: "E2E fixture",
     });
-  });
 
-  it("answers 500 and changes nothing else when the transaction fails (simulated history-write failure)", async () => {
-    mocks.saveBriefEditAtomically.mockRejectedValueOnce(
-      new ReviewActionError(
-        "The Brief was not saved, and nothing was changed. E2E: simulated history-write failure",
-      ),
-    );
-    const response = await POST(
-      post({ headline: "E2E fixture headline, changed" }),
-    );
-    const body = (await response.json()) as { error: string };
-
-    expect(response.status).toBe(500);
-    expect(body.error).toMatch(/not saved, and nothing was changed/);
-    expect(mocks.update).not.toHaveBeenCalled();
-    expect(mocks.insert).not.toHaveBeenCalled();
-  });
-
-  it("answers 409 when another change recorded a version meanwhile", async () => {
-    mocks.saveBriefEditAtomically.mockRejectedValueOnce(
-      new BriefChangedError(
-        "The Brief changed while it was being saved. Nothing was saved; reload it and try again.",
-      ),
-    );
-    const response = await POST(
-      post({ headline: "E2E fixture headline, changed" }),
-    );
-
-    expect(response.status).toBe(409);
-    expect(mocks.update).not.toHaveBeenCalled();
-  });
-
-  it("refuses to publish an edit, before anything is saved", async () => {
-    mocks.state.brief = { ...approvedBrief, published: false };
-    const response = await POST(
-      post({ headline: "E2E fixture headline, changed", published: true }),
-    );
-
-    expect(response.status).toBe(400);
-    expect(mocks.saveBriefEditAtomically).not.toHaveBeenCalled();
-  });
-});
-
-describe("saving a first draft", () => {
-  it("inserts the Brief, then records its first version through the same function", async () => {
-    mocks.state.brief = null;
-    mocks.state.latestVersion = null;
-    const response = await POST(post({}));
-
-    expect(response.status).toBe(200);
-    expect(mocks.insert).toHaveBeenCalledWith(
-      "donor_briefs",
-      expect.objectContaining({ published: false }),
-    );
-    expect(mocks.saveBriefEditAtomically).toHaveBeenCalledWith(
-      expect.objectContaining({
-        briefId: "brief-new",
-        expectedVersionId: null,
-        fields: {},
-        reason: "First draft",
-      }),
-    );
+    expect(status).toBe(200);
+    expect(body.published).toBe(false);
+    expect(supabase.onlyCall("brief_set_published")).toMatchObject({
+      p_published: false,
+      p_reason: "E2E fixture",
+    });
   });
 });

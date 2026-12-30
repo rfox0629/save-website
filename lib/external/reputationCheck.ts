@@ -6,8 +6,8 @@ import {
   extractJsonObject,
   OPENAI_MODEL,
 } from "@/lib/ai/openai";
-import { createAdminClient } from "@/lib/supabase/admin";
-import type { Database } from "@/lib/supabase/types";
+import type { CheckRow } from "@/lib/external/check-row";
+import type { Json } from "@/lib/supabase/types";
 
 type ReputationResult = {
   concern_summary: string;
@@ -17,31 +17,34 @@ type ReputationResult = {
   watchdog_notes: string;
 };
 
-type ReputationCheckResult = ReputationResult & {
-  ecfa_summary: string;
-  status: "flag" | "pass";
-};
+/**
+ * An answer without a clear yes or no is no answer: the check is recorded as
+ * not completed, never as a result about the ministry.
+ */
+function readAnswer(text: string, question: string) {
+  const answer = JSON.parse(extractJsonObject(text)) as Record<string, unknown>;
 
-function normalizeResult(value: unknown): ReputationResult {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("The AI reputation response could not be parsed.");
+  if (typeof answer[question] !== "boolean") {
+    throw new Error(`The AI search did not answer ${question}.`);
   }
 
-  const result = value as Record<string, unknown>;
+  return answer;
+}
 
+function normalizeResult(result: Record<string, unknown>): ReputationResult {
   return {
     concern_summary:
       typeof result.concern_summary === "string" &&
       result.concern_summary.trim().length > 0
         ? result.concern_summary
         : "No significant concerns identified",
-    concerns_found: Boolean(result.concerns_found),
+    concerns_found: result.concerns_found === true,
     sources: Array.isArray(result.sources)
       ? result.sources.filter(
           (item): item is string => typeof item === "string",
         )
       : [],
-    watchdog_listed: Boolean(result.watchdog_listed),
+    watchdog_listed: result.watchdog_listed === true,
     watchdog_notes:
       typeof result.watchdog_notes === "string" &&
       result.watchdog_notes.trim().length > 0
@@ -49,12 +52,6 @@ function normalizeResult(value: unknown): ReputationResult {
         : "No watchdog listing identified",
   };
 }
-
-type EcfaResult = {
-  ecfa_found?: boolean;
-  sources?: string[];
-  summary?: string;
-};
 
 function newsSearchPrompt(orgName: string, ein: string) {
   return `Research the Christian ministry named "${orgName}" (EIN: ${ein}).
@@ -84,100 +81,54 @@ Respond ONLY with a JSON object:
 }`;
 }
 
-/**
- * Searches the web for news and watchdog concerns, and for an ECFA listing.
- *
- * The two searches are independent, so they run at the same time to fit the
- * evaluation run's time limit. Each source's earlier result is replaced only
- * once its new answer has arrived: a search that fails or runs out of time
- * leaves the evidence an earlier run recorded, rather than deleting it and
- * recording nothing.
- */
-export async function checkReputation(
+/** Searches the web for news and watchdog concerns. */
+export async function searchNews(
   orgName: string,
   ein: string,
-  applicationId: string,
   options: AiCallOptions = {},
-): Promise<ReputationCheckResult> {
-  const admin = createAdminClient();
-  const db = admin;
-
-  const replaceCheck = async (
-    source: "ecfa_search" | "news_search",
-    row: Omit<
-      Database["public"]["Tables"]["external_checks"]["Insert"],
-      "application_id" | "source"
-    >,
-  ) => {
-    await db
-      .from("external_checks")
-      .delete()
-      .eq("application_id", applicationId)
-      .eq("source", source);
-
-    await db.from("external_checks").insert({
-      ...row,
-      application_id: applicationId,
-      source,
-    } satisfies Database["public"]["Tables"]["external_checks"]["Insert"]);
-  };
-
-  const [news, ecfa] = await Promise.allSettled([
-    completeWithWebSearch(newsSearchPrompt(orgName, ein), 1024, options).then(
-      async (responseText) => {
-        const parsed = normalizeResult(
-          JSON.parse(extractJsonObject(responseText)),
-        );
-        const status = parsed.concerns_found ? "flag" : "pass";
-
-        await replaceCheck("news_search", {
-          raw_result: {
-            ...parsed,
-            model: OPENAI_MODEL,
-          },
-          score_impact: parsed.concerns_found ? -1 : 1,
-          status,
-          summary: parsed.concern_summary,
-        });
-
-        return { parsed, status } as const;
-      },
+): Promise<CheckRow[]> {
+  const parsed = normalizeResult(
+    readAnswer(
+      await completeWithWebSearch(
+        newsSearchPrompt(orgName, ein),
+        1024,
+        options,
+      ),
+      "concerns_found",
     ),
-    completeWithWebSearch(ecfaSearchPrompt(orgName), 512, options).then(
-      async (ecfaResponseText) => {
-        const ecfaRaw = JSON.parse(
-          extractJsonObject(ecfaResponseText),
-        ) as EcfaResult;
+  );
 
-        const ecfaSummary =
-          typeof ecfaRaw.summary === "string" &&
-          ecfaRaw.summary.trim().length > 0
-            ? ecfaRaw.summary
-            : "No ECFA listing found";
+  return [
+    {
+      raw_result: { ...parsed, model: OPENAI_MODEL },
+      score_impact: parsed.concerns_found ? -1 : 1,
+      source: "news_search",
+      status: parsed.concerns_found ? "flag" : "pass",
+      summary: parsed.concern_summary,
+    },
+  ];
+}
 
-        await replaceCheck("ecfa_search", {
-          raw_result: ecfaRaw,
-          score_impact: null,
-          status: ecfaRaw.ecfa_found ? "pass" : "not_applicable",
-          summary: ecfaSummary,
-        });
+/** Searches the web for an ECFA listing. */
+export async function searchEcfa(
+  orgName: string,
+  options: AiCallOptions = {},
+): Promise<CheckRow[]> {
+  const parsed = readAnswer(
+    await completeWithWebSearch(ecfaSearchPrompt(orgName), 512, options),
+    "ecfa_found",
+  );
 
-        return ecfaSummary;
-      },
-    ),
-  ]);
-
-  if (news.status === "rejected") {
-    throw news.reason;
-  }
-
-  if (ecfa.status === "rejected") {
-    throw ecfa.reason;
-  }
-
-  return {
-    ...news.value.parsed,
-    ecfa_summary: ecfa.value,
-    status: news.value.status,
-  };
+  return [
+    {
+      raw_result: parsed as Json,
+      score_impact: null,
+      source: "ecfa_search",
+      status: parsed.ecfa_found ? "pass" : "not_applicable",
+      summary:
+        typeof parsed.summary === "string" && parsed.summary.trim().length > 0
+          ? parsed.summary
+          : "No ECFA listing found",
+    },
+  ];
 }

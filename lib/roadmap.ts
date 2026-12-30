@@ -1,13 +1,14 @@
-import type { Database } from "@/lib/supabase/types";
-import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
 import "server-only";
 
 import { revalidatePath } from "next/cache";
 
+import { toAssessmentChangeError } from "@/lib/assessment-change";
+import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
+import { assertNoDeclaredConflict } from "@/lib/declarations";
 import { requireReviewerMutationAccess } from "@/lib/review";
 import { ROADMAP_STATUSES, type RoadmapStatus } from "@/lib/roadmap-shared";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { Applications, RoadmapItem } from "@/lib/supabase/types";
+import type { Applications, Database, RoadmapItem } from "@/lib/supabase/types";
 
 export * from "@/lib/roadmap-shared";
 
@@ -18,6 +19,15 @@ export * from "@/lib/roadmap-shared";
  * never reads this table directly. Anything a ministry sees comes through a
  * deliberate server-side projection, and only once findings have been shared.
  */
+
+/** Staff who may work on this assessment: never someone with a conflict. */
+async function requireAssessor(applicationId: string) {
+  const { profile, user } = await requireReviewerMutationAccess();
+  const admin = createAdminClient();
+  await assertNoDeclaredConflict(admin, applicationId, user.id);
+
+  return { actor: toActorIdentity(user, profile), admin };
+}
 
 function optionalText(value: unknown) {
   if (typeof value !== "string") {
@@ -86,15 +96,12 @@ export async function createRoadmapItem(
     title?: unknown;
   },
 ) {
-  const { profile, user } = await requireReviewerMutationAccess();
+  const { actor, admin } = await requireAssessor(applicationId);
   const title = optionalText(input.title);
 
   if (!title) {
     throw new Error("A roadmap item needs a title.");
   }
-
-  const admin = createAdminClient();
-  const db = admin;
 
   const { data: application } = await admin
     .from("applications")
@@ -109,11 +116,11 @@ export async function createRoadmapItem(
     throw new Error("Application organization could not be found.");
   }
 
-  const { error } = await db.from("roadmap_items").insert({
+  const { error } = await admin.from("roadmap_items").insert({
     application_id: applicationId,
     category: optionalText(input.category),
-    created_by: user.id,
-    ...buildActorSnapshot("created", toActorIdentity(user, profile)),
+    created_by: actor.id,
+    ...buildActorSnapshot("created", actor),
     detail: optionalText(input.detail),
     due_date: optionalText(input.dueDate),
     organization_id: organizationId,
@@ -123,7 +130,7 @@ export async function createRoadmapItem(
   });
 
   if (error) {
-    throw new Error(error.message);
+    throw toAssessmentChangeError(error);
   }
 
   revalidatePath(`/applications/${applicationId}`);
@@ -141,9 +148,7 @@ export async function updateRoadmapItem(
     title?: unknown;
   },
 ) {
-  await requireReviewerMutationAccess();
-  const admin = createAdminClient();
-  const db = admin;
+  const { admin } = await requireAssessor(applicationId);
 
   // Only the fields actually supplied are changed, so a status control does
   // not blank out the rest of the item.
@@ -174,14 +179,14 @@ export async function updateRoadmapItem(
     patch.category = optionalText(input.category);
   }
 
-  const { error } = await db
+  const { error } = await admin
     .from("roadmap_items")
     .update(patch)
     .eq("id", itemId)
     .eq("application_id", applicationId);
 
   if (error) {
-    throw new Error(error.message);
+    throw toAssessmentChangeError(error);
   }
 
   revalidatePath(`/applications/${applicationId}`);
@@ -197,17 +202,14 @@ export async function setFindingsShared(
   applicationId: string,
   shared: boolean,
 ) {
-  await requireReviewerMutationAccess();
-  const admin = createAdminClient();
-  const db = admin;
-
-  const { error } = await db
+  const { admin } = await requireAssessor(applicationId);
+  const { error } = await admin
     .from("applications")
     .update({ findings_shared_at: shared ? new Date().toISOString() : null })
     .eq("id", applicationId);
 
   if (error) {
-    throw new Error(error.message);
+    throw toAssessmentChangeError(error);
   }
 
   revalidatePath(`/applications/${applicationId}`);

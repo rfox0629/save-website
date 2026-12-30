@@ -1,10 +1,8 @@
-import { buildActorSnapshot, toActorIdentity } from "@/lib/attribution";
 import "server-only";
 
-import { revalidatePath } from "next/cache";
-
 import { ForbiddenError } from "@/lib/access-error";
-import { revokeBriefApprovalForMaterialChange } from "@/lib/brief-approval";
+import { changeAssessment } from "@/lib/assessment-change";
+import { toActorIdentity } from "@/lib/attribution";
 import { requireReviewerMutationAccess } from "@/lib/review";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
@@ -56,11 +54,6 @@ export type RelationalDiligenceStatus = {
   total: number;
 };
 
-function revalidateDiligencePaths(applicationId: string) {
-  revalidatePath(`/applications/${applicationId}`);
-  revalidatePath(`/applications/${applicationId}/time-with-leadership`);
-}
-
 export async function getDiligenceEngagements(applicationId: string) {
   const admin = createAdminClient();
   const { data } = await admin
@@ -100,102 +93,51 @@ export function getRelationalDiligenceStatus(
   };
 }
 
-export async function createDiligenceEngagement(
+/**
+ * Records an engagement, or updates one. Changing what a completed engagement
+ * found, its account included, withdraws a standing approval: time with
+ * leadership informs the recommendation. Its date, place, people, follow-ups
+ * and private notes do not.
+ */
+export async function saveDiligenceEngagement(
   applicationId: string,
+  /** Null records a new engagement. */
+  engagementId: string | null,
   input: DiligenceEngagementInput,
 ) {
   const { profile, user } = await requireReviewerMutationAccess();
+  const fields = buildDiligencePayload(input);
   const admin = createAdminClient();
-  const db = admin;
 
-  const { data: application } = await admin
-    .from("applications")
-    .select("organization_id")
-    .eq("id", applicationId)
-    .maybeSingle();
-  const organizationId = (
-    application as Pick<Applications, "organization_id"> | null
-  )?.organization_id;
-
-  if (!organizationId) {
-    throw new Error("Application organization could not be found.");
-  }
-
-  const { error } = await db.from("diligence_engagements").insert({
-    ...buildDiligencePayload(input),
-    application_id: applicationId,
-    created_by: user.id,
-    ...buildActorSnapshot("created", toActorIdentity(user, profile)),
-    organization_id: organizationId,
-  });
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  revalidateDiligencePaths(applicationId);
-}
-
-export async function updateDiligenceEngagement(
-  applicationId: string,
-  engagementId: string,
-  input: DiligenceEngagementInput,
-) {
-  await requireReviewerMutationAccess();
-  const admin = createAdminClient();
-  const db = admin;
-
-  const { data: existing } = await admin
-    .from("diligence_engagements")
-    .select("donor_excerpt")
-    .eq("id", engagementId)
-    .eq("application_id", applicationId)
-    .maybeSingle();
-  const previousExcerpt =
-    (existing as Pick<DiligenceEngagement, "donor_excerpt"> | null)
-      ?.donor_excerpt ?? null;
-
-  const payload = buildDiligencePayload(input);
-
-  // Withdraw any approval FIRST, atomically with its history event. If that
-  // fails, the change below is not made; if the change then fails, the Brief
-  // is merely withdrawn, which is the safe side.
-  // The donor excerpt is the only part of an engagement a donor can ever read,
-  // so changing it is a material donor-facing change. Everything else in the
-  // record is internal and does not disturb an approval.
-  if ((payload.donor_excerpt ?? null) !== previousExcerpt) {
-    await revokeBriefApprovalForMaterialChange(
-      applicationId,
-      "the relational-diligence donor excerpt is being changed",
-    );
-  }
-
-  const { error } = await db
-    .from("diligence_engagements")
-    .update({
-      ...payload,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", engagementId)
-    .eq("application_id", applicationId);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  revalidateDiligencePaths(applicationId);
+  await changeAssessment(admin, applicationId, () => ({
+    call: (plan) =>
+      admin.rpc("assessment_save_engagement", {
+        p_actor: toActorIdentity(user, profile),
+        p_application_id: applicationId,
+        p_engagement_id: engagementId,
+        p_fields: fields,
+        p_plan: plan,
+      }),
+  }));
 }
 
 /**
- * Record (or clear) a documented exception to the in-person requirement.
- * Admin-only: a reviewer cannot waive the relational standard for their own
- * assessment.
+ * Records, or clears, an administrator's documented exception to in-person
+ * time (decision B4). Administrators only: a reviewer cannot waive the
+ * relational standard for their own assessment.
  */
 export async function setRelationalDiligenceException(
   applicationId: string,
-  reason: string | null,
+  change: {
+    /** Null clears it. */
+    exception: string | null;
+    /** The exception the administrator was looking at, or null for none. */
+    expected: string | null;
+    /** Why it is cleared. */
+    reason: string | null;
+  },
 ) {
-  const { profile } = await requireReviewerMutationAccess();
+  const { profile, user } = await requireReviewerMutationAccess();
 
   if (profile?.role !== "admin") {
     throw new ForbiddenError(
@@ -203,18 +145,17 @@ export async function setRelationalDiligenceException(
     );
   }
 
-  const trimmed = optionalText(reason);
   const admin = createAdminClient();
-  const db = admin;
 
-  const { error } = await db
-    .from("applications")
-    .update({ relational_diligence_exception: trimmed })
-    .eq("id", applicationId);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  revalidateDiligencePaths(applicationId);
+  await changeAssessment(admin, applicationId, () => ({
+    call: (plan) =>
+      admin.rpc("assessment_set_relational_exception", {
+        p_actor: toActorIdentity(user, profile),
+        p_application_id: applicationId,
+        p_exception: optionalText(change.exception),
+        p_expected: optionalText(change.expected),
+        p_plan: plan,
+        p_reason: change.reason,
+      }),
+  }));
 }
