@@ -59,6 +59,7 @@ import {
   formatDate,
 } from "@/components/save/primitives";
 import { TopBar } from "@/components/save/shell";
+import { DeclareConflictForm } from "@/components/dashboard/conflict-actions";
 import { HistoryTable } from "@/components/dashboard/history-table";
 import { InquiryDecisionActions } from "@/components/dashboard/inquiry-actions";
 import { AiTag, EvidenceTag } from "@/components/save/evidence";
@@ -105,6 +106,7 @@ import {
   getStatusLabel,
 } from "@/lib/review";
 import type { RiskFlag } from "@/lib/supabase/types";
+import { toDecisionNoticeEmail } from "@/lib/decision-shared";
 import { getStandingValidity } from "@/lib/validity";
 import { getViewerContext } from "@/lib/view-mode";
 import { isWebUrl } from "@/lib/web-url";
@@ -1317,6 +1319,20 @@ export default async function ApplicationWorkspacePage({
                 </Callout>
               ) : null}
 
+              {data.portalEmails.length > 0 ? (
+                <Callout title="Tell the ministry" tone="ink">
+                  Its portal shows it privately what SAVE decided and the
+                  message written for it. SAVE sends no email about it, so{" "}
+                  <a
+                    className="underline underline-offset-4"
+                    href={toDecisionNoticeEmail(data.portalEmails)}
+                  >
+                    write to the ministry
+                  </a>{" "}
+                  and ask them to sign in. The reasons stay in the portal.
+                </Callout>
+              ) : null}
+
               {data.application.decision ? (
                 <EvidenceCollectionControls
                   applicationId={params.id}
@@ -1400,6 +1416,8 @@ export default async function ApplicationWorkspacePage({
                 current={data.assignedReviewer}
                 reviewers={data.reviewerOptions}
               />
+              <Divider className="my-4" />
+              <DeclareConflictForm applicationId={params.id} />
             </CardBody>
           </Card>
 

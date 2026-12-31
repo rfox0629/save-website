@@ -18,7 +18,7 @@ import type {
   BriefDocumentContext,
   DonorBriefDocument,
 } from "@/lib/donor-brief-view";
-import { requireReviewerPageAccess } from "@/lib/review";
+import { requireAssessmentPageAccess } from "@/lib/review";
 import { getBriefShareUrl } from "@/lib/site-url";
 import { getStandingValidity, type AssessmentValidity } from "@/lib/validity";
 import { parseVoiceAlignmentInsight } from "@/lib/voice-alignment";
@@ -98,7 +98,7 @@ async function readInputsOrLeave(
 export async function getBriefEditorData(
   applicationId: string,
 ): Promise<BriefEditorData> {
-  const { user } = await requireReviewerPageAccess();
+  const { user } = await requireAssessmentPageAccess(applicationId);
   const admin = createAdminClient();
   const inputs = await readInputsOrLeave(admin, applicationId);
   const [
@@ -211,7 +211,7 @@ export type BriefExportData = {
 export async function getBriefExportData(
   applicationId: string,
 ): Promise<BriefExportData> {
-  await requireReviewerPageAccess();
+  await requireAssessmentPageAccess(applicationId);
 
   const admin = createAdminClient();
   const live = buildLiveBrief(await readInputsOrLeave(admin, applicationId));

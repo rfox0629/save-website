@@ -16,7 +16,7 @@ import {
   RECOMMENDATION_LEVELS,
   toBriefWording,
 } from "@/lib/brief-shared";
-import { takeDeclaration } from "@/lib/declarations";
+import { assertNoDeclaredConflict, takeDeclaration } from "@/lib/declarations";
 import { getBriefShareUrl } from "@/lib/site-url";
 import { runStaffRoute } from "@/lib/staff-route";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -213,6 +213,9 @@ export async function POST(request: Request) {
         published: true,
       });
     }
+
+    // Before anything is compared: a refusal must not carry the Brief's wording.
+    await assertNoDeclaredConflict(admin, applicationId, user.id);
 
     const { expected } = input;
     const wording = checkWording(input.wording);

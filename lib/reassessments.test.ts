@@ -2,18 +2,24 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/review", () => ({ requireReviewerPageAccess: vi.fn() }));
+vi.mock("@/lib/review", () => ({
+  requireReviewerPageAccess: async () => ({ user: { id: "user-1" } }),
+}));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: () => ({
       select: () => ({ order: async () => ({ data: rows, error: null }) }),
     }),
+    rpc: async () => ({ data: closed, error: null }),
   }),
 }));
 
 import { getReassessments } from "@/lib/reassessments";
 
 /** The staff list of published assessments (M-5). All data is fictional. */
+
+/** Assessments this person declared a conflict on. */
+const closed: string[] = [];
 
 const daysAgo = (days: number) =>
   new Date(Date.now() - days * 86_400_000).toISOString();
@@ -71,5 +77,13 @@ describe("getReassessments", () => {
       withdrawal: { reason: "E2E fixture reason" },
     });
     expect(list[2].withdrawal).toBeNull();
+  });
+
+  it("keeps the reason from someone who declared a conflict", async () => {
+    closed.push("withdrawn");
+    const list = await getReassessments();
+    closed.pop();
+
+    expect(list[3].withdrawal).toMatchObject({ reason: null });
   });
 });

@@ -21,7 +21,13 @@ import {
   type VoiceAlignmentSummary,
 } from "@/lib/voice-alignment";
 import { resolveCycleYear } from "@/lib/cycle-year";
-import { hasAuthorDeclaration, takeDeclaration } from "@/lib/declarations";
+import {
+  assertNoDeclaredConflict,
+  getConflictedApplications,
+  hasAuthorDeclaration,
+  takeDeclaration,
+} from "@/lib/declarations";
+import { SAVE_DECISION_LABEL, type SaveDecision } from "@/lib/decision-shared";
 import { isEvaluationStalled } from "@/lib/evaluation-run";
 import {
   SCORE_RANGE_FILTERS,
@@ -86,6 +92,8 @@ export type DashboardApplicationRow = {
   latestSubmittedAt: string | null;
   application: Applications;
   assignedReviewer: string | null;
+  /** This person declared a conflict, so its score and flags are left out. */
+  isConflicted: boolean;
   /** Unresolved risk flags only. */
   flagCount: number;
   highestSeverity: FlagSeverity | null;
@@ -140,6 +148,8 @@ export type ApplicationDetailData = {
    */
   vetting: Database["public"]["Tables"]["vetting_responses"]["Row"] | null;
   organization: Organizations;
+  /** The ministry's own accounts, only once SAVE has declined it. */
+  portalEmails: string[];
   reviewerOptions: ReviewerOption[];
   scoreComponents: ScoreComponent[];
   scoreRecommendation: string;
@@ -279,6 +289,11 @@ function matchesFlagSeverity(severity: FlagSeverity | null, filter?: string) {
 }
 
 export function getStatusLabel(status: string) {
+  // A completed assessment can be Not Recommended, so it is never "Approved".
+  if (status in SAVE_DECISION_LABEL) {
+    return SAVE_DECISION_LABEL[status as SaveDecision];
+  }
+
   return status
     .split("_")
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
@@ -389,6 +404,75 @@ export async function requireReviewerPageAccess() {
   return context;
 }
 
+/**
+ * Staff access to one ministry's assessment. Whoever declared a conflict of
+ * interest gets the page that says so, and what they can still do, in place of
+ * every page that shows any of it.
+ */
+export async function requireAssessmentPageAccess(applicationId: string) {
+  const context = await requireReviewerPageAccess();
+  const conflicts = await getConflictedApplications(
+    createAdminClient(),
+    context.user.id,
+  );
+
+  if (conflicts.has(applicationId)) {
+    redirect(`/applications/${applicationId}/conflict`);
+  }
+
+  return context;
+}
+
+/** What someone with a declared conflict is still shown: who has it now. */
+export async function getConflictPageData(applicationId: string) {
+  const { user } = await requireReviewerPageAccess();
+  const admin = createAdminClient();
+  const conflicts = await getConflictedApplications(admin, user.id);
+
+  if (!conflicts.has(applicationId)) {
+    redirect(`/applications/${applicationId}`);
+  }
+
+  const [{ data: application }, { data: brief }, reviewers] = await Promise.all(
+    [
+      admin
+        .from("applications")
+        .select(
+          "id, status, organization:organizations!inner(legal_name, assigned_reviewer_id)",
+        )
+        .eq("id", applicationId)
+        .maybeSingle(),
+      admin
+        .from("donor_briefs")
+        .select("approved_by, published")
+        .eq("application_id", applicationId)
+        .maybeSingle(),
+      getReviewerOptions(),
+    ],
+  );
+
+  if (!application) {
+    redirect("/dashboard");
+  }
+
+  const organization = application.organization as unknown as {
+    assigned_reviewer_id: string | null;
+    legal_name: string;
+  };
+
+  return {
+    applicationId,
+    assignedReviewer:
+      reviewers.find(({ id }) => id === organization.assigned_reviewer_id)
+        ?.email ?? null,
+    isApproved: Boolean(brief?.approved_by),
+    isPublished: Boolean(brief?.published),
+    organizationName: organization.legal_name,
+    reviewers: reviewers.filter(({ id }) => id !== user.id),
+    status: application.status,
+  };
+}
+
 export async function requireAdminPageAccess() {
   const context = await getSignedInProfile();
 
@@ -489,9 +573,10 @@ export async function getReviewerOptions() {
 export async function getDashboardData(
   filters: DashboardFilters,
 ): Promise<DashboardData> {
-  await requireReviewerPageAccess();
+  const { user } = await requireReviewerPageAccess();
 
   const admin = createAdminClient();
+  const conflicts = await getConflictedApplications(admin, user.id);
   const [
     { data: applications },
     { data: organizations },
@@ -562,8 +647,12 @@ export async function getDashboardData(
 
   const applicationRows = (applications ?? []) as Applications[];
   const organizationRows = (organizations ?? []) as Organizations[];
-  const scoreRows = (scores ?? []) as Score[];
-  const flagRows = (flags ?? []) as RiskFlag[];
+  // Of an assessment closed to this person, the queue shows that it exists and
+  // who has it. Its score and flags are left out before anything is filtered.
+  const isOpen = (row: { application_id: string }) =>
+    !conflicts.has(row.application_id);
+  const scoreRows = ((scores ?? []) as Score[]).filter(isOpen);
+  const flagRows = ((flags ?? []) as RiskFlag[]).filter(isOpen);
 
   const organizationMap = new Map(
     organizationRows.map((organization) => [organization.id, organization]),
@@ -612,11 +701,14 @@ export async function getDashboardData(
         assignedReviewer: organization.assigned_reviewer_id
           ? (reviewerEmailMap.get(organization.assigned_reviewer_id) ?? null)
           : null,
-        evaluationStalled: isEvaluationStalled({
-          latestScoreCalculatedAt: latestScore?.calculated_at,
-          status: application.status,
-          vettingSubmittedAt: vettingSubmittedAtMap.get(application.id),
-        }),
+        evaluationStalled:
+          !conflicts.has(application.id) &&
+          isEvaluationStalled({
+            latestScoreCalculatedAt: latestScore?.calculated_at,
+            status: application.status,
+            vettingSubmittedAt: vettingSubmittedAtMap.get(application.id),
+          }),
+        isConflicted: conflicts.has(application.id),
         flagCount: appFlags.length,
         highestSeverity,
         latestScore,
@@ -669,10 +761,12 @@ export async function getDashboardData(
   };
 }
 
+const DECLINED_STATUSES = new Set(["declined", "inquiry_rejected"]);
+
 export async function getApplicationDetail(
   applicationId: string,
 ): Promise<ApplicationDetailData> {
-  const { user } = await requireReviewerPageAccess();
+  const { user } = await requireAssessmentPageAccess(applicationId);
 
   const admin = createAdminClient();
   const { data: application } = await admin
@@ -788,6 +882,21 @@ export async function getApplicationDetail(
     ...(resolvedBrief?.approved_by ? [resolvedBrief.approved_by] : []),
   ]);
 
+  // Whom to tell once SAVE has declined: the ministry's own accounts.
+  const { data: portalAccounts } = DECLINED_STATUSES.has(
+    resolvedApplication.status,
+  )
+    ? await admin
+        .from("profiles")
+        .select("id")
+        .eq("organization_id", resolvedOrganization.id)
+        .eq("role", "ministry")
+        .is("deactivated_at", null)
+    : { data: [] };
+  const portalEmails = Array.from(
+    (await getUserEmailMap((portalAccounts ?? []).map(({ id }) => id))).values(),
+  ).filter((email): email is string => Boolean(email));
+
   const scoreSummary = {
     doctrine: latestScore?.doctrine_score ?? 0,
     external: latestScore?.external_trust_score ?? 0,
@@ -852,6 +961,7 @@ export async function getApplicationDetail(
         null,
     })),
     organization: resolvedOrganization,
+    portalEmails,
     reviewerOptions,
     scoreComponents,
     scoreRecommendation: getRecommendationLevel(latestScore),
@@ -1087,8 +1197,9 @@ export async function openDocument(params: {
   applicationId: string;
   documentId: string;
 }) {
-  const { actor } = await requireStaffActor();
+  const { actor, user } = await requireStaffActor();
   const admin = createAdminClient();
+  await assertNoDeclaredConflict(admin, params.applicationId, user.id);
   const { data: document } = await admin
     .from("documents")
     .select("id, document_type, file_name, storage_path")

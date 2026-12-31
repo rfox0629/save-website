@@ -216,6 +216,25 @@ describe("what a declaration on record means", () => {
     await expect(act()).rejects.toBeInstanceOf(DeclaredConflictError);
   });
 
+  it("a conflict covers every application of that ministry, and no other's", async () => {
+    supabase.tables.applications = [
+      { id: APP, organization_id: "org-1" },
+      { id: "app-2", organization_id: "org-1" },
+      { id: "app-3", organization_id: "org-2" },
+    ];
+    onRecord(
+      ["user-1", "app-2", true],
+      ["user-1", APP, false],
+      ["user-1", "app-3", false],
+    );
+    const clear = (id: string) =>
+      isClearOfConflict(supabase.admin, id, "user-1");
+
+    expect(await isClear()).toBe(false);
+    await expect(act()).rejects.toBeInstanceOf(DeclaredConflictError);
+    expect(await clear("app-3")).toBe(true);
+  });
+
   it("only someone who has written the Brief declared as its author", async () => {
     const wrote = (userId: string, applicationId = APP) =>
       hasAuthorDeclaration(supabase.admin, applicationId, userId);

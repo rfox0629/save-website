@@ -81,6 +81,24 @@ beforeEach(() => {
 });
 
 describe("saving", () => {
+  it("shows none of the Brief to someone who declared a conflict", async () => {
+    supabase.tables.assessment_declarations = [
+      {
+        application_id: APP,
+        declarant_id: (author as { id: string }).id,
+        has_disqualifying_conflict: true,
+      },
+    ];
+    const { body, status } = await save({}, {
+      ...savedWording(),
+      headline: "E2E: stale",
+    });
+
+    expect(status).toBe(403);
+    expect(Object.keys(body)).toEqual(["error"]);
+    expect(supabase.calls).toEqual([]);
+  });
+
   it("sends an edit with the wording it started from and the Brief it makes", async () => {
     supabase.replies = [{ data: { revoked: true, was_published: true } }];
     const { body, status } = await save({ headline: "E2E: a new headline" });

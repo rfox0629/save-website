@@ -6,6 +6,7 @@ import {
   reportMaterialChange,
   setEvidenceCollection,
 } from "@/lib/decision";
+import { DECLARED_CONFLICT_MESSAGE } from "@/lib/declaration-shared";
 import {
   saveDiligenceEngagement,
   setRelationalDiligenceException,
@@ -439,6 +440,17 @@ describe("opening a ministry's document", () => {
     supabase.replies = [{ error: { code: "XX000", message: "E2E: down" } }];
 
     await expect(open()).rejects.toMatchObject({ status: 500 });
+    expect(supabase.links).toEqual([]);
+  });
+
+  it("gives nothing to someone who declared a conflict", async () => {
+    const { id } = supabase.signInAs("admin");
+    supabase.tables.assessment_declarations = [
+      { application_id: APP, declarant_id: id, has_disqualifying_conflict: true },
+    ];
+
+    await expect(open()).rejects.toThrow(DECLARED_CONFLICT_MESSAGE);
+    expect(supabase.calls).toEqual([]);
     expect(supabase.links).toEqual([]);
   });
 

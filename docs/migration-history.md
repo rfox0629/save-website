@@ -96,6 +96,10 @@ production entry with no repository file. It is read-only.
 
 Every migration above is applied in production (checked December 31, 2026).
 
+Waiting for the founder's approval, and not applied:
+`20261231180000_conflict_access_and_declined_briefs`. Apply it before deploying
+the app code that comes with it, which calls `staff_conflicts`.
+
 ### Notes on the table
 
 `allow_reviewer_notes_to_outlive_reviewer` was applied on its own two minutes

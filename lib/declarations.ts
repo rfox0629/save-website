@@ -6,6 +6,7 @@ import {
 } from "@/lib/assessment-change";
 import { toActorIdentity } from "@/lib/attribution";
 import {
+  DECLARE_CONFLICT_REQUIRED_MESSAGE,
   DeclarationError,
   DeclaredConflictError,
   parseDeclaration,
@@ -21,6 +22,30 @@ type Profile = Parameters<typeof toActorIdentity>[1];
 type AdminClient = ReturnType<typeof createAdminClient>;
 
 /**
+ * Every application closed to this person by a conflict of interest they
+ * declared. A tie is to the ministry, so one declaration covers all of its
+ * applications (the database decides which: staff_conflicts). The server reads
+ * with the service role, which row-level security does not limit, so whatever
+ * shows staff an assessment asks here first. Fails closed.
+ */
+export async function getConflictedApplications(
+  admin: AdminClient,
+  userId: string,
+): Promise<Set<string>> {
+  const { data, error } = await admin.rpc("staff_conflicts", {
+    p_person_id: userId,
+  });
+
+  if (error) {
+    throw new Error(
+      "Your conflict-of-interest declarations could not be read.",
+    );
+  }
+
+  return new Set(data);
+}
+
+/**
  * Whether this person may read evidence SAVE keeps from anyone with a tie to
  * the ministry: they have declared on this assessment, and never a conflict.
  * No declaration, or a record that cannot be read, is a no.
@@ -30,16 +55,20 @@ export async function isClearOfConflict(
   applicationId: string,
   userId: string,
 ) {
-  const { data, error } = await admin
-    .from("assessment_declarations")
-    .select("has_disqualifying_conflict")
-    .eq("application_id", applicationId)
-    .eq("declarant_id", userId);
+  const [{ count, error }, conflicts] = await Promise.all([
+    admin
+      .from("assessment_declarations")
+      .select("id", { count: "exact", head: true })
+      .eq("application_id", applicationId)
+      .eq("declarant_id", userId),
+    getConflictedApplications(admin, userId).catch(() => null),
+  ]);
 
   return (
     !error &&
-    data.length > 0 &&
-    data.every((declaration) => !declaration.has_disqualifying_conflict)
+    Boolean(count) &&
+    conflicts !== null &&
+    !conflicts.has(applicationId)
   );
 }
 
@@ -74,22 +103,44 @@ export async function assertNoDeclaredConflict(
   applicationId: string,
   userId: string,
 ) {
-  const { count, error } = await admin
-    .from("assessment_declarations")
-    .select("id", { count: "exact", head: true })
-    .eq("application_id", applicationId)
-    .eq("declarant_id", userId)
-    .eq("has_disqualifying_conflict", true);
-
-  if (error) {
-    throw new Error(
-      "Your conflict-of-interest declarations could not be read.",
-    );
-  }
-
-  if (count) {
+  if ((await getConflictedApplications(admin, userId)).has(applicationId)) {
     throw new DeclaredConflictError();
   }
+}
+
+/**
+ * Records a conflict of interest outside any action: staff step aside as soon
+ * as they know, not when they next try to do something.
+ */
+export async function declareConflict(params: {
+  applicationId: string;
+  profile: Profile;
+  relationships: unknown;
+  user: Actor;
+}) {
+  const relationships =
+    typeof params.relationships === "string" ? params.relationships.trim() : "";
+
+  if (!relationships || relationships.length > 2000) {
+    throw new DeclarationError(DECLARE_CONFLICT_REQUIRED_MESSAGE);
+  }
+
+  const { error } = await createAdminClient().rpc(
+    "assessment_declare_conflict",
+    {
+      p_actor: toActorIdentity(params.user, params.profile),
+      p_application_id: params.applicationId,
+      p_relationships: relationships,
+      p_role: "staff_member",
+      p_stage: "stepping_aside",
+    },
+  );
+
+  if (error) {
+    throw toAssessmentChangeError(error);
+  }
+
+  revalidateAssessment(params.applicationId);
 }
 
 /**

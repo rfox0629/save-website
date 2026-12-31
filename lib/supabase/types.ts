@@ -1808,6 +1808,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      staff_conflicts: {
+        Args: { p_person_id: string };
+        Returns: string[];
+      };
       assessment_declare_conflict: {
         Args: {
           p_actor: Json;

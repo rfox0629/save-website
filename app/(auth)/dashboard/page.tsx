@@ -136,8 +136,8 @@ export default async function DashboardPage({
           <Stat label="Under review" value={data.summary.underReview} />
           <Stat label="Pending inquiry" value={data.summary.pendingInquiry} />
           <Stat
-            caption="Assessment completed"
-            label="Approved decisions"
+            caption="SAVE's decision recorded"
+            label="Assessments completed"
             value={data.summary.approved}
           />
         </StatRow>
@@ -235,6 +235,11 @@ export default async function DashboardPage({
                           <Badge tone={statusTone(row.application.status)}>
                             {getStatusLabel(row.application.status)}
                           </Badge>
+                          {row.isConflicted ? (
+                            <Badge className="ml-1.5" tone="clay">
+                              Conflict declared
+                            </Badge>
+                          ) : null}
                           {row.evaluationStalled ? (
                             <Badge className="ml-1.5" tone="clay">
                               Evaluation not run

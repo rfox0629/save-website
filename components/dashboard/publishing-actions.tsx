@@ -26,6 +26,11 @@ import {
   formatDate,
 } from "@/components/save/primitives";
 import type { BriefApprovalBasis } from "@/lib/brief-review";
+import {
+  SAVE_DECISION_LABEL,
+  SAVE_DECISIONS,
+  type SaveDecision,
+} from "@/lib/decision-shared";
 
 /**
  * The Brief's review state on the application workspace. Approval itself
@@ -372,7 +377,7 @@ export function DecisionControls({
 
   const recorded = decision ? (
     <Callout
-      title={`SAVE decision recorded: ${decision === "approved" ? "Approved" : "Declined"}`}
+      title={`SAVE decision recorded: ${SAVE_DECISION_LABEL[decision as SaveDecision] ?? decision}`}
       tone={decision === "approved" ? "sage" : "clay"}
     >
       Recorded by {decisionActorEmail ?? "a SAVE administrator"}
@@ -408,13 +413,24 @@ export function DecisionControls({
   return (
     <div>
       {recorded ? <div className="mb-4">{recorded}</div> : null}
-      <Field label={recorded ? "New SAVE decision" : "SAVE decision"} required>
+      <Field
+        help={
+          choice === "approved"
+            ? "SAVE stands behind the Brief at the level it gives, Not Recommended included. It can then be published to donors."
+            : "SAVE does not complete this assessment. There is no result and no Brief is published; one already published comes down. This is not a Not Recommended result: for that, choose Assessment completed."
+        }
+        label={recorded ? "New SAVE decision" : "SAVE decision"}
+        required
+      >
         <Select
           onChange={(event) => setChoice(event.target.value)}
           value={choice}
         >
-          <option value="approved">Approved</option>
-          <option value="declined">Declined</option>
+          {SAVE_DECISIONS.map((value) => (
+            <option key={value} value={value}>
+              {SAVE_DECISION_LABEL[value]}
+            </option>
+          ))}
         </Select>
       </Field>
       <div className="mt-3">

@@ -115,7 +115,7 @@ export async function recordApproval(page: Page) {
   await expect(record).toBeDisabled();
   await declareNoConflict(decision, "assessment_lead");
   await record.click();
-  await expect(page.getByText(/SAVE decision recorded: Approved/)).toBeVisible({
+  await expect(page.getByText(/SAVE decision recorded: Assessment completed/)).toBeVisible({
     timeout: 20_000,
   });
 }
