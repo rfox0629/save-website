@@ -145,10 +145,21 @@ test.describe("mobile layout", () => {
 
   test("staff workspace", async ({ page }) => {
     const state = loadRunState();
-    await signIn(page, state.reviewer, `/applications/${state.applicationId}`);
+    await signIn(page, state.author, `/applications/${state.applicationId}`);
     await expect(page.locator("#decision")).toBeAttached();
     await expectNoSidewaysScroll(page);
     await capture(page, "mobile-staff-workspace");
+  });
+
+  test("an assessment closed by a declared conflict", async ({ page }) => {
+    const state = loadRunState();
+    // This reviewer declared one in stage 5.
+    await signIn(page, state.reviewer, `/applications/${state.applicationId}`);
+    await expect(
+      page.getByText("This assessment is closed to you"),
+    ).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await capture(page, "mobile-staff-conflict");
   });
 });
 
