@@ -15,8 +15,10 @@ and Supabase project; never change it from here.
 - **Database, auth, storage:** Supabase project `save-platform` (ref
   `puewobcjsgfiwcooxsmg`). Confirm the binding from the deployed bundle, not
   from project names; the organisation holds other, unrelated projects.
-  Auth is email and password plus magic links; staff also give a code from an
-  authenticator app. Documents live in the private bucket
+  Auth is email and password plus magic links; staff with an authenticator app
+  also give its code. An authenticator becomes mandatory with
+  `STAFF_TWO_STEP_SIGN_IN=required`, which has to be set before public launch
+  (`docs/staff-accounts.md`). Documents live in the private bucket
   `ministry-documents`, under `<organization_id>/…`.
   The "Supabase Preview" check on pull requests comes from a GitHub
   integration that still names the deleted original project, so it skips.
@@ -72,6 +74,9 @@ see `docs/staff-accounts.md`.
   inside their own storage folder, and refused once SAVE has decided unless a
   reviewer reopened evidence collection. Policies plus guard triggers enforce
   this in the database.
+- **New tables start closed.** A new table in `public` is granted to nobody but
+  the server; its migration grants what each role needs, by column where a row
+  mixes a ministry's own answers with SAVE's working record (`organizations`).
 - **Staff** act through server code with the service role, after the server
   confirms their role and their sign-in code (`requireReviewerMutationAccess`,
   `lib/staff-session.ts`). A session that gave only a password is not a staff

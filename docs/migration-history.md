@@ -90,16 +90,10 @@ production entry with no repository file. It is read-only.
 | `20261230040041` | `20261230120000_assessment_history_and_evidence_lock` | `20261230120000_assessment_history_and_evidence_lock.sql` |
 | `20261230184950` | `20261230130000_atomic_assessment_changes` | `20261230130000_atomic_assessment_changes.sql` |
 | `20261230185207` | `20261230140000_staff_accounts_and_two_step_sign_in` | `20261230140000_staff_accounts_and_two_step_sign_in.sql` |
+| `20261230185425` | `20261230150000_ministry_confidentiality_and_disclosures` | `20261230150000_ministry_confidentiality_and_disclosures.sql` |
+| `20261230201049` | `20261230160000_organization_staff_fields` | `20261230160000_organization_staff_fields.sql` |
 
 Every migration above is applied in production (checked December 30, 2026).
-
-### Applied, file to follow
-
-`20261230150000_ministry_confidentiality_and_disclosures` (version
-`20261230185425`, Linear USA-381) is applied in production. Its file and its
-tests come in the follow-up pull request that completes Phase 3. Until then
-`scripts/check-migration-history.mjs` lists it as an entry with no repository
-file.
 
 ### Notes on the table
 
