@@ -29,3 +29,11 @@ export function getRequestBaseUrl() {
 
   return process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.savestandard.org";
 }
+
+/**
+ * The address staff share: a Brief's public summary, which leads a donor to
+ * the full Brief (decision M-12).
+ */
+export function getBriefShareUrl(slug: string) {
+  return `${getRequestBaseUrl()}/brief/${slug}`;
+}

@@ -48,6 +48,7 @@ export function staffRoutes(applicationId: string, organizationId: string) {
 export function staffPages(applicationId: string) {
   return [
     "/dashboard",
+    "/dashboard/reassessments",
     "/dashboard/security",
     "/admin/staff",
     "/admin/donor-requests",

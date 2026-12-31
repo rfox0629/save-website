@@ -13,7 +13,7 @@ const trustSignals = [
   "One published standard, applied by qualified reviewers",
   "No pay-to-play recommendations",
   "Every Brief approved by a second, independent reviewer",
-  "Public-facing briefs designed for decision-makers",
+  "A public summary of every published Brief, and the full Brief for registered donors",
 ];
 
 export default function ForDonorsPage() {

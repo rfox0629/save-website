@@ -542,7 +542,7 @@ export default async function PublicHomePage() {
           </p>
           <ul className="mb-10 space-y-2.5">
             {[
-              "Access to all published ministry briefs",
+              "The full SAVE Brief for every ministry in the library",
               "Honest commendations and cautions",
               "Full evaluation summary, what was included",
               "Recommendation level in plain language",

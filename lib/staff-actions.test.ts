@@ -1,7 +1,11 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { recordSaveDecision, setEvidenceCollection } from "@/lib/decision";
+import {
+  recordSaveDecision,
+  reportMaterialChange,
+  setEvidenceCollection,
+} from "@/lib/decision";
 import {
   saveDiligenceEngagement,
   setRelationalDiligenceException,
@@ -154,6 +158,12 @@ describe("each change is one database call", () => {
           reason: REASON,
         }),
       { p_open: true, p_reason: REASON },
+      {},
+    ],
+    [
+      "assessment_report_material_change",
+      () => reportMaterialChange({ applicationId: APP, reason: REASON }),
+      { p_reason: REASON },
       {},
     ],
     [

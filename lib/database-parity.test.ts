@@ -29,6 +29,7 @@ const migration = (name: string) =>
 const history = migration(
   "20261230120000_assessment_history_and_evidence_lock",
 );
+const access = migration("20261231120000_donor_access_and_validity");
 const changes = migration("20261230130000_atomic_assessment_changes");
 
 /** The part of a migration from `start` to the next `end`. */
@@ -86,7 +87,7 @@ describe("the database agrees with the app", () => {
     expect(
       quoted(
         section(
-          history,
+          access,
           "add constraint staff_audit_events_action_check",
           "));",
         ),

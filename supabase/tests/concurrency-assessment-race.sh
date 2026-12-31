@@ -105,6 +105,8 @@ create function e2e_race.publish(p boolean default true) returns jsonb language 
   select public.brief_set_published(e2e_race.id('app'), p, (e2e_race.brief()).approved_at, null, '{"relationships": "None"}', e2e_race.plan(), e2e_race.actor('author')) $$;
 create function e2e_race.reopen(p boolean default true) returns jsonb language sql as $$
   select public.evidence_collection_set(e2e_race.id('app'), p, 'E2E fixture reason', e2e_race.plan(), e2e_race.actor('admin')) $$;
+create function e2e_race.material() returns jsonb language sql as $$
+  select public.assessment_report_material_change(e2e_race.id('app'), 'E2E fixture reason', e2e_race.plan(), e2e_race.actor('admin')) $$;
 create function e2e_race.conflict(p_who text) returns jsonb language sql as $$
   select public.assessment_declare_conflict(e2e_race.id('app'), 'brief_author', 'brief_authoring', 'E2E fixture: a relative', e2e_race.actor(p_who)) $$;
 create function e2e_race.send_to_ministry() returns jsonb language sql as $$
@@ -273,6 +275,15 @@ holds "the declaration unpublishes it" "not (e2e_race.brief()).published and (e2
 SCENARIO="21. sent back to the ministry, then decision"
 race approved "send_to_ministry()" "decide()"
 refused "the decision is refused" "A second reviewer must approve"
+
+SCENARIO="22. material change, then publication"
+race decided "material()" "publish()"
+refused "the publication is refused" "A second reviewer must approve"
+holds "nothing is published" "not (e2e_race.brief()).published"
+
+SCENARIO="23. publication, then material change"
+race decided "publish()" "material()"
+holds "the report unpublishes it and reopens the assessment" "not (e2e_race.brief()).published and (e2e_race.brief()).approved_by is null and (select evidence_reopened_at is not null from public.applications where id = e2e_race.id('app'))"
 
 echo "concurrency: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

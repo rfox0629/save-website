@@ -3,6 +3,7 @@ import { Lora } from "next/font/google";
 import { AutoPrint } from "@/components/brief/auto-print";
 import { SaveBrief } from "@/components/brief/save-brief";
 import { getBriefExportData } from "@/lib/brief";
+import { toBriefValidity } from "@/lib/validity";
 
 const lora = Lora({
   subsets: ["latin"],
@@ -43,6 +44,7 @@ export default async function BriefExportPage({
         document={data.document}
         draft={!data.isApproved}
         titleClassName={lora.className}
+        validity={toBriefValidity(data.validity)}
       />
     </main>
   );

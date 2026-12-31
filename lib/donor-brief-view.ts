@@ -1,5 +1,6 @@
 import type { BriefDiligenceItem } from "@/lib/brief-diligence";
 import { getBriefRationale } from "@/lib/brief-shared";
+import type { BriefValidity } from "@/lib/validity";
 
 /**
  * The SAVE Brief as one document (founder decision F-4).
@@ -218,7 +219,10 @@ export type DonorBriefDocument = {
     name: string;
   };
   headline: string | null;
-  /** "March 2027": the month the Brief's current wording was written. */
+  /**
+   * "March 2027": the month the Brief's current wording was written. Kept in
+   * the snapshot; donors are shown the date of SAVE's decision instead (M-5).
+   */
   assessedOn: string | null;
   recommendation: {
     level: string | null;
@@ -431,34 +435,87 @@ export function getLeadingSentences(
  * in the Brief, in the approved words.
  */
 export type PublishedBriefCard = {
-  assessedOn: string | null;
   focus: string[];
-  id: string;
   location: string;
   name: string;
   recommendation: string | null;
   slug: string;
   /** The first full sentence of the approved summary. */
   summary: string | null;
+  validity: BriefValidity;
 };
 
 export function buildPublishedBriefCard({
   document,
-  id,
   slug,
+  validity,
 }: {
   document: DonorBriefDocument;
-  id: string;
   slug: string;
+  validity: BriefValidity;
 }): PublishedBriefCard {
   return {
-    assessedOn: document.assessedOn,
     focus: [...document.organization.focus],
-    id,
     location: document.organization.location,
     name: document.organization.name,
     recommendation: document.recommendation.level,
     slug,
     summary: getLeadingSentences(document.summary, 1),
+    validity,
+  };
+}
+
+/* ------------------------------------------------------------------------ */
+/* Public summary (founder decision M-12)                                    */
+/* ------------------------------------------------------------------------ */
+
+/**
+ * What anyone may read of a published Brief, without an account. The database
+ * builds it from the approved version (public.brief_public_summary) and never
+ * sends more; `buildPublicBriefSummary` makes the same thing for a preview,
+ * which has no record to read.
+ */
+export type PublicBriefSummary = {
+  about: string;
+  /** How many areas for donor awareness the Brief has, and the first in full. */
+  cautions: { count: number; first: string | null };
+  /** The names of the external checks SAVE ran, without their results. */
+  checksRun: string[];
+  commendations: string[];
+  headline: string | null;
+  includesVoiceAlignment: boolean;
+  organization: DonorBriefDocument["organization"];
+  recommendation: DonorBriefDocument["recommendation"];
+  slug: string;
+  summary: string | null;
+  validity: BriefValidity;
+};
+
+export function buildPublicBriefSummary({
+  document,
+  slug,
+  validity,
+}: {
+  document: DonorBriefDocument;
+  slug: string;
+  validity: BriefValidity;
+}): PublicBriefSummary {
+  return {
+    about: document.about,
+    cautions: {
+      count: document.cautions.length,
+      first: document.cautions[0] ?? null,
+    },
+    checksRun: document.externalChecks.rows
+      .filter((row) => row.result !== "Not performed")
+      .map((row) => row.label),
+    commendations: document.commendations,
+    headline: document.headline,
+    includesVoiceAlignment: Boolean(document.voiceAlignment),
+    organization: document.organization,
+    recommendation: document.recommendation,
+    slug,
+    summary: document.summary,
+    validity,
   };
 }

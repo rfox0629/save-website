@@ -81,6 +81,31 @@ describe("SaveBrief", () => {
     );
   });
 
+  it("dates the assessment by SAVE's decision (M-5)", () => {
+    const show = (status: "current" | "review_due") =>
+      renderToStaticMarkup(
+        <SaveBrief
+          document={document}
+          validity={{
+            assessedOn: "2026-12-10",
+            nextReviewOn: "2027-12-10",
+            status,
+          }}
+        />,
+      );
+
+    expect(show("current")).toContain("December 10, 2026");
+    expect(show("current")).toContain("December 10, 2027");
+    expect(show("current")).toContain("Current");
+    expect(show("current")).not.toContain("due for review");
+    expect(show("review_due")).toContain("Review due");
+    expect(show("review_due")).toContain("is due for review");
+    // Before a decision there is no date to show, and none is invented.
+    expect(renderToStaticMarkup(<SaveBrief document={document} />)).toContain(
+      "The date of SAVE&#x27;s decision",
+    );
+  });
+
   it("shows the author's reasons with the recommendation", () => {
     expect(renderToStaticMarkup(<SaveBrief document={document} />)).toContain(
       "E2E rationale (fixture).",

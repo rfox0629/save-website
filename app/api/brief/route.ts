@@ -17,7 +17,7 @@ import {
   toBriefWording,
 } from "@/lib/brief-shared";
 import { takeDeclaration } from "@/lib/declarations";
-import { getRequestBaseUrl } from "@/lib/site-url";
+import { getBriefShareUrl } from "@/lib/site-url";
 import { runStaffRoute } from "@/lib/staff-route";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -100,7 +100,7 @@ function checkWording(wording: BriefWording): BriefWording {
 }
 
 function publicUrl(published: boolean, slug: string | null) {
-  return published && slug ? `${getRequestBaseUrl()}/donors/${slug}` : null;
+  return published && slug ? getBriefShareUrl(slug) : null;
 }
 
 async function readBriefRow(admin: AdminClient, applicationId: string) {

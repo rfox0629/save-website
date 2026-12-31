@@ -1,3 +1,5 @@
+import { getAssessmentValidity } from "@/lib/validity";
+
 /**
  * The five stages of a SAVE assessment (founder decision M-9, December 11,
  * 2026). This is the only definition: public pages, the ministry portal, the
@@ -63,7 +65,7 @@ export type AssessmentStageId = AssessmentStage["id"];
 export const ONGOING_ACCOUNTABILITY = {
   name: "Ongoing accountability",
   summary:
-    "A SAVE Brief is valid for twelve months. SAVE reviews it when it falls due, or sooner if material concerns arise.",
+    "A SAVE Brief is valid for twelve months from SAVE's decision. SAVE reviews it when it falls due, or sooner if material concerns arise.",
 } as const;
 
 export type VoiceAlignmentProgress = "not_started" | "in_progress" | "complete";
@@ -98,13 +100,20 @@ function upTo(id: AssessmentStageId | null): AssessmentStagePosition {
   };
 }
 
-/** How far a Brief has come, from the row's own approval and publication. */
+/**
+ * How far a Brief has come, from the row's own approval and publication. One
+ * whose assessment is out of date is not published any more (M-5).
+ */
 export function getBriefProgress(
   brief: { approved_by: string | null; published: boolean | null } | null,
+  decisionDate: string | null,
 ): BriefProgress {
   if (!brief) return "none";
   if (!brief.approved_by) return "draft";
-  return brief.published ? "published" : "approved";
+  return brief.published &&
+    getAssessmentValidity(decisionDate)?.status !== "expired"
+    ? "published"
+    : "approved";
 }
 
 /**

@@ -182,7 +182,7 @@ describe("publishing", () => {
     });
 
     expect(body).toMatchObject({
-      public_url: "https://example.test/donors/e2e-fixture",
+      public_url: "https://example.test/brief/e2e-fixture",
       published: true,
     });
     const call = supabase.onlyCall("brief_set_published");

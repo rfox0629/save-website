@@ -532,6 +532,11 @@ test.describe.serial("the whole journey on a phone", () => {
       page.getByText(/^An AI-assisted search of public news sources/),
     ).toBeVisible();
     await look(page, "phone-donor-brief");
+    await page.goto(page.url().replace("/donors/", "/brief/"));
+    await expect(page.locator("[data-brief-summary]")).toBeVisible();
+    await look(page, "phone-public-summary");
+    await page.getByRole("link", { name: "Read the full Brief" }).click();
+    await expect(page.locator("[data-save-brief]")).toBeVisible();
     const html = await (await page.request.get(page.url())).text();
     for (const internal of [BOARD_ANSWER, EARLIER_DISPUTE, "disclosed_legal_action"]) {
       expect(html).not.toContain(internal);

@@ -1,19 +1,26 @@
 import "server-only";
 
-import type { PublishedBriefCard } from "@/lib/donors";
 import type { Demonstration, PreviewStage } from "@/lib/preview-demonstration";
 import { getOrganizationLocation } from "@/lib/brief-shared";
 import {
   buildDonorBriefDocument,
+  buildPublicBriefSummary,
   buildPublishedBriefCard,
   type BriefDocumentContext,
   type DonorBriefDocument,
+  type PublicBriefSummary,
+  type PublishedBriefCard,
 } from "@/lib/donor-brief-view";
 import type {
   Applications,
   DonorBrief,
   Organizations,
 } from "@/lib/supabase/types";
+import {
+  getAssessmentValidity,
+  toBriefValidity,
+  type BriefValidity,
+} from "@/lib/validity";
 
 /**
  * Builds the records the real SAVE components render from a ministry's
@@ -173,6 +180,30 @@ export function demonstrationBriefDocument(
   });
 }
 
+/**
+ * The dates a demonstration shows: as if SAVE had decided today. A real Brief
+ * takes them from its formal decision (M-5).
+ */
+export function demonstrationValidity(): BriefValidity {
+  return toBriefValidity(getAssessmentValidity(new Date().toISOString()))!;
+}
+
+/** What a visitor without an account would read of the demonstration (M-12). */
+export function demonstrationBriefSummary(
+  preview: PreviewSubject,
+  demo: Demonstration,
+): PublicBriefSummary | null {
+  const document = demonstrationBriefDocument(preview, demo);
+
+  return document
+    ? buildPublicBriefSummary({
+        document,
+        slug: DEMONSTRATION_SLUG,
+        validity: demonstrationValidity(),
+      })
+    : null;
+}
+
 /** The one card the donor library shows inside a preview. */
 export function demonstrationBriefCard(
   preview: PreviewSubject,
@@ -183,8 +214,8 @@ export function demonstrationBriefCard(
   return document
     ? buildPublishedBriefCard({
         document,
-        id: DEMO_ID,
         slug: DEMONSTRATION_SLUG,
+        validity: demonstrationValidity(),
       })
     : null;
 }

@@ -37,7 +37,7 @@ Layout:
 
 | Path | What |
 | --- | --- |
-| `app/(public)` | Public site, public brief pages |
+| `app/(public)` | Public site, public summary of a Brief (`brief`), full Brief for donors and staff (`donors/[slug]`) |
 | `app/(auth)/portal`, `register` | Ministry portal: inquiry, Complete Application, findings |
 | `app/(auth)/applications`, `admin`, `dashboard` | Staff workspace |
 | `app/(auth)/donors` | Donor library |
@@ -91,7 +91,10 @@ see `docs/staff-accounts.md`.
   `assessment_record_history`, `brief_versions`, `brief_approval_events`,
   `assessment_declarations` and `inquiry_events` refuse updates and deletes,
   from the service role too.
-- **Donors** see only published, approved briefs. Pass a client component only
+- **Donors** see only published, approved briefs that are not out of date, and
+  only through `lib/brief-access.ts`: a session read of a database function that
+  decides who may have it. The public reads a summary; the full Brief is for
+  signed-in donors and staff. Pass a client component only
   the fields it displays: Next serialises every prop into the page, so a
   spread database row ships to the browser whole.
 - **Routes** authenticate first and answer refused callers with 401 or 403

@@ -1,10 +1,11 @@
 import { DonorNav } from "@/components/donors/donor-nav";
 import { DonorHome } from "@/components/dashboard/donor-home";
-import { requireDonorBriefs } from "@/lib/donors";
+import { buildPublishedBriefCard } from "@/lib/donor-brief-view";
+import { requireDonorLibrary } from "@/lib/donors";
 
 export default async function DonorsPage() {
   const { briefs, canPreview, currentViewMode, userEmail } =
-    await requireDonorBriefs();
+    await requireDonorLibrary();
 
   return (
     <main className="min-h-screen bg-[#F9F6F0] px-6 py-10 text-[#1A4480]">
@@ -14,7 +15,7 @@ export default async function DonorsPage() {
           currentViewMode={currentViewMode}
           email={userEmail}
         />
-        <DonorHome briefs={briefs} />
+        <DonorHome briefs={briefs.map(buildPublishedBriefCard)} />
       </div>
     </main>
   );

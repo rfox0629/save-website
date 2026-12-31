@@ -1,10 +1,9 @@
 import "server-only";
 
 import { parseReviewerSummary } from "@/lib/ai/reviewerSummary";
-import { requireDonorBriefs } from "@/lib/donors";
+import { requireDonorLibrary } from "@/lib/donors";
 import { AI_LABEL, isAiWrittenCheck } from "@/lib/evidence-classes";
-import { getPublishedBriefBySlug } from "@/lib/brief";
-import type { DonorBriefDocument } from "@/lib/donor-brief-view";
+import type { FullBrief } from "@/lib/brief-access";
 import {
   getRecommendationLevel,
   requireReviewerPageAccess,
@@ -16,6 +15,12 @@ import type {
   Organizations,
   Score,
 } from "@/lib/supabase/types";
+import {
+  formatDay,
+  getAssessmentValidity,
+  VALIDITY_LABEL,
+  type AssessmentValidity,
+} from "@/lib/validity";
 
 export type CompareOption = {
   label: string;
@@ -46,6 +51,8 @@ export type CompareRecord = {
   aiTriage: string | null;
   topRisks: string[];
   topStrengths: string[];
+  /** When SAVE assessed it, and whether that still stands (M-5). */
+  validity: string | null;
 };
 
 export type ComparisonPageData = {
@@ -55,6 +62,14 @@ export type ComparisonPageData = {
   right: CompareRecord | null;
   rightValue: string | null;
 };
+
+function describeValidity(
+  validity: Omit<AssessmentValidity, "withdrawnOn"> | null,
+) {
+  return validity
+    ? `Assessed ${formatDay(validity.assessedOn)} · Next review ${formatDay(validity.nextReviewOn)} · ${VALIDITY_LABEL[validity.status]}`
+    : null;
+}
 
 function getCheckSignal(
   checks: ExternalCheck[],
@@ -153,6 +168,9 @@ function buildCompareRecord({
     aiTriage,
     topRisks,
     topStrengths,
+    validity: describeValidity(
+      getAssessmentValidity(application.decision_date),
+    ),
   };
 }
 
@@ -162,10 +180,11 @@ function buildCompareRecord({
  * category assessments and its follow-up questions stay in the staff
  * comparison.
  */
-export function buildDonorCompareRecord(
-  id: string,
-  document: DonorBriefDocument,
-): CompareRecord {
+export function buildDonorCompareRecord({
+  document,
+  slug,
+  validity,
+}: FullBrief): CompareRecord {
   return {
     categoryAssessments: [],
     executiveSummary:
@@ -176,12 +195,13 @@ export function buildDonorCompareRecord(
       summary: row.sentence,
     })),
     followUpQuestions: [],
-    id,
+    id: slug,
     organizationName: document.organization.name,
     recommendation: document.recommendation.level ?? "Recommendation pending",
     aiTriage: null,
     topRisks: document.cautions,
     topStrengths: document.commendations,
+    validity: describeValidity(validity),
   };
 }
 
@@ -305,9 +325,9 @@ export async function getDonorComparisonPageData(
   }
 > {
   const { briefs, canPreview, currentViewMode, userEmail } =
-    await requireDonorBriefs();
+    await requireDonorLibrary();
   const options = briefs.map((brief) => ({
-    label: brief.name,
+    label: brief.document.organization.name,
     value: brief.slug,
   }));
   const resolvedLeftValue = leftValue ?? options[0]?.value ?? null;
@@ -316,23 +336,19 @@ export async function getDonorComparisonPageData(
     options.find((item) => item.value !== resolvedLeftValue)?.value ??
     resolvedLeftValue;
 
-  async function loadRecord(slug: string | null) {
-    if (!slug) {
-      return null;
-    }
+  function findRecord(slug: string | null) {
+    const brief = briefs.find((item) => item.slug === slug);
 
-    const data = await getPublishedBriefBySlug(slug);
-
-    return data ? buildDonorCompareRecord(data.id, data.document) : null;
+    return brief ? buildDonorCompareRecord(brief) : null;
   }
 
   return {
     canPreview,
     currentViewMode,
-    left: await loadRecord(resolvedLeftValue),
+    left: findRecord(resolvedLeftValue),
     leftValue: resolvedLeftValue,
     options,
-    right: await loadRecord(resolvedRightValue),
+    right: findRecord(resolvedRightValue),
     rightValue: resolvedRightValue,
     userEmail,
   };

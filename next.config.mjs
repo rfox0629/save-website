@@ -35,6 +35,20 @@ const nextConfig = {
           { key: "Referrer-Policy", value: "no-referrer" },
         ],
       },
+      // A Brief can be withdrawn at any moment and is never read from a cache or
+      // a search engine (decision M-12). Asking for donor access is an ordinary
+      // public page.
+      ...[
+        "/brief/:path*",
+        "/donors",
+        "/donors/:path((?!request-access$).+)",
+      ].map((source) => ({
+        source,
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+          { key: "Cache-Control", value: "private, no-store, max-age=0" },
+        ],
+      })),
       // The public demonstration is open to anyone with the address, but it is
       // never indexed or cached, so switching it off takes effect at once.
       ...["/preview", "/preview/:path*"].map((source) => ({

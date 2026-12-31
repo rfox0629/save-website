@@ -1,6 +1,7 @@
 import Link from "next/link";
 
-import type { PublishedBriefCard } from "@/lib/donors";
+import type { PublishedBriefCard } from "@/lib/donor-brief-view";
+import { formatDay, VALIDITY_LABEL } from "@/lib/validity";
 
 type DonorHomeProps = {
   briefs: PublishedBriefCard[];
@@ -27,9 +28,9 @@ function getRecommendationClass(level: string | null) {
 /**
  * The donor library (founder decision F-6). Each card is a short pointer to
  * the approved Brief: name, recommendation, focus, location, when it was
- * assessed and the first sentence of the approved summary. Detailed findings
- * are read in the Brief itself, in the approved words; the library shows no
- * counts, scores or flags.
+ * assessed and is next due for review (M-5), and the first sentence of the
+ * approved summary. Detailed findings are read in the Brief itself, in the
+ * approved words; the library shows no counts, scores or flags.
  */
 export function DonorHome({
   briefHrefPrefix = "/donors/",
@@ -69,7 +70,7 @@ export function DonorHome({
             <article
               className="flex flex-col rounded-[28px] border border-[#D8D1C3] bg-white p-6 shadow-[0_20px_60px_rgba(26,68,128,0.06)]"
               data-library-card=""
-              key={brief.id}
+              key={brief.slug}
             >
               <h2
                 className="text-[22px] leading-7 text-[#1A4480]"
@@ -92,12 +93,21 @@ export function DonorHome({
                     {brief.recommendation}
                   </span>
                 ) : null}
-                {brief.assessedOn ? (
-                  <span className="rounded-full border border-[#E5DED1] bg-[#FBF8F2] px-3 py-1 text-xs text-[#4F6357]">
-                    Assessed {brief.assessedOn}
-                  </span>
-                ) : null}
+                <span
+                  className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                    brief.validity.status === "review_due"
+                      ? "border-amber-300 bg-amber-50 text-amber-900"
+                      : "border-[#E5DED1] bg-[#FBF8F2] text-[#4F6357]"
+                  }`}
+                  data-brief-status={brief.validity.status}
+                >
+                  {VALIDITY_LABEL[brief.validity.status]}
+                </span>
               </div>
+              <p className="mt-3 text-xs leading-5 text-[#4F6357]">
+                Assessed {formatDay(brief.validity.assessedOn)} · Next review{" "}
+                {formatDay(brief.validity.nextReviewOn)}
+              </p>
               {brief.summary ? (
                 <p className="mt-4 text-[15px] leading-7 text-[#4F6357]">
                   {brief.summary}

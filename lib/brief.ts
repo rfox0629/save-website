@@ -12,21 +12,18 @@ import {
   type BriefWording,
 } from "@/lib/brief-document-inputs";
 import type { BriefApprovalBasis, ScoreOverride } from "@/lib/brief-review";
-import {
-  getApprovedBriefDocument,
-  getBriefHistory,
-  type BriefHistory,
-} from "@/lib/brief-versions";
+import { getBriefHistory, type BriefHistory } from "@/lib/brief-versions";
 import { hasAuthorDeclaration } from "@/lib/declarations";
 import type {
   BriefDocumentContext,
   DonorBriefDocument,
 } from "@/lib/donor-brief-view";
 import { requireReviewerPageAccess } from "@/lib/review";
-import { getRequestBaseUrl } from "@/lib/site-url";
+import { getBriefShareUrl } from "@/lib/site-url";
+import { getStandingValidity, type AssessmentValidity } from "@/lib/validity";
 import { parseVoiceAlignmentInsight } from "@/lib/voice-alignment";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { BriefVersion, DonorBrief } from "@/lib/supabase/types";
+import type { DonorBrief } from "@/lib/supabase/types";
 
 export type BriefEditorData = {
   /** When the second reviewer approved this brief, if one has. */
@@ -54,6 +51,8 @@ export type BriefEditorData = {
   publicUrl: string | null;
   /** Documents on file that nobody has marked as reviewed. */
   unreviewedDocuments: number;
+  /** How long SAVE's decision stands; null before one, or once reopened. */
+  validity: AssessmentValidity | null;
   /**
    * The AI Voice Alignment synthesis's insight, offered to the author as a
    * starting point. Staff only; never part of the donor document.
@@ -62,6 +61,23 @@ export type BriefEditorData = {
   /** The author's words exactly as stored: what an edit starts from. */
   wording: BriefWording | null;
 };
+
+async function readValidity(
+  admin: ReturnType<typeof createAdminClient>,
+  applicationId: string,
+) {
+  const { data, error } = await admin
+    .from("applications")
+    .select("decision_date, evidence_reopened_at")
+    .eq("id", applicationId)
+    .single();
+
+  if (error) {
+    throw new Error("SAVE's decision could not be read. Reload the page.");
+  }
+
+  return getStandingValidity(data);
+}
 
 /** The record a Brief is built from. No such application: back to the queue. */
 async function readInputsOrLeave(
@@ -91,6 +107,7 @@ export async function getBriefEditorData(
     { data: voiceAlignment },
     { data: overrides, error: overridesError },
     declaredAsAuthor,
+    validity,
   ] = await Promise.all([
     admin
       .from("donor_briefs")
@@ -112,6 +129,7 @@ export async function getBriefEditorData(
       .eq("action", "score_overridden")
       .order("occurred_at", { ascending: true }),
     hasAuthorDeclaration(admin, applicationId, user.id),
+    readValidity(admin, applicationId),
   ]);
 
   if (basisError || overridesError) {
@@ -171,61 +189,11 @@ export async function getBriefEditorData(
       ({ actor_id }) => actor_id === user.id,
     ),
     publicUrl:
-      brief?.published && brief.slug
-        ? `${getRequestBaseUrl()}/donors/${brief.slug}`
-        : null,
+      brief?.published && brief.slug ? getBriefShareUrl(brief.slug) : null,
     unreviewedDocuments: inputs.record.unreviewed_documents,
+    validity,
     voiceAlignmentDraft: insight?.alignment_insight?.trim() || null,
     wording: inputs.brief,
-  };
-}
-
-export type PublishedBrief = {
-  document: DonorBriefDocument;
-  id: string;
-  slug: string;
-  version: BriefVersion;
-};
-
-/**
- * A published Brief as donors read it: the approved version's snapshot and
- * nothing else (decisions F-4 and F-7). Null unless the Brief is published,
- * approved by a second reviewer and names an intact approved version.
- */
-export async function getPublishedBriefBySlug(
-  slug: string,
-): Promise<PublishedBrief | null> {
-  const admin = createAdminClient();
-  const { data: brief } = await admin
-    .from("donor_briefs")
-    .select("id, slug, published, approved_by, approved_version_id")
-    .eq("slug", slug)
-    .eq("published", true)
-    // B3: the public brief page is donor-facing, so it carries the same
-    // second-reviewer gate as the donor library.
-    .not("approved_by", "is", null)
-    .not("approved_version_id", "is", null)
-    .maybeSingle();
-  const resolvedBrief = brief as Pick<
-    DonorBrief,
-    "approved_by" | "approved_version_id" | "id" | "published" | "slug"
-  > | null;
-
-  if (!resolvedBrief?.slug) {
-    return null;
-  }
-
-  const approved = await getApprovedBriefDocument(admin, resolvedBrief);
-
-  if (!approved) {
-    return null;
-  }
-
-  return {
-    document: approved.document,
-    id: resolvedBrief.id,
-    slug: resolvedBrief.slug,
-    version: approved.version,
   };
 }
 
@@ -233,6 +201,7 @@ export type BriefExportData = {
   document: DonorBriefDocument;
   /** True only when this exact document is the approved version. */
   isApproved: boolean;
+  validity: AssessmentValidity | null;
 };
 
 /**
@@ -267,5 +236,9 @@ export async function getBriefExportData(
     isApproved = version?.content_hash === live.hash;
   }
 
-  return { document: live.document, isApproved };
+  return {
+    document: live.document,
+    isApproved,
+    validity: await readValidity(admin, applicationId),
+  };
 }

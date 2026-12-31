@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { BriefSummary } from "@/components/brief/brief-summary";
 import { SaveBrief } from "@/components/brief/save-brief";
 import { DonorHome } from "@/components/dashboard/donor-home";
 import { DonorNav } from "@/components/donors/donor-nav";
@@ -11,13 +12,18 @@ import {
   DEMONSTRATION_SLUG,
   demonstrationBriefCard,
   demonstrationBriefDocument,
+  demonstrationBriefSummary,
+  demonstrationValidity,
   type PreviewSubject,
 } from "@/lib/preview-view-model";
+import { formatDay, VALIDITY_LABEL } from "@/lib/validity";
 
-export type DonorPreviewView = "brief" | "library" | "ministry";
+export type DonorPreviewView = "brief" | "library" | "ministry" | "summary";
 
 export function donorPreviewView(view: string | undefined): DonorPreviewView {
-  return view === "brief" || view === "ministry" ? view : "library";
+  return view === "brief" || view === "ministry" || view === "summary"
+    ? view
+    : "library";
 }
 
 function Panel({
@@ -62,13 +68,14 @@ export function DonorPreview({
   const current = stage === "current";
   const card = demo ? demonstrationBriefCard(preview, demo) : null;
   const brief = demo ? demonstrationBriefDocument(preview, demo) : null;
+  const summary = demo ? demonstrationBriefSummary(preview, demo) : null;
   const org = preview.organization;
   const href = (key: DonorPreviewView) =>
     key === "library"
       ? base
       : key === "brief"
         ? `${base}?view=brief&slug=${DEMONSTRATION_SLUG}`
-        : `${base}?view=ministry`;
+        : `${base}?view=${key}`;
   const nav = (
     <DonorNav
       canPreview={false}
@@ -84,9 +91,14 @@ export function DonorPreview({
                 label: `${org.legal_name} profile`,
               },
               {
+                active: view === "summary",
+                href: href("summary"),
+                label: "Public summary",
+              },
+              {
                 active: view === "brief",
                 href: href("brief"),
-                label: "SAVE Brief",
+                label: "Full SAVE Brief",
               },
             ]
           : undefined
@@ -104,7 +116,35 @@ export function DonorPreview({
         <SaveBrief
           document={brief}
           titleClassName="font-[family-name:var(--font-auth-serif)]"
+          validity={demonstrationValidity()}
         />
+      </main>
+    );
+  }
+
+  if (view === "summary" && demo && summary) {
+    // What anyone reads without an account (M-12).
+    return (
+      <main className="min-h-screen px-4 py-8">
+        <div className="mx-auto mb-4 max-w-4xl space-y-4">
+          {nav}
+          <DemonstrationNotice />
+        </div>
+        <BriefSummary
+          linkMethodology={false}
+          summary={summary}
+          titleClassName="font-[family-name:var(--font-auth-serif)]"
+        >
+          <p className="text-sm leading-6 text-[#344054]">
+            The full Brief is for registered donors.
+          </p>
+          <Link
+            className="mt-4 inline-flex rounded-full bg-[#1A4480] px-5 py-2.5 text-sm font-semibold text-white"
+            href={href("brief")}
+          >
+            Read the full Brief
+          </Link>
+        </BriefSummary>
       </main>
     );
   }
@@ -163,17 +203,19 @@ export function DonorPreview({
                 </p>
                 <DemoTag />
               </div>
-              {card.assessedOn ? (
-                <div className="rounded-2xl border border-[#E4DCCB] bg-white/80 p-4">
-                  <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7088A5]">
-                    Assessed
-                  </p>
-                  <p className="mt-1 text-lg font-semibold text-[#1A4480]">
-                    {card.assessedOn}
-                  </p>
-                  <DemoTag />
-                </div>
-              ) : null}
+              <div className="rounded-2xl border border-[#E4DCCB] bg-white/80 p-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#7088A5]">
+                  Assessment status
+                </p>
+                <p className="mt-1 text-lg font-semibold text-[#1A4480]">
+                  {VALIDITY_LABEL[card.validity.status]}
+                </p>
+                <p className="mt-1 text-sm text-[#4F6357]">
+                  Assessed {formatDay(card.validity.assessedOn)}. Next review{" "}
+                  {formatDay(card.validity.nextReviewOn)}.
+                </p>
+                <DemoTag />
+              </div>
             </div>
 
             <Link

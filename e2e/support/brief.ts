@@ -12,7 +12,10 @@ export const NO_CONFLICT = {
   relationships: "None",
 };
 
-/** Both public addresses of a Brief. */
+/**
+ * Both addresses of a Brief. The first is the public summary; the second is the
+ * full Brief, and sends anyone but a donor or staff to the first (M-12).
+ */
 export function publicBriefPaths(slug: string) {
   return [`/donors/${slug}`, `/brief/${slug}`];
 }

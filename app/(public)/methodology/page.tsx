@@ -234,11 +234,15 @@ export default function MethodologyPage() {
 
       <Section eyebrow="Over time" title="Reassessment" tone="warm">
         <p className="max-w-[760px] text-[15px] leading-[1.8] text-[#3D5576]">
-          A SAVE Brief is valid for twelve months from its assessment. For the
-          following ninety days it is marked Review Due. If it has not been
+          A SAVE Brief is valid for twelve months from SAVE&apos;s decision. For
+          the following ninety days it is marked Review Due. If it has not been
           reassessed and approved by then, it is withdrawn. Material concerns
           that arise at any time prompt an earlier review. Each Brief shows when
           it was assessed and when it is next due for review.
+        </p>
+        <p className="mt-4 max-w-[760px] text-[15px] leading-[1.8] text-[#3D5576]">
+          Anyone can read the public summary of a published Brief. The full
+          Brief is for registered donors.
         </p>
       </Section>
 

@@ -1,16 +1,11 @@
 import "server-only";
 
-import { hashBriefDocument } from "@/lib/brief-document-hash";
 import {
   parseDonorBriefDocument,
   type DonorBriefDocument,
 } from "@/lib/donor-brief-view";
 import type { createAdminClient } from "@/lib/supabase/admin";
-import type {
-  BriefApprovalEvent,
-  BriefVersion,
-  DonorBrief,
-} from "@/lib/supabase/types";
+import type { BriefApprovalEvent, BriefVersion } from "@/lib/supabase/types";
 
 /**
  * Brief versions and approval history (founder decision F-7).
@@ -24,43 +19,6 @@ import type {
  */
 
 type AdminClient = ReturnType<typeof createAdminClient>;
-
-/**
- * What donors read: the approved version's snapshot, and only when the Brief
- * is published, approved and names that version. Anything else, including a
- * snapshot whose hash no longer matches its content, returns null, so every
- * donor view fails closed.
- */
-export async function getApprovedBriefDocument(
-  admin: AdminClient,
-  brief: Pick<
-    DonorBrief,
-    "approved_by" | "approved_version_id" | "id" | "published"
-  >,
-): Promise<{ document: DonorBriefDocument; version: BriefVersion } | null> {
-  if (!brief.published || !brief.approved_by || !brief.approved_version_id) {
-    return null;
-  }
-
-  const { data } = await admin
-    .from("brief_versions")
-    .select("*")
-    .eq("id", brief.approved_version_id)
-    .maybeSingle();
-  const version = data as BriefVersion | null;
-
-  if (!version || version.brief_id !== brief.id) {
-    return null;
-  }
-
-  const document = parseDonorBriefDocument(version.content);
-
-  if (!document || hashBriefDocument(document) !== version.content_hash) {
-    return null;
-  }
-
-  return { document, version };
-}
 
 export type BriefHistoryEntry = {
   at: string;
