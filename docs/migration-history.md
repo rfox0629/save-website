@@ -93,12 +93,9 @@ production entry with no repository file. It is read-only.
 | `20261230185425` | `20261230150000_ministry_confidentiality_and_disclosures` | `20261230150000_ministry_confidentiality_and_disclosures.sql` |
 | `20261230201049` | `20261230160000_organization_staff_fields` | `20261230160000_organization_staff_fields.sql` |
 | `20261231020748` | `20261231120000_donor_access_and_validity` | `20261231120000_donor_access_and_validity.sql` |
+| `20261231212140` | `20261231180000_conflict_access_and_declined_briefs` | `20261231180000_conflict_access_and_declined_briefs.sql` |
 
 Every migration above is applied in production (checked December 31, 2026).
-
-Waiting for the founder's approval, and not applied:
-`20261231180000_conflict_access_and_declined_briefs`. Apply it before deploying
-the app code that comes with it, which calls `staff_conflicts`.
 
 ### Notes on the table
 
