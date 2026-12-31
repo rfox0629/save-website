@@ -21,6 +21,7 @@ import {
 } from "@/lib/preview-demonstration";
 import {
   demonstrationBriefDocument,
+  demonstrationValidity,
   type PreviewSubject,
 } from "@/lib/preview-view-model";
 import { earlierRiskAnswers } from "@/lib/risk-disclosures";
@@ -193,6 +194,7 @@ export function MinistryPreview({
         <SaveBrief
           document={brief}
           titleClassName="font-[family-name:var(--font-auth-serif)]"
+          validity={demonstrationValidity()}
         />
       </main>
     );

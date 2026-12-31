@@ -1858,6 +1858,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      assessment_report_material_change: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_plan: Json | null;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
       assessment_save_check: {
         Args: {
           p_actor: Json;
@@ -1931,6 +1940,18 @@ export type Database = {
           p_slug: string;
           p_wording: Json;
         };
+        Returns: Json;
+      };
+      brief_full: {
+        Args: { p_slug: string };
+        Returns: Json;
+      };
+      brief_library: {
+        Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      brief_public_summary: {
+        Args: { p_slug: string };
         Returns: Json;
       };
       brief_set_published: {

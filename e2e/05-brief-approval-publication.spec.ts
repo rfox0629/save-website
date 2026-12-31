@@ -11,6 +11,12 @@ import {
   supabaseUrl,
 } from "./support/env";
 import {
+  buildPublicBriefSummary,
+  parseDonorBriefDocument,
+} from "@/lib/donor-brief-view";
+import { formatDay } from "@/lib/validity";
+
+import {
   APPROVAL_BANNER,
   approvalRequest,
   approveAsSecondReviewer,
@@ -49,6 +55,8 @@ const DESCRIPTION_TEXT = "trains volunteers to lead discipleship groups";
 /** The approved commendation and caution: in the Brief, never on a library card (F-6). */
 const COMMENDATION_TEXT = "E2E: consistent leadership character";
 const CAUTION_TEXT = "E2E: small independent board";
+/** The second one, which the public summary only counts (M-12). */
+const SECOND_CAUTION_TEXT = "E2E: relies on two large gifts";
 
 /** The author's own Voice Alignment statement, the only Voice Alignment donors read (F-4). */
 const VA_STATEMENT =
@@ -176,6 +184,7 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     await level.selectOption("Recommended");
     await page.getByPlaceholder("Commendation 1").fill(COMMENDATION_TEXT);
     await page.getByPlaceholder("Caution 1").fill(CAUTION_TEXT);
+    await page.getByPlaceholder("Caution 2").fill(SECOND_CAUTION_TEXT);
     await page.getByLabel("Include Voice Alignment in the Brief").check();
 
     // The AI synthesis is only a starting point the author edits.
@@ -412,51 +421,151 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     await listInLibrary(page, state.applicationId!);
     await signOut(page);
 
+    // Anyone: the public summary, at both addresses (M-12).
     const response = await page.goto(`/donors/${state.briefSlug}`);
     expect(response?.status()).toBe(200);
+    await expect(page).toHaveURL(`/brief/${state.briefSlug}`);
     await expect(
       page.getByRole("heading", {
         level: 1,
         name: state.ministry.organizationName,
       }),
     ).toBeVisible();
+    await expect(
+      page.getByText("The full Brief is for registered donors."),
+    ).toBeVisible();
 
-    const snapshot = await approvedSnapshot(state.applicationId!);
-    const content = snapshot.content as {
-      cautions: string[];
-      commendations: string[];
-      externalChecks: { rows: Array<{ label: string; sentence: string }> };
-      summary: string;
-      voiceAlignment: string | null;
-    };
-    expect(content.voiceAlignment).toBe(VA_STATEMENT);
+    const document = parseDonorBriefDocument(
+      (await approvedSnapshot(state.applicationId!)).content,
+    )!;
+    expect(document.voiceAlignment).toBe(VA_STATEMENT);
+    expect(document.cautions).toEqual([CAUTION_TEXT, SECOND_CAUTION_TEXT]);
 
-    // Both addresses serve exactly the approved snapshot.
-    for (const path of publicBriefPaths(state.briefSlug!)) {
-      const published = await page.request.get(path);
-      expect(published.status(), path).toBe(200);
-      const html = await published.text();
-      expect(html, path).toContain(state.ministry.organizationName);
-      for (const text of [
-        content.summary,
-        ...content.commendations,
-        ...content.cautions,
-        content.voiceAlignment!,
-        ...content.externalChecks.rows.map((row) => row.sentence),
+    const anonymous = createClient(supabaseUrl(), anonKey(), {
+      auth: { persistSession: false },
+    });
+    const { data: summary } = await anonymous.rpc("brief_public_summary", {
+      p_slug: state.briefSlug!,
+    });
+    const today = new Date().toISOString().slice(0, 10);
+    expect(summary.validity).toMatchObject({
+      assessedOn: today,
+      status: "current",
+    });
+    // The database sends exactly what the app and its previews call a summary.
+    expect(summary).toEqual(
+      buildPublicBriefSummary({
+        document,
+        slug: state.briefSlug!,
+        validity: summary.validity,
+      }),
+    );
+
+    const fullOnly = [
+      SECOND_CAUTION_TEXT,
+      document.voiceAlignment!,
+      ...document.externalChecks.rows.map((row) => row.sentence),
+    ];
+    const inBoth = [
+      document.summary!,
+      ...document.commendations,
+      CAUTION_TEXT,
+      formatDay(summary.validity.assessedOn),
+      formatDay(summary.validity.nextReviewOn),
+    ];
+    const asHtml = (text: string) => text.replace(/'/g, "&#x27;");
+    const neverShown = [
+      ...AI_ONLY_TEXT,
+      ...INTERNAL_CHECK_TEXT,
+      "Consistent character (fixture)",
+      "Trusted locally (fixture)",
+      state.applicationId!,
+    ];
+
+    const path = `/brief/${state.briefSlug}`;
+    const published = await page.request.get(path);
+    expect(published.status()).toBe(200);
+    expect(published.headers()["cache-control"]).toContain("no-store");
+    expect(published.headers()["x-robots-tag"]).toContain("noindex");
+    const summaryHtml = await published.text();
+    for (const text of inBoth) {
+      expect(summaryHtml, `missing: ${text}`).toContain(asHtml(text));
+    }
+    expect(summaryHtml).toContain('data-summary-cautions="2"');
+    expect(summaryHtml).not.toMatch(/flagged/i);
+    expectNoneOf(summaryHtml, path, [
+      ...neverShown,
+      ...fullOnly,
+      ...fullOnly.map(asHtml),
+    ]);
+
+    // The full address sends a visitor away without a word of the Brief.
+    const redirected = await page.request.get(`/donors/${state.briefSlug}`, {
+      maxRedirects: 0,
+    });
+    expect(redirected.status()).toBe(307);
+    expectNoneOf(await redirected.text(), "the redirect", [
+      state.ministry.organizationName,
+      ...fullOnly,
+    ]);
+
+    // A signed-in ministry, this one included, reads the same summary.
+    await signIn(page, state.ministry, "/portal");
+    const portal = await serverResponse(page, "/portal");
+    expect(portal).toContain(`/brief/${state.briefSlug}`);
+    expectNoneOf(
+      await serverResponse(page, `/donors/${state.briefSlug}`),
+      "the ministry's view",
+      [...neverShown, ...fullOnly, ...fullOnly.map(asHtml)],
+    );
+    await signOut(page);
+
+    // A donor reads exactly the approved Brief.
+    await signIn(page, state.donor, `/donors/${state.briefSlug}`);
+    await expect(page).toHaveURL(`/donors/${state.briefSlug}`);
+    await expect(
+      page.getByRole("button", { name: "Print brief" }),
+    ).toBeVisible();
+    const full = await page.request.get(`/donors/${state.briefSlug}`);
+    expect(full.headers()["cache-control"]).toContain("no-store");
+    expect(full.headers()["x-robots-tag"]).toContain("noindex");
+    const fullHtml = await full.text();
+    for (const text of [...inBoth, ...fullOnly]) {
+      expect(fullHtml, `missing: ${text}`).toContain(asHtml(text));
+    }
+    expect(fullHtml).not.toMatch(/flagged/i);
+    expectNoneOf(fullHtml, "the full Brief", neverShown);
+  });
+
+  test("only a donor or staff session gets the full Brief from the database (M-12)", async () => {
+    const state = loadRunState();
+    const slug = { p_slug: state.briefSlug! };
+    const anonymous = createClient(supabaseUrl(), anonKey(), {
+      auth: { persistSession: false },
+    });
+    const ministry = await signedInClient(state.ministry);
+
+    for (const [who, client] of [
+      ["anonymous", anonymous],
+      ["ministry", ministry],
+    ] as const) {
+      for (const answer of [
+        await client.rpc("brief_full", slug),
+        await client.rpc("brief_library"),
       ]) {
-        expect(html, `${path} is missing approved text: ${text}`).toContain(
-          text.replace(/'/g, "&#x27;"),
-        );
+        expect(answer.error, who).not.toBeNull();
+        expect(answer.data, who).toBeNull();
       }
-      // The approved Brief, not the AI summary or the synthesis; plain words,
-      // not check codes; and never "flagged".
-      expect(html, path).not.toMatch(/flagged/i);
-      expectNoneOf(html, path, [
-        ...AI_ONLY_TEXT,
-        ...INTERNAL_CHECK_TEXT,
-        "Consistent character (fixture)",
-        "Trusted locally (fixture)",
-      ]);
+      const open = await client.rpc("brief_public_summary", slug);
+      expect(open.error, who).toBeNull();
+      expect(JSON.stringify(open.data), who).not.toContain(VA_STATEMENT);
+    }
+
+    for (const reader of [state.donor, state.reviewer]) {
+      const client = await signedInClient(reader);
+      const { data, error } = await client.rpc("brief_full", slug);
+      expect(error).toBeNull();
+      expect(JSON.stringify(data)).toContain(VA_STATEMENT);
     }
   });
 
@@ -497,6 +606,7 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
       ...INTERNAL_CHECK_TEXT,
       COMMENDATION_TEXT,
       CAUTION_TEXT,
+      SECOND_CAUTION_TEXT,
       VA_STATEMENT,
       "Consistent character (fixture)",
       "Trusted locally (fixture)",
@@ -583,6 +693,7 @@ test.describe.serial("SAVE Brief, approval, decision, publication", () => {
     expect((await brief(applicationId))?.published).toBe(true);
 
     await signOut(page);
+    await signIn(page, state.donor, "/donors");
     const html = await serverResponse(page, `/donors/${state.briefSlug}`);
     expect(html).toContain(VA_STATEMENT);
   });

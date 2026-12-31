@@ -104,16 +104,20 @@ describe("the five stages (M-9)", () => {
   });
 
   it("counts a Brief as published only while it is approved", () => {
-    expect(getBriefProgress(null)).toBe("none");
-    expect(getBriefProgress({ approved_by: null, published: true })).toBe(
+    expect(getBriefProgress(null, null)).toBe("none");
+    expect(getBriefProgress({ approved_by: null, published: true }, null)).toBe(
       "draft",
     );
-    expect(getBriefProgress({ approved_by: "u", published: false })).toBe(
+    expect(getBriefProgress({ approved_by: "u", published: false }, null)).toBe(
       "approved",
     );
-    expect(getBriefProgress({ approved_by: "u", published: true })).toBe(
-      "published",
-    );
+
+    const published = { approved_by: "u", published: true };
+    const daysAgo = (days: number) =>
+      new Date(Date.now() - days * 86_400_000).toISOString();
+    expect(getBriefProgress(published, daysAgo(400))).toBe("published");
+    // Twelve months and ninety days after the decision donors stop seeing it.
+    expect(getBriefProgress(published, daysAgo(460))).toBe("approved");
   });
 
   it("treats a missing or unknown status as the start", () => {

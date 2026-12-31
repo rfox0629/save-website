@@ -38,6 +38,7 @@ import {
   demonstrationBrief,
   demonstrationBriefContext,
   demonstrationBriefDocument,
+  demonstrationValidity,
   type PreviewSubject,
 } from "@/lib/preview-view-model";
 
@@ -238,17 +239,17 @@ export function StaffPreview({
                       <span className="ml-2 text-ink-400">Verified {asOf}</span>
                     ) : null}
                   </p>
-<StageStrip
-                  stage={getAssessmentStage(
-                    demo.brief
-                      ? {
-                          brief: "published",
-                          status: "approved",
-                          voiceAlignment: "complete",
-                        }
-                      : { status: preview.application?.status },
-                  )}
-                />
+                  <StageStrip
+                    stage={getAssessmentStage(
+                      demo.brief
+                        ? {
+                            brief: "published",
+                            status: "approved",
+                            voiceAlignment: "complete",
+                          }
+                        : { status: preview.application?.status },
+                    )}
+                  />
                   <ProgressList progress={demo.progress} />
                   <Link
                     className="inline-block text-sm font-semibold text-ink-900 underline underline-offset-4"
@@ -550,7 +551,11 @@ export function StaffPreview({
                     founder.
                   </Callout>
                   {briefDocument ? (
-                    <SaveBrief document={briefDocument} draft />
+                    <SaveBrief
+                      document={briefDocument}
+                      draft
+                      validity={demonstrationValidity()}
+                    />
                   ) : null}
                 </>
               )

@@ -4,6 +4,7 @@ import { hashBriefDocument } from "@/lib/brief-document-hash";
 import {
   ABOUT_THIS_BRIEF,
   buildDonorBriefDocument,
+  buildPublicBriefSummary,
   buildPublishedBriefCard,
   getDonorCheckRows,
   getLeadingSentences,
@@ -241,23 +242,56 @@ describe("whole sentences (N22)", () => {
   });
 });
 
+const validity = {
+  assessedOn: "2026-12-10",
+  nextReviewOn: "2027-12-10",
+  status: "current" as const,
+};
+
+describe("the public summary (M-12)", () => {
+  const document = buildDonorBriefDocument(context, {
+    ...content,
+    cautions: ["E2E first caution.", "E2E second caution."],
+  });
+  const summary = buildPublicBriefSummary({
+    document,
+    slug: "e2e-fixture",
+    validity,
+  });
+
+  it("counts the areas for donor awareness, with the first in full", () => {
+    expect(summary.cautions).toEqual({ count: 2, first: "E2E first caution." });
+  });
+
+  it("holds nothing that only the full Brief shows", () => {
+    const text = JSON.stringify(summary);
+
+    expect(text).not.toContain("E2E second caution.");
+    expect(text).not.toContain(document.voiceAlignment ?? "no statement");
+    for (const row of document.externalChecks.rows) {
+      expect(text).not.toContain(row.sentence);
+    }
+    expect(summary).not.toHaveProperty("diligence");
+    expect(summary).not.toHaveProperty("externalChecks");
+  });
+});
+
 describe("the donor library card (F-6)", () => {
   it("sends only what the card displays", () => {
     const card = buildPublishedBriefCard({
       document: buildDonorBriefDocument(context, content),
-      id: "brief-1",
       slug: "e2e-fixture",
+      validity,
     });
 
     expect(Object.keys(card).sort()).toEqual([
-      "assessedOn",
       "focus",
-      "id",
       "location",
       "name",
       "recommendation",
       "slug",
       "summary",
+      "validity",
     ]);
     expect(card.summary).toBe("E2E fixture: trains volunteers.");
     expect(JSON.stringify(card)).not.toMatch(

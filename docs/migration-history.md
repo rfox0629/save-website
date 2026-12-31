@@ -94,6 +94,8 @@ production entry with no repository file. It is read-only.
 | `20261230201049` | `20261230160000_organization_staff_fields` | `20261230160000_organization_staff_fields.sql` |
 
 Every migration above is applied in production (checked December 30, 2026).
+`20261231120000_donor_access_and_validity.sql` is not applied yet: it goes in
+before the app code that uses it is deployed.
 
 ### Notes on the table
 

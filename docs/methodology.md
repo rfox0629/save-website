@@ -24,8 +24,8 @@ Approved by the founder on December 11, 2026, unless noted otherwise.
 | M-1 | Four levels only: Strongly Recommended, Recommended, Recommended with Conditions, Not Recommended. The SAVE tier is retired from donor views | Phase 1a (PR #71) |
 | M-2 | One threshold implementation: 85–100, 70 to below 85, 55 to below 70, below 55. A score informs and never replaces judgement; a departure from the score-indicated level is justified and independently approved | Phase 1a: `lib/recommendation-thresholds.ts`; Phase 3: departures and overrides (below) |
 | M-3 | Donors see approved content only | PRs #67–#69 |
-| M-12 | Hybrid access: an approved public summary without an account, the full Brief for registered donors | Phase 4 |
-| M-5 | Valid 12 months, then 90 days marked Review Due, then withdrawn until reassessed and approved. Material adverse findings trigger an early review | Phase 4 |
+| M-12 | Hybrid access: an approved public summary without an account, the full Brief for registered donors | Phase 4 (below) |
+| M-5 | Valid 12 months, then 90 days marked Review Due, then withdrawn until reassessed and approved. Material adverse findings trigger an early review | Phase 4 (below) |
 | M-4 | Risk questions cover the last five years. Yes needs an explanation and creates a medium staff flag; no deduction, no automatic disqualification | Phase 2: `lib/risk-disclosures.ts`, `lib/record-disclosure-flags.ts` |
 | M-6 | Leadership and board members answer B-7 independently; board answers come through Voice Alignment and are compared by the reviewer; no penalty | Phase 2: `getBoardOversight` in `lib/voice-alignment.ts`, `components/dashboard/board-oversight-card.tsx` |
 | M-7 | Remove B-12 and B-46; keep B-33 as self-reported context | Phase 2: `RETIRED_VETTING_QUESTIONS` in `lib/vetting.ts` |
@@ -196,8 +196,31 @@ period. Voice Alignment asks the board question above.
   were received. They are not scored, sent to AI, or shown to the ministry or
   donors.
 
-## Published ahead of enforcement
+## Phase 4: who reads a Brief, and for how long
 
-`/methodology` states the approved rules. The twelve-month validity, Review Due
-and withdrawal dates (M-5) are policy today. The product enforces them from
-Phase 4, before any Brief is published.
+Both views come from the approved version, through database functions that
+decide who may have it (`20261231120000_donor_access_and_validity`). None of
+them returns anything for a Brief that is a draft, withdrawn, unpublished,
+under reassessment or out of date.
+
+- **Public summary (M-12):** `/brief/<slug>`, for anyone. The ministry's
+  details, the level and its reasons, the dates, the summary, the commendations,
+  how many areas for donor awareness there are with the first in full, the five
+  stages, and which external checks were run. It says what the full Brief adds.
+- **Full Brief (M-12):** `/donors/<slug>`, the library and the comparison, for a
+  signed-in donor or SAVE staff. Everyone else is sent to the summary, the
+  ministry included. No search engine lists either, and neither is cached.
+- **Never in either:** documents, financial records, individual Voice Alignment
+  responses, reviewer notes, scores, flags or AI text.
+- **Validity (M-5):** Current for twelve months from SAVE's decision, Review due
+  for ninety days, then out of date and gone from donors' view. It is worked out
+  from the decision date each time a Brief is read (`lib/validity.ts` shows it,
+  the database applies it), so there is no scheduled job to fail. Nothing is
+  deleted.
+- **Restarting the twelve months** takes a new decision, which needs a second
+  reviewer's approval given since the last one.
+- **Material change (M-5):** any reviewer without a conflict can report one, with
+  a reason. The Brief comes down and its approval is withdrawn at once, and the
+  assessment is open again.
+- **Reassessments:** `/dashboard/reassessments` lists every assessment SAVE has
+  published as overdue, due, withdrawn or current.

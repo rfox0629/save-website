@@ -184,8 +184,8 @@ export function BriefReviewControls({
     <div className="space-y-4">
       {overrodeScore ? (
         <Callout title="You overrode this score" tone="clay">
-          Approving the Brief would be approving your own change to its score, so
-          another reviewer does. You can still send it back with notes.
+          Approving the Brief would be approving your own change to its score,
+          so another reviewer does. You can still send it back with notes.
         </Callout>
       ) : null}
 
@@ -534,6 +534,64 @@ export function EvidenceCollectionControls({
           : reopening
             ? "Reopen evidence collection"
             : "Close evidence collection"}
+      </Btn>
+      <ErrorText>{error}</ErrorText>
+    </div>
+  );
+}
+
+/**
+ * Something SAVE has learned may change its assessment (decision M-5). Unlike
+ * the twelve-month review this cannot wait: the Brief comes down at once.
+ */
+export function MaterialChangeControls({
+  applicationId,
+  published,
+}: {
+  applicationId: string;
+  published: boolean;
+}) {
+  const { error, pending, run } = useAction();
+  const [reason, setReason] = useState("");
+
+  return (
+    <div data-material-change="">
+      <Callout title="Has something material changed?" tone="ink">
+        Report it here if it could change SAVE&rsquo;s assessment, such as a new
+        legal action, a change of leadership or a serious complaint. It
+        withdraws the Brief&rsquo;s approval
+        {published ? " and takes the Brief down at once" : ""}, and reopens the
+        assessment until a second reviewer approves it again.
+      </Callout>
+      <div className="mt-3">
+        <Field
+          help={REASON_HELP}
+          label="What changed, and how SAVE learned of it"
+          required
+        >
+          <Textarea
+            onChange={(event) => setReason(event.target.value)}
+            rows={3}
+            value={reason}
+          />
+        </Field>
+      </div>
+      <Btn
+        className="mt-3"
+        disabled={pending || !isReason(reason)}
+        onClick={() =>
+          run(
+            () =>
+              postJson(`/api/applications/${applicationId}/material-change`, {
+                reason,
+              }),
+            "Unable to report the material change.",
+          )
+        }
+        size="sm"
+        variant="danger"
+      >
+        {pending ? "Withdrawing…" : "Report change and withdraw the Brief"}
       </Btn>
       <ErrorText>{error}</ErrorText>
     </div>

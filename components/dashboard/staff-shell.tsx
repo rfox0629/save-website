@@ -24,7 +24,7 @@ const saveSans = Inter({
   variable: "--font-save-sans",
 });
 
-export type StaffNavKey = "queue" | "security" | "staff";
+export type StaffNavKey = "queue" | "reassessments" | "security" | "staff";
 
 function QueueIcon() {
   return (
@@ -47,6 +47,21 @@ function QueueIcon() {
         rx="1"
         fill="currentColor"
         opacity="0.45"
+      />
+    </svg>
+  );
+}
+
+function ReviewIcon() {
+  return (
+    <svg aria-hidden="true" fill="none" viewBox="0 0 16 16">
+      <circle cx="8" cy="8" r="5.6" stroke="currentColor" strokeWidth="1.6" />
+      <path
+        d="M8 4.9V8l2.2 1.5"
+        stroke="currentColor"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth="1.6"
       />
     </svg>
   );
@@ -94,6 +109,12 @@ function staffNavGroups(active: StaffNavKey, isAdmin: boolean): NavGroup[] {
           href: "/dashboard",
           icon: <QueueIcon />,
           label: "Queue",
+        },
+        {
+          active: active === "reassessments",
+          href: "/dashboard/reassessments",
+          icon: <ReviewIcon />,
+          label: "Reassessments",
         },
       ],
     },

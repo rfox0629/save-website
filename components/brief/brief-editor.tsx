@@ -625,7 +625,9 @@ export function BriefEditor({
 
             {publicUrl ? (
               <div className="rounded-md border border-hairline bg-surface-sunken px-4 py-3.5">
-                <p className="save-eyebrow text-ink-400">Share link</p>
+                <p className="save-eyebrow text-ink-400">
+                  Share link: public summary
+                </p>
                 <a
                   className="save-focus-ring mt-1.5 block break-all text-caption text-ink-700 underline decoration-hairline underline-offset-4"
                   href={publicUrl}

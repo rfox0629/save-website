@@ -3,6 +3,7 @@ import {
   type DonorBriefDocument,
   type DonorCheckResult,
 } from "@/lib/donor-brief-view";
+import { formatDay, VALIDITY_LABEL, type BriefValidity } from "@/lib/validity";
 
 /**
  * The SAVE Brief (founder decision F-4): one layout for the second reviewer's
@@ -20,7 +21,7 @@ const RESULT_CLASS: Record<DonorCheckResult, string> = {
   Verified: "border-emerald-200 bg-emerald-50 text-emerald-800",
 };
 
-function SectionTitle({ children }: { children: React.ReactNode }) {
+export function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
     <h2 className="text-xs font-semibold uppercase tracking-[0.22em] text-[#7088A5]">
       {children}
@@ -28,7 +29,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
-function BulletList({ items }: { items: string[] }) {
+export function BulletList({ items }: { items: string[] }) {
   return (
     <ul className="mt-3 space-y-2 text-[15px] leading-7 text-[#344054]">
       {items.map((item, index) => (
@@ -40,17 +41,18 @@ function BulletList({ items }: { items: string[] }) {
   );
 }
 
-export function SaveBrief({
-  document,
-  draft = false,
-  titleClassName,
+/**
+ * Who the ministry is, and how long the assessment stands. The dates follow
+ * SAVE's decision, so a Brief not yet decided on, and an earlier version in the
+ * history, say what the date will be instead.
+ */
+export function BriefFacts({
+  organization,
+  validity,
 }: {
-  document: DonorBriefDocument;
-  /** Marks every screen and printed page as an unapproved draft. */
-  draft?: boolean;
-  titleClassName?: string;
+  organization: DonorBriefDocument["organization"];
+  validity: BriefValidity | null;
 }) {
-  const { organization, recommendation } = document;
   const facts = [
     { label: "Location", value: organization.location },
     {
@@ -62,10 +64,60 @@ export function SaveBrief({
       value:
         organization.focus.length > 0 ? organization.focus.join(", ") : null,
     },
-    { label: "Assessed", value: document.assessedOn },
+    {
+      label: "Assessed",
+      value: validity
+        ? formatDay(validity.assessedOn)
+        : "The date of SAVE's decision",
+    },
+    {
+      label: "Next review",
+      value: validity ? formatDay(validity.nextReviewOn) : null,
+    },
+    {
+      label: "Status",
+      value: validity ? VALIDITY_LABEL[validity.status] : null,
+    },
   ].filter((fact): fact is { label: string; value: string } =>
     Boolean(fact.value),
   );
+
+  return (
+    <>
+      <dl
+        className="mt-5 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2"
+        data-brief-status={validity?.status}
+      >
+        {facts.map((fact) => (
+          <div className="flex gap-3" key={fact.label}>
+            <dt className="w-24 shrink-0 text-[#7088A5]">{fact.label}</dt>
+            <dd className="text-[#344054]">{fact.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {validity?.status === "review_due" ? (
+        <p className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          This assessment is more than twelve months old and is due for review.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+export function SaveBrief({
+  document,
+  draft = false,
+  titleClassName,
+  validity = null,
+}: {
+  document: DonorBriefDocument;
+  /** Marks every screen and printed page as an unapproved draft. */
+  draft?: boolean;
+  titleClassName?: string;
+  /** From SAVE's decision; left out where there is none to show. */
+  validity?: BriefValidity | null;
+}) {
+  const { organization, recommendation } = document;
 
   return (
     <article
@@ -102,16 +154,7 @@ export function SaveBrief({
         {document.headline && document.headline !== organization.name ? (
           <p className="mt-2 text-lg text-[#475A4F]">{document.headline}</p>
         ) : null}
-        {facts.length > 0 ? (
-          <dl className="mt-5 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-            {facts.map((fact) => (
-              <div className="flex gap-3" key={fact.label}>
-                <dt className="w-20 shrink-0 text-[#7088A5]">{fact.label}</dt>
-                <dd className="text-[#344054]">{fact.value}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : null}
+        <BriefFacts organization={organization} validity={validity} />
       </header>
 
       <div className="space-y-9 py-8">

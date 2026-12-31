@@ -41,6 +41,7 @@ export const HISTORY_TITLE: Record<string, string> = {
   evidence_closed: "Evidence collection closed",
   evidence_reopened: "Evidence collection reopened",
   external_check_saved: "External check changed",
+  material_change_reported: "Material change reported",
   preview_link_created: "Preview link created",
   preview_link_revoked: "Preview link revoked",
   relational_exception_cleared: "In-person exception cleared",
@@ -136,6 +137,10 @@ function describe(event: StaffAuditEvent): string | null {
     case "engagement_added":
     case "engagement_updated":
       return `${DILIGENCE_KIND_LABELS[details.kind as DiligenceKind] ?? label(details.kind)}: ${label(details.status_to)}`;
+    case "material_change_reported":
+      return details.was_published
+        ? "The Brief was taken down and its approval withdrawn"
+        : "The Brief's approval was withdrawn";
     case "voice_alignment_status_confirmed":
       return `${label(details.to)} (AI suggestion: ${label(details.suggested)})`;
     default:

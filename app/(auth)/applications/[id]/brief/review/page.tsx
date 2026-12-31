@@ -23,6 +23,7 @@ import {
 import { hasPotentialConcern } from "@/lib/donor-brief-view";
 import { needsJustification } from "@/lib/recommendation-thresholds";
 import { getStatusLabel } from "@/lib/review";
+import { toBriefValidity } from "@/lib/validity";
 import { getViewerContext } from "@/lib/view-mode";
 
 type BriefReviewPageProps = {
@@ -250,7 +251,10 @@ export default async function BriefReviewPage({
           ) : null}
           <div className="mt-4 grid gap-5 xl:grid-cols-[minmax(0,1fr)_320px]">
             <div className="min-w-0">
-              <SaveBrief document={live.document} />
+              <SaveBrief
+                document={live.document}
+                validity={toBriefValidity(data.validity)}
+              />
             </div>
             <aside className="space-y-4 text-sm">
               <div className="rounded-lg border border-slate-300 bg-white p-4">

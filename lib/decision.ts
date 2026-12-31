@@ -106,3 +106,27 @@ export async function setEvidenceCollection(params: {
       }),
   }));
 }
+
+/**
+ * Reports a material change (decision M-5): something SAVE has learned may
+ * change its assessment. The approval is withdrawn and the Brief comes down at
+ * once; the assessment is open again until a second reviewer approves what the
+ * record then says.
+ */
+export async function reportMaterialChange(params: {
+  applicationId: string;
+  reason: unknown;
+}) {
+  const { profile, user } = await requireReviewerMutationAccess();
+  const admin = createAdminClient();
+
+  await changeAssessment(admin, params.applicationId, () => ({
+    call: (plan) =>
+      admin.rpc("assessment_report_material_change", {
+        p_actor: toActorIdentity(user, profile),
+        p_application_id: params.applicationId,
+        p_plan: plan,
+        p_reason: typeof params.reason === "string" ? params.reason : "",
+      }),
+  }));
+}

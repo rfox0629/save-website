@@ -22,14 +22,17 @@ vi.mock("next/link", () => ({
  */
 
 const card: PublishedBriefCard = {
-  assessedOn: "December 2026",
   focus: ["Discipleship"],
-  id: "brief-1",
   location: "Springfield, IL",
   name: "E2E Fixture Ministry",
   recommendation: "Recommended",
   slug: "e2e-fixture",
   summary: "E2E fixture: trains volunteers.",
+  validity: {
+    assessedOn: "2026-12-10",
+    nextReviewOn: "2027-12-10",
+    status: "current",
+  },
 };
 
 describe("DonorHome, the donor library (F-6)", () => {
@@ -41,13 +44,28 @@ describe("DonorHome, the donor library (F-6)", () => {
       card.recommendation!,
       card.location,
       "Discipleship",
-      "Assessed December 2026",
+      "Assessed December 10, 2026",
+      "December 10, 2027",
+      "Current",
       card.summary!,
       "Read the Brief →",
     ]) {
       expect(html, text).toContain(text);
     }
     expect(html).toContain('href="/donors/e2e-fixture"');
+  });
+
+  it("says when an assessment is due for review", () => {
+    const html = renderToStaticMarkup(
+      <DonorHome
+        briefs={[
+          { ...card, validity: { ...card.validity, status: "review_due" } },
+        ]}
+      />,
+    );
+
+    expect(html).toContain("Review due");
+    expect(html).not.toContain("Current");
   });
 
   it("shows no flag count, score or Voice Alignment", () => {

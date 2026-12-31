@@ -830,6 +830,49 @@ select pg_temp.matrix('evidence reopened', 'reviewer',
     and exists (select 1 from public.staff_audit_events where action = 'evidence_reopened' and reason = 'E2E: a corrected budget is needed' and actor_name = 'E2E reviewer' and details ->> 'approved_version_id' is not null)
     and (select count(*) from public.documents where application_id = %1$L) = 2$$, pg_temp.id('app')));
 
+select pg_temp.matrix('material change reported', 'reviewer',
+  format('select public.assessment_report_material_change(%L, ''E2E: the treasurer resigned'', {plan}, {actor})', pg_temp.id('app')),
+  null, true, 1,
+  format($$exists (select 1 from public.applications where id = %1$L and evidence_reopened_at is not null and decision = 'approved' and decision_date is not null)
+    and exists (select 1 from public.staff_audit_events where action = 'material_change_reported' and reason = 'E2E: the treasurer resigned' and actor_name = 'E2E reviewer'
+                and details ->> 'approved_version_id' is not null and details @> '{"was_published": true, "decision": "approved"}')
+    and exists (select 1 from public.brief_approval_events where application_id = %1$L and event = 'withdrawn' and version_id is not null and reason like 'a material change was reported: E2E%%')$$, pg_temp.id('app')));
+select pg_temp.refused('material change: needs a reason',
+  format('select public.assessment_report_material_change(%L, ''short'', {plan}, {actor})', pg_temp.id('app')), pg_temp.actor('reviewer'), 'PT400', 'A material change needs a written reason%', pg_temp.plan());
+
+-- What donors see lasts twelve months and ninety days from the decision, and
+-- only a reassessment starts it again (M-5).
+create function pg_temp.publish_call() returns text language sql as $$
+  select format('select public.brief_set_published(%L, true, {approval}, null, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app'))
+$$;
+create function pg_temp.take_down_and_age(p_age interval) returns void language plpgsql as $$
+begin
+  perform pg_temp.run(format('select public.brief_set_published(%L, false, null, null, null, null, {actor})', pg_temp.id('app')), 'author');
+  update public.applications set decision_date = now() - p_age where id = pg_temp.id('app');
+end $$;
+select pg_temp.case_of('publish: refused once the assessment is out of date',
+  $s$ perform pg_temp.take_down_and_age('12 months 91 days'); perform pg_temp.run(pg_temp.publish_call(), 'author'); $s$, 'PT400: This assessment is out of date%');
+select pg_temp.case_of('publish: allowed while the assessment is due for review',
+  $s$ perform pg_temp.take_down_and_age('12 months 60 days'); perform pg_temp.run(pg_temp.publish_call(), 'author'); $s$, 'done');
+select pg_temp.case_of('material change: with nothing approved there is nothing to withdraw',
+  $s$ perform pg_temp.run(format('select public.assessment_report_material_change(%L, ''E2E: the treasurer resigned'', {plan}, {actor})', pg_temp.id('app')), 'reviewer');
+      perform pg_temp.run(format('select public.assessment_report_material_change(%L, ''E2E: the treasurer resigned'', {plan}, {actor})', pg_temp.id('app')), 'reviewer'); $s$, 'PT409: This Brief has no approval to withdraw%');
+select pg_temp.case_of('material change: not published again until a second reviewer approves it again',
+  $s$ perform pg_temp.run(format('select public.assessment_report_material_change(%L, ''E2E: the treasurer resigned'', {plan}, {actor})', pg_temp.id('app')), 'reviewer');
+      perform pg_temp.run(pg_temp.publish_call(), 'author'); $s$, 'PT400: A second reviewer must approve%');
+select pg_temp.case_of('material change: reassessed, approved and decided again, it is published again',
+  $s$ perform pg_temp.run(format('select public.assessment_report_material_change(%L, ''E2E: the treasurer resigned'', {plan}, {actor})', pg_temp.id('app')), 'reviewer');
+      update public.applications set decision_date = decision_date - interval '14 months 60 days' where id = pg_temp.id('app');
+      perform pg_temp.run(pg_temp.approve_call(), 'reviewer');
+      perform pg_temp.run(pg_temp.decide_call(), 'admin');
+      perform pg_temp.run(pg_temp.publish_call(), 'author'); $s$, 'done');
+
+select pg_temp.refused('new decision: refused on the approval the last one already rested on', pg_temp.decide_call(),
+  pg_temp.actor('admin'), 'PT400', 'SAVE has already decided on this approval%', pg_temp.plan());
+-- Time passes: every now() in this test is the same moment, so the approval
+-- becomes newer than the decision by moving the decision back.
+update public.applications set decision_date = decision_date - interval '1 day' where id = pg_temp.id('app');
+
 select pg_temp.matrix('new decision', 'admin',
   format('select public.assessment_decide(%L, ''declined'', ''E2E: a second decision'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
   null, false, 1,
@@ -1216,7 +1259,7 @@ end $$;
 
 insert into _results (check_name, ok, detail)
 select 'functions: only the server can call them (' || count(*) || ')',
-       count(*) = 29 and bool_and(not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')
+       count(*) = 30 and bool_and(not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')
          and has_function_privilege('service_role', p.oid, 'execute')), count(*)::text
   from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in (
     'brief_document_inputs', 'brief_approval_basis', 'brief_save', 'brief_review_approve', 'brief_review_send_back', 'brief_set_published',
@@ -1224,7 +1267,7 @@ select 'functions: only the server can call them (' || count(*) || ')',
     'assessment_record_evaluation', 'assessment_review_document', 'assessment_add_note', 'assessment_save_engagement',
     'assessment_set_relational_exception', 'voice_alignment_confirm_status', 'inquiry_decide', 'application_set_status',
     'application_assign_reviewer', 'staff_record_access', 'preview_link_create', 'preview_link_revoke', 'staff_account_change',
-    'staff_record_own_security', 'voice_alignment_record_summary', 'brief_approve');
+    'staff_record_own_security', 'voice_alignment_record_summary', 'brief_approve', 'assessment_report_material_change');
 insert into _results (check_name, ok, detail)
 select 'functions: only the server can end a person''s sign-ins', count(*) = 2 and bool_and(p.prosecdef and p.proconfig @> array['search_path=""']
          and not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute')
@@ -1234,7 +1277,7 @@ insert into _results (check_name, ok, detail)
 select 'functions: run as the caller, with an empty search path', bool_and(not p.prosecdef and p.proconfig @> array['search_path=""']),
        string_agg(p.proname, ', ') filter (where p.prosecdef or not coalesce(p.proconfig @> array['search_path=""'], false))
   from pg_proc p where p.pronamespace in ('public'::regnamespace, 'app_private'::regnamespace)
-   and p.proname in ('brief_save', 'brief_review_approve', 'brief_review_send_back', 'brief_set_published', 'assessment_declare_conflict', 'assessment_decide', 'evidence_collection_set',
+   and p.proname in ('brief_save', 'brief_review_approve', 'brief_review_send_back', 'brief_set_published', 'assessment_declare_conflict', 'assessment_decide', 'evidence_collection_set', 'assessment_report_material_change',
      'assessment_override_score', 'assessment_save_check', 'assessment_resolve_flag', 'assessment_record_evaluation', 'assessment_review_document',
      'assessment_add_note', 'assessment_save_engagement', 'assessment_set_relational_exception', 'voice_alignment_confirm_status', 'inquiry_decide',
      'application_set_status', 'application_assign_reviewer', 'staff_account_change', 'staff_record_own_security', 'settle_brief', 'record_brief_version', 'lock_assessment',

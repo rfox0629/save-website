@@ -95,6 +95,13 @@ const sections: RouteSection[] = [
         description: "Full internal review view for one nonprofit application.",
       },
       {
+        path: "/dashboard/reassessments",
+        label: "Reassessments",
+        description:
+          "Published assessments that are current, due for review, overdue or withdrawn.",
+        openHref: "/dashboard/reassessments",
+      },
+      {
         path: "/applications/[id]/brief",
         label: "Donor Brief Editor",
         description:
@@ -174,9 +181,9 @@ const sections: RouteSection[] = [
       },
       {
         path: "/donors/[slug]",
-        label: "Public Donor Brief",
+        label: "Full SAVE Brief",
         description:
-          "The approved SAVE Brief as donors read it. No AI output is shown.",
+          "The approved SAVE Brief, for registered donors and staff. Anyone else is sent to the public summary.",
       },
       {
         path: "/donors/request-access",
@@ -199,9 +206,9 @@ const sections: RouteSection[] = [
     routes: [
       {
         path: "/brief/[slug]",
-        label: "Legacy Brief Route",
+        label: "Public Brief Summary",
         description:
-          "Alternate brief route useful for internal checks or older share paths.",
+          "What anyone can read of a published Brief, and the address staff share.",
       },
       {
         path: "/voice-alignment/[token]",

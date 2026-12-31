@@ -1,8 +1,9 @@
 import { ViewModeSwitcher } from "@/components/app/view-mode-switcher";
 import { SignOutButton } from "@/components/auth/sign-out-button";
 import { BriefEditor } from "@/components/brief/brief-editor";
+import { BriefStatusBadge } from "@/components/dashboard/brief-status";
 import { StaffShell } from "@/components/dashboard/staff-shell";
-import { Badge, Monogram, PageTitle } from "@/components/save/primitives";
+import { Monogram, PageTitle } from "@/components/save/primitives";
 import { TopBar } from "@/components/save/shell";
 import { getBriefEditorData } from "@/lib/brief";
 import { getViewerContext } from "@/lib/view-mode";
@@ -49,11 +50,10 @@ export default async function ApplicationBriefEditorPage({
             { label: "Donor brief" },
           ]}
           status={
-            data.brief?.published ? (
-              <Badge tone="sage">Published to donors</Badge>
-            ) : (
-              <Badge tone="neutral">Draft</Badge>
-            )
+            <BriefStatusBadge
+              published={data.brief?.published ?? false}
+              validity={data.validity}
+            />
           }
         />
       }

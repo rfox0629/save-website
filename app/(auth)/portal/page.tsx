@@ -4,6 +4,7 @@ import { MinistryNav } from "@/components/portal/ministry-nav";
 import { Button } from "@/components/ui/button";
 import { ASSESSMENT_STAGES } from "@/lib/assessment-stages";
 import { isInquiryUnsubmitted, requireMinistryContext } from "@/lib/ministry";
+import { formatDay } from "@/lib/validity";
 
 type PortalPageProps = {
   searchParams?: {
@@ -179,14 +180,18 @@ export default async function PortalPage({ searchParams }: PortalPageProps) {
             asChild
             className="bg-[#1A4480] text-white hover:bg-[#2A5FA0]"
           >
-            <Link href={`/donors/${publishedBrief.slug}`}>
-              View published brief
+            <Link href={`/brief/${publishedBrief.slug}`}>
+              View the public summary
             </Link>
           </Button>
         ) : null,
         body: publishedBrief
-          ? "SAVE has completed its assessment and published your SAVE Brief. It is valid for twelve months, and SAVE will contact you when it is due for review."
-          : "SAVE has completed its assessment and recorded its decision. Your SAVE Brief has not been published yet.",
+          ? `SAVE assessed your ministry on ${formatDay(publishedBrief.validity.assessedOn)} and has published your SAVE Brief. ${
+              publishedBrief.validity.status === "review_due"
+                ? "It is now due for review, and SAVE will contact you."
+                : `It is next due for review on ${formatDay(publishedBrief.validity.nextReviewOn)}, and SAVE will contact you then.`
+            }`
+          : "SAVE has completed its assessment and recorded its decision. Donors cannot see a SAVE Brief for your ministry at the moment.",
         title: "Assessment complete",
       };
     }

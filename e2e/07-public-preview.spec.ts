@@ -416,8 +416,14 @@ test("the Donor Portal shows the library, the profile and the Brief", async ({ b
   }
   await expectLinksStayInPreview(page);
 
-  await page.getByRole("link", { name: "Read the SAVE Brief" }).click();
+  await page.getByRole("link", { name: "Public summary" }).click();
+  await expect(page).toHaveURL(/view=summary/);
+  await expect(page.locator("[data-brief-summary]")).toBeVisible();
+  await expectLinksStayInPreview(page);
+
+  await page.getByRole("link", { name: "Read the full Brief" }).click();
   await expect(page).toHaveURL(/view=brief/);
+  await expect(page.locator('[data-brief-status="current"]')).toBeVisible();
   await expect(page.getByText(`${MARK} description`).first()).toBeVisible();
 
   await page.getByRole("link", { name: "Assessed Ministries" }).click();

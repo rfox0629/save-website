@@ -117,6 +117,11 @@ async function expectDonorsRead(content: { headline: string } | null) {
     );
   }
 
+  const full = await donor.request.get(`/donors/${slug}`);
+  expect(full.status(), "the full Brief").toBe(content ? 200 : 404);
+  expect((await full.text()).includes(headline!), "the full Brief").toBe(
+    Boolean(content),
+  );
   const library = await (await donor.request.get("/donors")).text();
   expect(library.includes(slug), "the donor library").toBe(Boolean(content));
 }
@@ -799,7 +804,8 @@ test("two people editing one Brief lose nothing", async () => {
     .eq("application_id", applicationId)
     .single();
   expect(saved).toEqual({
-    cautions: [caution],
+    // The Brief's second caution, which neither of them touched, is kept.
+    cautions: [caution, "E2E: relies on two large gifts"],
     headline: theirs,
     ministry_description: description,
   });
@@ -912,4 +918,130 @@ test("SAVE's decision closes uploads, and only a documented reopening lets a min
   await expectDonorsRead(
     (await storedBrief(applicationId))!.versions[0].content,
   );
+});
+
+test("a Brief falls due after twelve months, and leaves donors' view ninety days later (M-5)", async ({
+  page,
+}) => {
+  const admin = adminClient();
+  const { data: decided } = await admin
+    .from("applications")
+    .select("decision_date")
+    .eq("id", applicationId)
+    .single();
+  const decidedDaysAgo = async (days: number) => {
+    const { error } = await admin
+      .from("applications")
+      .update({
+        decision_date: new Date(Date.now() - days * 86_400_000).toISOString(),
+      })
+      .eq("id", applicationId);
+    expect(error).toBeNull();
+  };
+  /** Where the staff list puts this ministry. */
+  const listedAs = async () => {
+    const html = await (
+      await lead.request.get("/dashboard/reassessments")
+    ).text();
+    // Rows only: the page's own data, ahead of them, names the ministry too.
+    const row = html
+      .split("<tr ")
+      .find(
+        (part) =>
+          part.startsWith("data-reassessment=") &&
+          part.includes(`/applications/${applicationId}`),
+      );
+    return /^data-reassessment="(\w+)"/.exec(row ?? "")?.[1];
+  };
+
+  const brief = await ensurePublished();
+  await signIn(page, state.ministry, "/portal");
+  try {
+    expect(await listedAs()).toBe("current");
+
+    await decidedDaysAgo(380);
+    await expectDonorsRead(brief.versions[0].content);
+    for (const [who, path] of [
+      [anyone, `/brief/${slug}`],
+      [donor, `/donors/${slug}`],
+      [donor, "/donors"],
+    ] as const) {
+      expect(await (await who.request.get(path)).text(), path).toContain(
+        'data-brief-status="review_due"',
+      );
+    }
+    expect(await listedAs()).toBe("due");
+    expect(await (await page.request.get("/portal")).text()).toContain(
+      "It is now due for review",
+    );
+
+    // Nobody does anything, and donors stop seeing it. The record is untouched.
+    await decidedDaysAgo(460);
+    await expectDonorsRead(null);
+    expect((await storedBrief(applicationId))?.published).toBe(true);
+    expect(await listedAs()).toBe("overdue");
+    const portal = await (await page.request.get("/portal")).text();
+    expect(portal).not.toContain(`/brief/${slug}`);
+    const workspace = await (
+      await lead.request.get(`/applications/${applicationId}`)
+    ).text();
+    expect(workspace).toContain("Out of date, hidden from donors");
+  } finally {
+    await admin
+      .from("applications")
+      .update({ decision_date: decided!.decision_date })
+      .eq("id", applicationId);
+  }
+  await expectDonorsRead(brief.versions[0].content);
+});
+
+test("a reported material change takes the Brief down at once (M-5)", async () => {
+  await ensurePublished();
+  const page = await reviewer.newPage();
+  await page.goto(`/applications/${applicationId}`);
+  const controls = page.locator("[data-material-change]");
+  const report = controls.getByRole("button", {
+    name: "Report change and withdraw the Brief",
+  });
+  await expect(report).toBeDisabled();
+  const unexplained = await reviewer.request.post(staffApi("material-change"), {
+    data: { reason: "Too short" },
+  });
+  expect(unexplained.status()).toBe(400);
+
+  await controls
+    .getByLabel("What changed, and how SAVE learned of it")
+    .fill(REASON);
+  await report.click();
+  await expect(controls).toHaveCount(0, { timeout: 20_000 });
+  await expectDonorsRead(null);
+
+  const { approvals, audit } = await record();
+  expect(audit[audit.length - 1]).toMatchObject({
+    action: "material_change_reported",
+    actor_id: reviewerId,
+    reason: REASON,
+  });
+  expect(approvals[approvals.length - 1]).toMatchObject({
+    actor_id: reviewerId,
+    event: "withdrawn",
+  });
+  await expect(page.getByText("Material change reported")).toBeVisible();
+
+  await page.goto("/dashboard/reassessments");
+  const row = page
+    .locator('[data-reassessment="withdrawn"]')
+    .filter({ hasText: state.ministry.organizationName });
+  await expect(row).toContainText(REASON);
+
+  // It returns only after an independent approval and a new decision.
+  await approveAsSecondReviewer(page, applicationId);
+  await page.close();
+  const early = await lead.request.post("/api/brief", {
+    data: await publicationRequest(applicationId),
+  });
+  expect(early.status()).toBe(400);
+  const decision = await decide("approved again after the change was read");
+  expect(decision.status(), await decision.text()).toBe(200);
+  await ensurePublished();
 });

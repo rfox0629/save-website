@@ -623,7 +623,10 @@ export async function getDashboardData(
         latestSubmittedAt: submittedAtMap.get(application.id) ?? null,
         organization,
         stage: getAssessmentStage({
-          brief: getBriefProgress(briefMap.get(application.id) ?? null),
+          brief: getBriefProgress(
+            briefMap.get(application.id) ?? null,
+            application.decision_date,
+          ),
           status: application.status,
           voiceAlignment: getVoiceAlignmentProgress(
             voiceAlignmentStatusMap.get(application.id),

@@ -24,7 +24,12 @@ import {
   DecisionControls,
   EvidenceCollectionControls,
   LibraryVisibilityToggle,
+  MaterialChangeControls,
 } from "@/components/dashboard/publishing-actions";
+import {
+  BriefStatusBadge,
+  ValidityDates,
+} from "@/components/dashboard/brief-status";
 import {
   AddRoadmapItemForm,
   RoadmapStatusControl,
@@ -100,6 +105,7 @@ import {
   getStatusLabel,
 } from "@/lib/review";
 import type { RiskFlag } from "@/lib/supabase/types";
+import { getStandingValidity } from "@/lib/validity";
 import { getViewerContext } from "@/lib/view-mode";
 import { isWebUrl } from "@/lib/web-url";
 
@@ -202,6 +208,7 @@ export default async function ApplicationWorkspacePage({
     data.application,
   );
   const isAdmin = viewer.realRole === "admin";
+  const validity = getStandingValidity(data.application);
   const roadmapItems = await getRoadmapItems(params.id);
   const roadmapProgress = getRoadmapProgress(roadmapItems);
 
@@ -268,7 +275,7 @@ export default async function ApplicationWorkspacePage({
   const voice = data.voiceAlignment;
   const confirmation = voice.alignmentSummary?.confirmation ?? null;
   const stage = getAssessmentStage({
-    brief: getBriefProgress(data.brief),
+    brief: getBriefProgress(data.brief, data.application.decision_date),
     status: data.application.status,
     voiceAlignment: getVoiceAlignmentProgress(confirmation?.status),
   });
@@ -1317,6 +1324,13 @@ export default async function ApplicationWorkspacePage({
                 />
               ) : null}
 
+              {data.application.decision && data.brief?.approved_by ? (
+                <MaterialChangeControls
+                  applicationId={params.id}
+                  published={data.brief.published}
+                />
+              ) : null}
+
               {isInquiryStageStatus(data.application.status) ? (
                 // At the inquiry stage SAVE approves, asks for more, or
                 // declines — not a pick from every status in the lifecycle.
@@ -1439,9 +1453,11 @@ export default async function ApplicationWorkspacePage({
                     {data.brief.ministry_description ??
                       "No description written yet."}
                   </p>
-                  <Badge tone={data.brief.published ? "sage" : "neutral"}>
-                    {data.brief.published ? "Published to donors" : "Draft"}
-                  </Badge>
+                  <BriefStatusBadge
+                    published={data.brief.published}
+                    validity={validity}
+                  />
+                  {validity ? <ValidityDates validity={validity} /> : null}
 
                   <div className="pt-1">
                     <BriefApprovalControls

@@ -210,6 +210,11 @@ export function NonprofitCompare({
                 <p className={`text-sm leading-7 ${bodyTextClass}`}>
                   {left.executiveSummary}
                 </p>
+                {left.validity ? (
+                  <p className={`text-xs leading-5 ${mutedTextClass}`}>
+                    {left.validity}
+                  </p>
+                ) : null}
               </div>
             ) : (
               renderEmptyState("No nonprofit selected.")
@@ -241,6 +246,11 @@ export function NonprofitCompare({
                 <p className={`text-sm leading-7 ${bodyTextClass}`}>
                   {right.executiveSummary}
                 </p>
+                {right.validity ? (
+                  <p className={`text-xs leading-5 ${mutedTextClass}`}>
+                    {right.validity}
+                  </p>
+                ) : null}
               </div>
             ) : (
               renderEmptyState("No nonprofit selected.")

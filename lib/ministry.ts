@@ -7,10 +7,14 @@ import {
   type AssessmentStagePosition,
 } from "@/lib/assessment-stages";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  getStandingValidity,
+  toBriefValidity,
+  type BriefValidity,
+} from "@/lib/validity";
 import { getViewerContext } from "@/lib/view-mode";
 import type {
   Applications,
-  DonorBrief,
   Organizations,
   Profile,
 } from "@/lib/supabase/types";
@@ -62,7 +66,8 @@ export type MinistryPortalContext = {
   inquiry: { submittedAt: string | null } | null;
   documents: MinistryDocument[];
   organization: Pick<Organizations, "id" | "legal_name">;
-  publishedBrief: Pick<DonorBrief, "slug"> | null;
+  /** Null once the assessment is out of date: donors no longer see it (M-5). */
+  publishedBrief: { slug: string; validity: BriefValidity } | null;
   /** Where the application stands in the five stages (M-9). */
   stage: AssessmentStagePosition;
   realRole: Profile["role"] | null;
@@ -100,7 +105,7 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
     admin
       .from("applications")
       .select(
-        "id, organization_id, status, decision, decision_notes, evidence_reopened_at, findings_shared_at",
+        "id, organization_id, status, decision, decision_date, decision_notes, evidence_reopened_at, findings_shared_at",
       )
       .eq("organization_id", viewer.organizationId)
       .order("created_at", { ascending: false })
@@ -181,7 +186,13 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
       .eq("application_id", application.id)
       .order("uploaded_at", { ascending: false }),
   ]);
-  const { decision, evidence_reopened_at: reopenedAt, ...shown } = application;
+  const {
+    decision,
+    decision_date: decisionDate,
+    evidence_reopened_at: reopenedAt,
+    ...shown
+  } = application;
+  const validity = toBriefValidity(getStandingValidity(application));
 
   return {
     application: shown,
@@ -216,10 +227,13 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
         }
       : null,
     organization,
-    publishedBrief: brief?.published ? { slug: brief.slug } : null,
+    publishedBrief:
+      brief?.published && brief.slug && validity
+        ? { slug: brief.slug, validity }
+        : null,
     realRole: viewer.realRole,
     stage: getAssessmentStage({
-      brief: getBriefProgress(brief),
+      brief: getBriefProgress(brief, decisionDate),
       status: application.status,
       voiceAlignment: getVoiceAlignmentProgress(
         voiceAlignment?.confirmed_status,
