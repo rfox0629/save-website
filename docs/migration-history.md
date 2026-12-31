@@ -92,10 +92,9 @@ production entry with no repository file. It is read-only.
 | `20261230185207` | `20261230140000_staff_accounts_and_two_step_sign_in` | `20261230140000_staff_accounts_and_two_step_sign_in.sql` |
 | `20261230185425` | `20261230150000_ministry_confidentiality_and_disclosures` | `20261230150000_ministry_confidentiality_and_disclosures.sql` |
 | `20261230201049` | `20261230160000_organization_staff_fields` | `20261230160000_organization_staff_fields.sql` |
+| `20261231020748` | `20261231120000_donor_access_and_validity` | `20261231120000_donor_access_and_validity.sql` |
 
-Every migration above is applied in production (checked December 30, 2026).
-`20261231120000_donor_access_and_validity.sql` is not applied yet: it goes in
-before the app code that uses it is deployed.
+Every migration above is applied in production (checked December 31, 2026).
 
 ### Notes on the table
 
