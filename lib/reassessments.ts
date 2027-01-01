@@ -1,5 +1,6 @@
 import "server-only";
 
+import { getConflictedApplications } from "@/lib/declarations";
 import { requireReviewerPageAccess } from "@/lib/review";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getStandingValidity, type AssessmentValidity } from "@/lib/validity";
@@ -32,9 +33,11 @@ export function getReassessmentState(
 }
 
 export async function getReassessments(): Promise<Reassessment[]> {
-  await requireReviewerPageAccess();
+  const { user } = await requireReviewerPageAccess();
+  const admin = createAdminClient();
+  const conflicts = await getConflictedApplications(admin, user.id);
 
-  const { data, error } = await createAdminClient()
+  const { data, error } = await admin
     .from("donor_briefs")
     .select(
       `application_id, published,
@@ -78,7 +81,11 @@ export async function getReassessments(): Promise<Reassessment[]> {
         state: getReassessmentState(row.published, validity),
         validity,
         withdrawal: taken
-          ? { at: taken.created_at, reason: taken.reason }
+          ? {
+              at: taken.created_at,
+              // Staff wrote it about an assessment closed to this person.
+              reason: conflicts.has(row.application_id) ? null : taken.reason,
+            }
           : null,
       };
     })

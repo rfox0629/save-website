@@ -1,5 +1,6 @@
 import "server-only";
 
+import { getConflictedApplications } from "@/lib/declarations";
 import { parseReviewerSummary } from "@/lib/ai/reviewerSummary";
 import { requireDonorLibrary } from "@/lib/donors";
 import { AI_LABEL, isAiWrittenCheck } from "@/lib/evidence-classes";
@@ -209,9 +210,10 @@ export async function getReviewerComparisonPageData(
   leftValue?: string,
   rightValue?: string,
 ): Promise<ComparisonPageData> {
-  await requireReviewerPageAccess();
+  const { user } = await requireReviewerPageAccess();
 
   const admin = createAdminClient();
+  const conflicts = await getConflictedApplications(admin, user.id);
   const [{ data: applications }, { data: organizations }, { data: scores }] =
     await Promise.all([
       admin
@@ -225,7 +227,9 @@ export async function getReviewerComparisonPageData(
         .order("calculated_at", { ascending: false }),
     ]);
 
-  const applicationRows = (applications ?? []) as Applications[];
+  const applicationRows = ((applications ?? []) as Applications[]).filter(
+    ({ id }) => !conflicts.has(id),
+  );
   const organizationRows = (organizations ?? []) as Organizations[];
   const scoreRows = (scores ?? []) as Score[];
   const organizationMap = new Map(

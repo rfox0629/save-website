@@ -34,6 +34,7 @@ export type MinistryDocument = {
 export type MinistryPortalContext = {
   application: Pick<
     Applications,
+    | "decision_date"
     | "decision_notes"
     | "findings_shared_at"
     | "id"
@@ -190,8 +191,9 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
     decision,
     decision_date: decisionDate,
     evidence_reopened_at: reopenedAt,
-    ...shown
+    ...rest
   } = application;
+  const shown = { ...rest, decision_date: decisionDate };
   const validity = toBriefValidity(getStandingValidity(application));
 
   return {
@@ -228,7 +230,7 @@ export async function requireMinistryContext(): Promise<MinistryPortalContext> {
       : null,
     organization,
     publishedBrief:
-      brief?.published && brief.slug && validity
+      brief?.published && brief.slug && validity && decision === "approved"
         ? { slug: brief.slug, validity }
         : null,
     realRole: viewer.realRole,

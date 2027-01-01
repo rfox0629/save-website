@@ -82,6 +82,7 @@ const ROLE_TITLE: Record<string, string> = {
   assessment_lead: "assessment lead",
   brief_author: "Brief author",
   second_reviewer: "second reviewer",
+  staff_member: "SAVE staff",
 };
 
 function label(value: unknown) {
@@ -106,7 +107,9 @@ function describe(event: StaffAuditEvent): string | null {
     case "staff_invited":
       return `${event.subject_label}, as ${label(details.role)}`;
     case "decision_recorded":
-      return `${label(details.decision)}, on Brief version ${details.brief_version}`;
+      return `${label(details.decision)}, on Brief version ${details.brief_version}${
+        details.brief_taken_down ? ". The published Brief was taken down" : ""
+      }`;
     case "score_overridden":
       return `${label(details.category)}: ${details.from} → ${details.to}. Total: ${details.total_from} → ${details.total_to} (${details.indicated_to})`;
     case "evaluation_recorded": {

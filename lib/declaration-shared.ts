@@ -13,7 +13,8 @@
 export type DeclarationRole =
   | "assessment_lead"
   | "brief_author"
-  | "second_reviewer";
+  | "second_reviewer"
+  | "staff_member";
 
 export type DeclarationStage =
   | "inquiry_approval"
@@ -21,7 +22,8 @@ export type DeclarationStage =
   | "publication"
   | "brief_authoring"
   | "brief_approval"
-  | "brief_send_back";
+  | "brief_send_back"
+  | "stepping_aside";
 
 export type DeclarationInput = {
   hasDisqualifyingConflict: boolean;
@@ -43,6 +45,9 @@ export const DECLARATION_CONFLICT =
 export const DECLARED_CONFLICT_MESSAGE =
   "You declared a conflict of interest, so you cannot act on this assessment. Your declaration has been recorded.";
 
+export const DECLARE_CONFLICT_REQUIRED_MESSAGE =
+  "Describe your relationship with this ministry (2,000 characters or fewer).";
+
 export const DECLARATION_REQUIRED_MESSAGE =
   "Complete the conflict-of-interest declaration before you act on this assessment: describe any relationships (or write “None”) and choose one answer.";
 
@@ -50,6 +55,7 @@ export const DECLARATION_ROLE_LABEL: Record<DeclarationRole, string> = {
   assessment_lead: "Assessment lead",
   brief_author: "Brief author",
   second_reviewer: "Second reviewer",
+  staff_member: "SAVE staff",
 };
 
 /** A request that is missing or malformed: answered with 400. */

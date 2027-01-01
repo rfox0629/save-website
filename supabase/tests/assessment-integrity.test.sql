@@ -140,7 +140,7 @@ create function pg_temp.fail_write() returns trigger language plpgsql
 -- boolean over the changed database.
 create function pg_temp.matrix(
   p_name text, p_actor text, p_call text, p_mutate text, p_revoked boolean, p_audit int, p_expect text,
-  p_conflict boolean default true
+  p_conflict boolean default true, p_unpublished boolean default false
 ) returns void language plpgsql as $$
 declare
   v_plan jsonb := pg_temp.plan(p_mutate);
@@ -175,10 +175,11 @@ begin
   perform pg_temp.report(p_name || ': writes ' || p_audit || ' history event(s)', v_audit = p_audit, v_audit::text);
   perform pg_temp.report(
     p_name || case when p_revoked then ': withdraws the approval and unpublishes, once, naming who'
+                   when p_unpublished then ': takes the Brief down, and keeps the approval it rested on'
                    else ': leaves the approval and publication standing' end,
     case when p_revoked
       then v_withdrawn = 1 and v_state = '{"approved": false, "published": false}'
-      else v_withdrawn = 0 and v_state = '{"approved": true, "published": true}' end,
+      else v_withdrawn = 0 and v_state = jsonb_build_object('approved', true, 'published', not p_unpublished) end,
     v_withdrawn || ' ' || v_state::text);
   perform pg_temp.report(p_name || ': records a version exactly when donors would read a difference',
     v_versions = case when v_plan is null then 0
@@ -874,10 +875,47 @@ select pg_temp.refused('new decision: refused on the approval the last one alrea
 update public.applications set decision_date = decision_date - interval '1 day' where id = pg_temp.id('app');
 
 select pg_temp.matrix('new decision', 'admin',
-  format('select public.assessment_decide(%L, ''declined'', ''E2E: a second decision'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
+  format('select public.assessment_decide(%L, ''approved'', ''E2E: a second decision'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app')),
   null, false, 1,
-  format($$exists (select 1 from public.applications where id = %L and decision = 'declined' and status = 'declined')
+  format($$exists (select 1 from public.applications where id = %L and decision = 'approved' and decision_notes = 'E2E: a second decision')
     and exists (select 1 from public.staff_audit_events where action = 'decision_recorded' and details #>> '{previous,decision}' = 'approved' and details #>> '{previous,notes}' = 'E2E fixture decision')$$, pg_temp.id('app')));
+
+select pg_temp.case_of('decide: a completed assessment that is Not Recommended is published',
+  $s$ update public.applications set decision_date = decision_date - interval '1 day' where id = pg_temp.id('app');
+      perform pg_temp.save_brief('{"recommendation_level": "Not Recommended", "rationale": "E2E fixture: the board resigned after the score was calculated, and nobody oversees the accounts."}', 'author');
+      perform pg_temp.run(pg_temp.approve_call(), 'reviewer');
+      perform pg_temp.run(pg_temp.decide_call(), 'admin');
+      perform pg_temp.run(pg_temp.publish_call(), 'author');
+      if not exists (select 1 from app_private.briefs_in_force()) then raise exception 'E2E: donors cannot read it'; end if; $s$, 'done');
+
+-- A declined application is not a completed assessment: nothing is published
+-- about it, and its reasons, its approval and the earlier decision are kept.
+create function pg_temp.decline_call() returns text language sql as $$
+  select format('select public.assessment_decide(%L, ''declined'', ''E2E: the ministry withdrew its accounts'', {approval}, ''{"relationships": "None"}'', {plan}, {actor})', pg_temp.id('app'))
+$$;
+select pg_temp.matrix('declined after publication', 'admin', pg_temp.decline_call(), null, false, 1,
+  format($$exists (select 1 from public.applications where id = %1$L and decision = 'declined' and status = 'declined' and decision_notes = 'E2E: the ministry withdrew its accounts')
+    and exists (select 1 from public.staff_audit_events where action = 'decision_recorded' and reason = 'E2E: the ministry withdrew its accounts'
+                and details #>> '{previous,decision}' = 'approved' and details #>> '{previous,notes}' = 'E2E fixture decision' and (details ->> 'brief_taken_down')::boolean)
+    and (select count(*) from public.brief_approval_events e join public.donor_briefs b on b.id = e.brief_id and b.approved_version_id = e.version_id
+          where e.application_id = %1$L and e.event = 'unpublished' and e.reason = 'SAVE declined the application.') = 1
+    and not exists (select 1 from app_private.briefs_in_force())$$, pg_temp.id('app')), p_unpublished => true);
+select pg_temp.case_of('declined: cannot be published afterwards',
+  $s$ perform pg_temp.run(pg_temp.decline_call(), 'admin'); perform pg_temp.run(pg_temp.publish_call(), 'author'); $s$, 'PT400: SAVE declined this application%');
+select pg_temp.case_of('declined: cannot be published by writing to the table either',
+  $s$ perform pg_temp.run(pg_temp.decline_call(), 'admin'); update public.donor_briefs set published = true where application_id = pg_temp.id('app'); $s$, 'PT400: SAVE declined this application%');
+select pg_temp.case_of('declined: reopening and approving again is not enough to publish',
+  $s$ perform pg_temp.run(pg_temp.decline_call(), 'admin');
+      perform pg_temp.run(format('select public.evidence_collection_set(%L, true, ''E2E: the accounts arrived'', {plan}, {actor})', pg_temp.id('app')), 'admin');
+      perform pg_temp.run(pg_temp.approve_call(), 'reviewer');
+      perform pg_temp.run(pg_temp.publish_call(), 'author'); $s$, 'PT400: SAVE declined this application%');
+select pg_temp.case_of('declined: reassessed, approved again and completed, it can be published',
+  $s$ perform pg_temp.run(pg_temp.decline_call(), 'admin');
+      perform pg_temp.run(format('select public.evidence_collection_set(%L, true, ''E2E: the accounts arrived'', {plan}, {actor})', pg_temp.id('app')), 'admin');
+      update public.applications set decision_date = decision_date - interval '1 day' where id = pg_temp.id('app');
+      perform pg_temp.run(pg_temp.approve_call(), 'reviewer');
+      perform pg_temp.run(pg_temp.decide_call(), 'admin');
+      perform pg_temp.run(pg_temp.publish_call(), 'author'); $s$, 'done');
 
 select pg_temp.matrix('status moved', 'reviewer',
   format('select public.application_set_status(%L, ''approved'', ''under_review'', {plan}, {actor})', pg_temp.id('app')),

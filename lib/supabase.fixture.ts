@@ -147,6 +147,36 @@ class FakeSupabase {
       return { data: this.inputs, error: null };
     }
 
+    // As the database does: a declared conflict covers the ministry's every
+    // application, whatever the person says later.
+    if (name === "staff_conflicts") {
+      if (this.failing.has("assessment_declarations")) {
+        return { data: null, error: { code: "XX000", message: "E2E" } };
+      }
+      const applications = this.tables.applications ?? [];
+      const ministryOf = (id: unknown) =>
+        applications.find((row) => row.id === id)?.organization_id ?? id;
+      const closed = (this.tables.assessment_declarations ?? [])
+        .filter(
+          (row) =>
+            row.declarant_id === params.p_person_id &&
+            row.has_disqualifying_conflict,
+        )
+        .map((row) => row.application_id);
+
+      return {
+        data: [
+          ...closed,
+          ...applications
+            .filter((row) =>
+              closed.some((id) => ministryOf(id) === ministryOf(row.id)),
+            )
+            .map((row) => row.id),
+        ],
+        error: null,
+      };
+    }
+
     this.calls.push({ name, params });
     const { data = {}, error = null } = this.replies.shift() ?? {};
     this.afterCall?.();

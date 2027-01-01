@@ -199,12 +199,17 @@ export default async function PortalPage({ searchParams }: PortalPageProps) {
     if (status === "declined") {
       return {
         action: application?.decision_notes ? (
-          <p className="rounded-2xl bg-[#FFF8E8] px-4 py-3 text-sm leading-7 text-[#6C5A2F]">
-            {application.decision_notes}
-          </p>
+          <div className="rounded-2xl bg-[#FFF8E8] px-4 py-3 text-sm leading-7 text-[#6C5A2F]">
+            <p className="font-semibold">Why SAVE decided this</p>
+            <p>{application.decision_notes}</p>
+          </div>
         ) : null,
-        body: "SAVE has completed its assessment and recorded its decision. SAVE is not able to recommend your ministry to donors at this time.",
-        title: "Assessment complete",
+        body: `${
+          application?.decision_date
+            ? `On ${formatDay(application.decision_date.slice(0, 10))} SAVE`
+            : "SAVE"
+        } decided not to complete an assessment of your ministry. This is not an assessment result, and it is not a Not Recommended rating: SAVE has published no Brief about your ministry. Only you and SAVE can read this notice.`,
+        title: "Application declined",
       };
     }
 

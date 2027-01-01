@@ -115,12 +115,16 @@ see `docs/staff-accounts.md`.
   enforces this (`app_private.check_independence`).
 - A material edit after approval revokes the approval and unpublishes the
   Brief, and so does a material change to the evidence or the score.
-  Publication needs the approval and a recorded formal decision. Unapproved
+  Publication needs the approval and a recorded formal decision that the
+  assessment is completed: a declined application has no Brief. Unapproved
   exports are marked as drafts on every page.
 - **Conflict of interest:** no one affiliated with a ministry (founder, staff,
   board, family, financial tie) may author, review, approve or decide its
-  assessment. Each of them declares first, and the product refuses anyone who
-  declares a disqualifying conflict. It cannot know of one nobody declares, so
+  assessment. Each of them declares first, and whoever declares a disqualifying
+  conflict can no longer read or change that ministry's assessment. A page or
+  route that shows staff an assessment asks first (`requireAssessmentPageAccess`,
+  `assertNoDeclaredConflict`), and a new staff read policy asks
+  `app_private.i_declared_conflict`. It cannot know of one nobody declares, so
   that stays a process rule.
   SAVE's founder is affiliated with USA Missionaries: its assessment needs an
   author and a second reviewer who both have no USAM tie.

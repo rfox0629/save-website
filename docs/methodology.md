@@ -125,10 +125,32 @@ decision a ministry can still add documents: one added after the approval has
 to be reviewed before SAVE decides.
 
 **Conflicts of interest.** Whoever declares a disqualifying conflict on an
-assessment can no longer change it, except to hand it to a colleague, withdraw
-an approval or take a Brief down. Individual Voice Alignment answers are shown
+assessment can no longer read or change it, on this or any other application
+of that ministry. Staff can declare one at any time from the assessment page.
+They still see in the queue that the application exists and who has it, and
+can hand it to a colleague, withdraw an approval or take a Brief down. What
+they did before stays on record. A tie to a ministry does not affect that
+ministry's own portal account. The database applies this to every table
+(`20261231180000_conflict_access_and_declined_briefs`), and so does the server,
+which reads past the database's row rules (`getConflictedApplications`).
+Individual Voice Alignment answers are shown
 only to staff who have declared none. Opening them, or a ministry's
 document, is recorded.
+
+**Declined, or Not Recommended.** They are different outcomes:
+
+- **Assessment completed** (`decision = 'approved'`): SAVE stands behind the
+  Brief at the level it gives. Not Recommended is one of those levels: donors
+  read it, with its reasons.
+- **Application declined** (`decision = 'declined'`): SAVE does not complete the
+  assessment. There is no level and no Brief. One already published comes down
+  with the decision, and none can be published while it stands. The ministry
+  reads the date and the reasons in its portal; donors and the public are told
+  nothing. The assessment, its versions, approvals and earlier decisions are
+  kept.
+
+SAVE sends no email about a decision: staff write to the ministry from the
+assessment page, with a message that names neither the outcome nor the reasons.
 
 **History.** `staff_audit_events` holds who did what, when and why.
 `assessment_record_history` keeps the record as it was before each change,
