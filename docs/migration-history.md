@@ -94,12 +94,9 @@ production entry with no repository file. It is read-only.
 | `20261230201049` | `20261230160000_organization_staff_fields` | `20261230160000_organization_staff_fields.sql` |
 | `20261231020748` | `20261231120000_donor_access_and_validity` | `20261231120000_donor_access_and_validity.sql` |
 | `20261231212140` | `20261231180000_conflict_access_and_declined_briefs` | `20261231180000_conflict_access_and_declined_briefs.sql` |
+| `20270101193747` | `20270101120000_declining_takes_two_people` | `20270101120000_declining_takes_two_people.sql` |
 
 Every migration above is applied in production (checked January 1, 2027).
-
-Waiting for the founder's approval, and not applied:
-`20270101120000_declining_takes_two_people`. Apply it before deploying the app
-code that comes with it, which reads `decline_proposals`.
 
 ### Notes on the table
 
