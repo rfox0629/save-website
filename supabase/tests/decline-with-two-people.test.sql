@@ -183,11 +183,11 @@ select pg_temp.case_of('approve: ' || approver || ' after ' || proposer || ' dec
           and details ->> 'decision' = 'declined' and details #>> '{proposed_by,id}' = pg_temp.id(%2$L)::text and details #>> '{proposed_by,name}' = 'E2E ' || %2$L) = 1
     and exists (select 1 from public.assessment_declarations where declarant_id = pg_temp.id(%1$L) and role = 'second_reviewer' and stage = 'decline_approval')
     and not exists (select 1 from public.donor_briefs where application_id = pg_temp.id('app'))
-    and not exists (select 1 from app_private.briefs_in_force()) $s$, approver, proposer))
+    and not exists (select 1 from app_private.briefs_in_force() f join public.donor_briefs d using (slug) where d.application_id = pg_temp.id('app')) $s$, approver, proposer))
   from (values ('admin', 'reviewer'), ('reviewer', 'admin'), ('secondadmin', 'admin')) t(approver, proposer);
 select pg_temp.case_of('approve: never by the person who proposed it', $s$ perform pg_temp.propose('admin'); $s$, $s$ perform pg_temp.approve('admin'); $s$, 'PT403: You proposed this decline%', 'pg_temp.undecided()');
 select pg_temp.case_of('approve: the table refuses the same person too', $s$ perform pg_temp.propose('admin'); $s$,
-  $s$ update public.decline_proposals set outcome = 'approved', outcome_at = now(), outcome_actor_id = proposed_actor_id; $s$, '23514: %decline_proposals_two_people%');
+  $s$ update public.decline_proposals set outcome = 'approved', outcome_at = now(), outcome_actor_id = proposed_actor_id where application_id = pg_temp.id('app') and outcome is null; $s$, '23514: %decline_proposals_two_people%');
 select pg_temp.case_of('approve: two reviewers without an administrator cannot', $s$ perform pg_temp.propose('reviewer'); $s$, $s$ perform pg_temp.approve('colleague'); $s$, 'PT403: A SAVE administrator has to be one%', 'pg_temp.undecided()');
 select pg_temp.case_of('approve: nor when the administrator who proposed it is one no longer',
   $s$ perform pg_temp.propose('admin'); update public.profiles set role = 'reviewer' where id = pg_temp.id('admin'); $s$, $s$ perform pg_temp.approve('reviewer'); $s$, 'PT403: A SAVE administrator has to be one%');

@@ -910,7 +910,7 @@ select pg_temp.case_of('declined after publication: the Brief is down, and every
          or not exists (select 1 from public.staff_audit_events where action = 'decision_recorded' and reason = 'E2E: the ministry withdrew its accounts'
                          and details #>> '{previous,decision}' = 'approved' and details #>> '{previous,notes}' = 'E2E fixture decision')
          or not exists (select 1 from public.donor_briefs b join public.brief_versions v on v.brief_id = b.id where b.application_id = pg_temp.id('app') and not b.published)
-         or exists (select 1 from app_private.briefs_in_force()) then raise exception 'E2E: not as it should be'; end if; $s$, 'done');
+         or exists (select 1 from app_private.briefs_in_force() f join public.donor_briefs d using (slug) where d.application_id = pg_temp.id('app')) then raise exception 'E2E: not as it should be'; end if; $s$, 'done');
 select pg_temp.case_of('declined: cannot be published by writing to the table either',
   $s$ perform pg_temp.run(pg_temp.reopen_call(), 'admin'); perform pg_temp.decline(); update public.donor_briefs set published = true where application_id = pg_temp.id('app'); $s$, 'PT400: SAVE declined this application%');
 select pg_temp.case_of('declined: reopening and approving again is not enough to publish',

@@ -136,8 +136,7 @@ async function propose(reasons: string) {
 async function expectNothingToldYet() {
   const html = await (await ministry.request.get("/portal")).text();
   expect(html).toContain("Assessment in progress");
-  const around = [...html.matchAll(/.{0,80}decline.{0,80}/gi)].map(String);
-  expect(around).toEqual([]);
+  expect(html.match(/.{0,80}decline.{0,80}/gi)).toBeNull();
   for (const secret of [FIRST_WORDING, REASONS, SENT_BACK]) {
     expect(html.includes(secret), secret).toBe(false);
   }
