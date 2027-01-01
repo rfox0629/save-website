@@ -15,11 +15,12 @@ ministries or donors: they sign in as before.
    confidentiality rules (`lib/confidentiality.ts`). Until all three are done
    the account opens no staff page, route or record.
 
-Roles: a **reviewer** assesses ministries, writes Briefs, reviews other
-people's and publishes approved ones. An **administrator** can also record
-SAVE's formal decision, document an exception to in-person time, make preview
-links and manage staff. Nobody can change their own role, close their own
-account or reset their own authenticators.
+Roles: a **reviewer** assesses ministries, writes Briefs, reviews other people's
+and publishes approved ones. Any two staff members can decline an application
+together, if one of them is an administrator. An **administrator** can also
+record SAVE's formal decision, document an exception to in-person time, make
+preview links and manage staff. Nobody can change their own role, close their
+own account or reset their own authenticators.
 
 Invitations go through Supabase's email service. Without an SMTP service
 configured in Supabase, it delivers only to the Supabase team's own addresses,

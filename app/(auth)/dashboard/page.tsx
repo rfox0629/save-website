@@ -240,6 +240,11 @@ export default async function DashboardPage({
                               Conflict declared
                             </Badge>
                           ) : null}
+                          {row.declineProposed ? (
+                            <Badge className="ml-1.5" tone="clay">
+                              Decline proposed
+                            </Badge>
+                          ) : null}
                           {row.evaluationStalled ? (
                             <Badge className="ml-1.5" tone="clay">
                               Evaluation not run
@@ -247,7 +252,7 @@ export default async function DashboardPage({
                           ) : null}
                           <p className="mt-1 text-micro text-ink-400">
                             {row.stage.current
-                              ? describeStage(row.stage.current)
+                              ? `${row.stage.stopped ? "Stopped at " : ""}${describeStage(row.stage.current)}`
                               : row.stage.ongoing
                                 ? ONGOING_ACCOUNTABILITY.name
                                 : "Assessment concluded"}

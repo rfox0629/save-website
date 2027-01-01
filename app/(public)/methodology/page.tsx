@@ -226,8 +226,15 @@ export default function MethodologyPage() {
             and the Brief until it is approved again.
           </li>
           <li>
-            AI never approves an assessment, sets the official recommendation or
-            publishes a Brief.
+            SAVE may decline an application it has received without completing
+            an assessment. That takes written reasons and the approval of a
+            second, independent reviewer. The ministry is told privately, and
+            donors see nothing. It is not a rating: Not Recommended is the
+            result of a completed assessment, and is published like any other.
+          </li>
+          <li>
+            AI never declines an application, approves an assessment, sets the
+            official recommendation or publishes a Brief.
           </li>
         </ul>
       </Section>

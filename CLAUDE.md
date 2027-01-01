@@ -118,6 +118,10 @@ see `docs/staff-accounts.md`.
   Publication needs the approval and a recorded formal decision that the
   assessment is completed: a declined application has no Brief. Unapproved
   exports are marked as drafts on every page.
+- Declining an application after its Complete Application needs no Brief, but
+  two people: one proposes it with reasons, a different one approves it, and one
+  of them is an administrator (`lib/decline.ts`). Only the ministry is told. It
+  is not a Not Recommended result, which is a completed assessment.
 - **Conflict of interest:** no one affiliated with a ministry (founder, staff,
   board, family, financial tie) may author, review, approve or decide its
   assessment. Each of them declares first, and whoever declares a disqualifying

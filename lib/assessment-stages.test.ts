@@ -85,6 +85,17 @@ describe("the five stages (M-9)", () => {
     expect(position.completed).toEqual([]);
   });
 
+  it("leaves the stages a declined application never reached open", () => {
+    expect(
+      getAssessmentStage({ status: "declined", voiceAlignment: "complete" }),
+    ).toEqual({
+      completed: ["inquiry", "application", "voice_alignment"],
+      current: "assessment",
+      ongoing: false,
+      stopped: true,
+    });
+  });
+
   it("never lists Voice Alignment as completed when it did not happen", () => {
     expect(
       getAssessmentStage({ brief: "draft", status: "under_review" }).current,

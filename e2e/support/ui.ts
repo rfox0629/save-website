@@ -4,7 +4,11 @@ import type { Identity } from "./identities";
 import { totpCode } from "./totp";
 
 /** Signs in through the page; staff also give their authenticator's code. */
-export async function signIn(page: Page, identity: Identity, redirectTo?: string) {
+export async function signIn(
+  page: Page,
+  identity: Identity,
+  redirectTo?: string,
+) {
   await signInWithPassword(page, identity, redirectTo);
 
   if (identity.totpSecret) {
@@ -17,9 +21,12 @@ export async function giveCode(page: Page, secret: string) {
   await page.waitForURL(/\/staff-access/, { timeout: 30_000 });
   await page.getByLabel("6-digit code").fill(totpCode(secret));
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await page.waitForURL((current) => !current.pathname.startsWith("/staff-access"), {
-    timeout: 30_000,
-  });
+  await page.waitForURL(
+    (current) => !current.pathname.startsWith("/staff-access"),
+    {
+      timeout: 30_000,
+    },
+  );
 }
 
 export async function signInWithPassword(
@@ -78,9 +85,15 @@ export async function answerYesNo(
  * Choose a 1 to 5 self-rating. The buttons carry aria-pressed inside a group
  * labelled by the question.
  */
-export async function chooseRating(page: Page, question: string, rating: number) {
+export async function chooseRating(
+  page: Page,
+  question: string,
+  rating: number,
+) {
   const group = page.getByRole("group", { name: question });
-  await group.getByRole("button", { name: String(rating), exact: true }).click();
+  await group
+    .getByRole("button", { name: String(rating), exact: true })
+    .click();
   await expect(
     group.getByRole("button", { name: String(rating), exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -101,7 +114,9 @@ export async function railGapBelowBar(page: Page) {
     rail.boundingBox(),
     page.locator("#preview-bar").boundingBox(),
   ]);
-  return railBox && barBox ? Math.round(railBox.y - (barBox.y + barBox.height)) : null;
+  return railBox && barBox
+    ? Math.round(railBox.y - (barBox.y + barBox.height))
+    : null;
 }
 
 /**
@@ -114,7 +129,8 @@ export async function declareNoConflict(
   role: "assessment_lead" | "brief_author" | "second_reviewer",
   relationships = "None",
 ) {
-  const fieldset = scope.locator(`[data-declaration="${role}"]`);
+  // The one that is open: a collapsed form keeps its own.
+  const fieldset = scope.locator(`[data-declaration="${role}"]:visible`);
   await expect(fieldset).toBeVisible();
   await expect(fieldset.locator('input[type="radio"]:checked')).toHaveCount(0);
   await fieldset.locator("textarea").fill(relationships);
@@ -130,7 +146,8 @@ export async function declareConflict(
   role: "assessment_lead" | "brief_author" | "second_reviewer",
   relationships: string,
 ) {
-  const fieldset = scope.locator(`[data-declaration="${role}"]`);
+  // The one that is open: a collapsed form keeps its own.
+  const fieldset = scope.locator(`[data-declaration="${role}"]:visible`);
   await fieldset.locator("textarea").fill(relationships);
   await fieldset
     .getByLabel(

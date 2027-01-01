@@ -38,14 +38,22 @@ export type Database = {
           has_disqualifying_conflict: boolean;
           id: string;
           relationships: string;
-          role: "assessment_lead" | "brief_author" | "second_reviewer";
+          role:
+            | "assessment_lead"
+            | "brief_author"
+            | "second_reviewer"
+            | "staff_member";
           stage:
             | "inquiry_approval"
             | "formal_decision"
             | "publication"
             | "brief_authoring"
             | "brief_approval"
-            | "brief_send_back";
+            | "brief_send_back"
+            | "decline_proposal"
+            | "decline_approval"
+            | "decline_send_back"
+            | "stepping_aside";
         };
         Insert: {
           application_id: string;
@@ -58,14 +66,22 @@ export type Database = {
           has_disqualifying_conflict: boolean;
           id?: string;
           relationships: string;
-          role: "assessment_lead" | "brief_author" | "second_reviewer";
+          role:
+            | "assessment_lead"
+            | "brief_author"
+            | "second_reviewer"
+            | "staff_member";
           stage:
             | "inquiry_approval"
             | "formal_decision"
             | "publication"
             | "brief_authoring"
             | "brief_approval"
-            | "brief_send_back";
+            | "brief_send_back"
+            | "decline_proposal"
+            | "decline_approval"
+            | "decline_send_back"
+            | "stepping_aside";
         };
         Update: {
           application_id?: string;
@@ -78,14 +94,22 @@ export type Database = {
           has_disqualifying_conflict?: boolean;
           id?: string;
           relationships?: string;
-          role?: "assessment_lead" | "brief_author" | "second_reviewer";
+          role?:
+            | "assessment_lead"
+            | "brief_author"
+            | "second_reviewer"
+            | "staff_member";
           stage?:
             | "inquiry_approval"
             | "formal_decision"
             | "publication"
             | "brief_authoring"
             | "brief_approval"
-            | "brief_send_back";
+            | "brief_send_back"
+            | "decline_proposal"
+            | "decline_approval"
+            | "decline_send_back"
+            | "stepping_aside";
         };
         Relationships: [
           {
@@ -1343,6 +1367,28 @@ export type Database = {
           },
         ];
       };
+      decline_proposals: {
+        Row: {
+          application_id: string;
+          basis: Json;
+          id: string;
+          outcome: "approved" | "sent_back" | "withdrawn" | "replaced" | null;
+          outcome_actor_email: string | null;
+          outcome_actor_id: string | null;
+          outcome_actor_name: string | null;
+          outcome_at: string | null;
+          outcome_note: string | null;
+          proposed_actor_email: string | null;
+          proposed_actor_id: string;
+          proposed_actor_name: string | null;
+          proposed_at: string;
+          reasons: string;
+        };
+        /** Written only by the database functions, and never changed. */
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       staff_audit_events: {
         Row: {
           action: string;
@@ -1805,6 +1851,46 @@ export type Database = {
           p_declaration: Json | null;
           p_notes: string;
           p_plan: Json | null;
+        };
+        Returns: Json;
+      };
+      decline_proposal_open: {
+        Args: { p_application_id: string };
+        Returns: Json;
+      };
+      assessment_propose_decline: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_declaration: Json | null;
+          p_reasons: string;
+        };
+        Returns: Json;
+      };
+      assessment_approve_decline: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_declaration: Json | null;
+          p_proposal_id: string;
+        };
+        Returns: Json;
+      };
+      assessment_send_back_decline: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_declaration: Json | null;
+          p_note: string;
+          p_proposal_id: string;
+        };
+        Returns: Json;
+      };
+      assessment_withdraw_decline: {
+        Args: {
+          p_actor: Json;
+          p_application_id: string;
+          p_proposal_id: string;
         };
         Returns: Json;
       };

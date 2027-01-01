@@ -126,6 +126,15 @@ end $$;
 create function e2e_race.remove(p_who text, p_by text) returns jsonb language sql as $$
   select to_jsonb(public.staff_account_change('staff_deactivated', e2e_race.id(p_who), null, null, null, 'E2E fixture reason', e2e_race.actor(p_by))::text) $$;
 
+create function e2e_race.proposal() returns public.decline_proposals language sql stable as $$
+  select d from public.decline_proposals d where application_id = e2e_race.id('app') order by proposed_at desc limit 1 $$;
+create function e2e_race.propose(p_who text) returns jsonb language sql as $$
+  select public.assessment_propose_decline(e2e_race.id('app'), 'E2E fixture reasons', '{"relationships": "None"}', e2e_race.actor(p_who)) $$;
+create function e2e_race.decline(p_who text) returns jsonb language sql as $$
+  select public.assessment_approve_decline(e2e_race.id('app'), (e2e_race.proposal()).id, '{"relationships": "None"}', e2e_race.actor(p_who)) $$;
+create function e2e_race.send_back(p_who text) returns jsonb language sql as $$
+  select public.assessment_send_back_decline(e2e_race.id('app'), (e2e_race.proposal()).id, 'E2E fixture reason', '{"relationships": "None"}', e2e_race.actor(p_who)) $$;
+
 -- One assessment, reset before each scenario to the state it starts from.
 create function e2e_race.fresh(p_until text) returns void language plpgsql as $$
 declare v_org uuid; v_app uuid; v uuid; w text;
@@ -138,6 +147,8 @@ begin
       insert into public.profiles (id, role, display_name) values (e2e_race.id(w), case when w in ('admin', 'second') then 'admin' else 'reviewer' end, 'E2E race ' || w);
     end loop;
   end if;
+  -- An earlier scenario closed one of these accounts.
+  update public.profiles set deactivated_at = null where display_name like 'E2E race %' and deactivated_at is not null;
   insert into public.organizations (legal_name) values ('E2E fixture: USA-381 race ministry') returning id into v_org;
   insert into public.applications (organization_id, status) values (v_org, 'under_review') returning id into v_app;
   insert into e2e_race.ids values ('app', v_app);
@@ -149,6 +160,7 @@ begin
   insert into public.scores (application_id, total_score, leadership_score, doctrine_score, governance_score, financial_score, fruit_score, external_trust_score)
     values (v_app, 75, 15, 10, 10, 15, 15, 10);
   if p_until = 'evidence' then return; end if;
+  if p_until = 'proposed' then perform e2e_race.propose('reviewer'); return; end if;
   perform e2e_race.edit('E2E fixture headline', 'author');
   if p_until = 'draft' then return; end if;
   perform e2e_race.approve();
@@ -284,6 +296,39 @@ holds "nothing is published" "not (e2e_race.brief()).published"
 SCENARIO="23. publication, then material change"
 race decided "publish()" "material()"
 holds "the report unpublishes it and reopens the assessment" "not (e2e_race.brief()).published and (e2e_race.brief()).approved_by is null and (select evidence_reopened_at is not null from public.applications where id = e2e_race.id('app'))"
+
+DECIDED="(select count(*) from public.staff_audit_events where application_id = e2e_race.id('app') and action = 'decision_recorded')"
+
+SCENARIO="24. two people approve one decline"
+race proposed "decline('admin')" "decline('second')"
+refused "the second is refused" "no longer open"
+holds "one decision is recorded" "$DECIDED = 1 and (e2e_race.proposal()).outcome_actor_id = e2e_race.id('admin')"
+
+SCENARIO="25. a decline is sent back, then approved"
+race proposed "send_back('admin')" "decline('second')"
+refused "the approval is refused" "no longer open"
+holds "nothing is declined" "$DECIDED = 0 and (select decision is null from public.applications where id = e2e_race.id('app'))"
+
+SCENARIO="26. a check changes, then the decline is approved"
+race proposed "check_site('flag')" "decline('admin')"
+refused "the approval is refused" "changed after this was proposed"
+holds "nothing is declined" "$DECIDED = 0"
+
+SCENARIO="27. two people propose declining"
+race evidence "propose('reviewer')" "propose('admin')"
+refused "the second is refused" "already proposed"
+
+SCENARIO="28. a decline is proposed, then the assessment is completed"
+race approved "propose('reviewer')" "decide()"
+refused "the decision is refused" "A decline is proposed"
+
+SCENARIO="29. the proposer declares a conflict, then the decline is approved"
+race proposed "conflict('reviewer')" "decline('admin')"
+refused "the approval is refused" "has since declared a conflict"
+
+SCENARIO="30. a document arrives while a decline is approved"
+race proposed "decline('admin')" "upload()"
+refused "the document is refused" ""
 
 echo "concurrency: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

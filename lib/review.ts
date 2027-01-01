@@ -92,6 +92,8 @@ export type DashboardApplicationRow = {
   latestSubmittedAt: string | null;
   application: Applications;
   assignedReviewer: string | null;
+  /** A colleague has to approve or send back a proposal to decline it. */
+  declineProposed: boolean;
   /** This person declared a conflict, so its score and flags are left out. */
   isConflicted: boolean;
   /** Unresolved risk flags only. */
@@ -602,6 +604,7 @@ export async function getDashboardData(
     { data: vettingSubmissions },
     { data: voiceAlignmentRows },
     { data: briefRows },
+    { data: declineRows },
   ] = await Promise.all([
     admin.from("inquiry_responses").select("application_id, submitted_at"),
     admin.from("vetting_responses").select("application_id, submitted_at"),
@@ -612,7 +615,14 @@ export async function getDashboardData(
       .from("donor_briefs")
       .select("application_id, approved_by, published")
       .order("generated_at", { ascending: true }),
+    admin
+      .from("decline_proposals")
+      .select("application_id")
+      .is("outcome", null),
   ]);
+  const declineProposed = new Set(
+    (declineRows ?? []).map((row) => row.application_id),
+  );
   const voiceAlignmentStatusMap = new Map(
     (voiceAlignmentRows ?? []).map((row) => [
       row.application_id,
@@ -708,6 +718,8 @@ export async function getDashboardData(
             status: application.status,
             vettingSubmittedAt: vettingSubmittedAtMap.get(application.id),
           }),
+        declineProposed:
+          !conflicts.has(application.id) && declineProposed.has(application.id),
         isConflicted: conflicts.has(application.id),
         flagCount: appFlags.length,
         highestSeverity,
@@ -894,7 +906,9 @@ export async function getApplicationDetail(
         .is("deactivated_at", null)
     : { data: [] };
   const portalEmails = Array.from(
-    (await getUserEmailMap((portalAccounts ?? []).map(({ id }) => id))).values(),
+    (
+      await getUserEmailMap((portalAccounts ?? []).map(({ id }) => id))
+    ).values(),
   ).filter((email): email is string => Boolean(email));
 
   const scoreSummary = {

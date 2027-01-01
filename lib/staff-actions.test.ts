@@ -6,6 +6,7 @@ import {
   reportMaterialChange,
   setEvidenceCollection,
 } from "@/lib/decision";
+import { changeDecline } from "@/lib/decline";
 import { DECLARED_CONFLICT_MESSAGE } from "@/lib/declaration-shared";
 import {
   saveDiligenceEngagement,
@@ -340,6 +341,91 @@ describe("a score override", () => {
   });
 });
 
+describe("declining an application", () => {
+  const change = (params: Record<string, unknown>) =>
+    changeDecline({ action: null, applicationId: APP, ...params });
+
+  it("is proposed by one person and approved by another, each with a declaration", async () => {
+    supabase.signInAs("reviewer");
+    await change({
+      action: "propose",
+      declaration: CLEAR,
+      reasons: ` ${REASON} `,
+    });
+    expect(supabase.onlyCall("assessment_propose_decline")).toMatchObject({
+      p_actor: { id: "reviewer-1" },
+      p_application_id: APP,
+      p_declaration: { relationships: "None" },
+      p_reasons: REASON,
+    });
+
+    supabase.calls = [];
+    supabase.signInAs("admin");
+    await change({
+      action: "approve",
+      declaration: CLEAR,
+      proposalId: "proposal-1",
+    });
+    expect(supabase.onlyCall("assessment_approve_decline")).toMatchObject({
+      p_actor: { id: "admin-1" },
+      p_declaration: { relationships: "None" },
+      p_proposal_id: "proposal-1",
+    });
+    expect(supabase.writes).toEqual([]);
+  });
+
+  it("is sent back with a note, or withdrawn", async () => {
+    supabase.signInAs("reviewer");
+    await change({
+      action: "send_back",
+      declaration: CLEAR,
+      note: REASON,
+      proposalId: "proposal-1",
+    });
+    expect(supabase.onlyCall("assessment_send_back_decline")).toMatchObject({
+      p_note: REASON,
+      p_proposal_id: "proposal-1",
+    });
+
+    supabase.calls = [];
+    await change({ action: "withdraw", proposalId: "proposal-1" });
+    expect(supabase.onlyCall("assessment_withdraw_decline")).toMatchObject({
+      p_proposal_id: "proposal-1",
+    });
+  });
+
+  it.each(["propose", "approve", "send_back"])(
+    "goes no further without a declaration, or with a conflict: %s",
+    async (action) => {
+      supabase.signInAs("admin");
+      const params = {
+        action,
+        note: REASON,
+        proposalId: "proposal-1",
+        reasons: REASON,
+      };
+
+      await expect(change(params)).rejects.toThrow(/declaration/);
+      expect(supabase.calls).toEqual([]);
+
+      await expect(
+        change({
+          ...params,
+          declaration: {
+            has_disqualifying_conflict: true,
+            relationships: "E2E fixture: a board member",
+          },
+        }),
+      ).rejects.toThrow(DECLARED_CONFLICT_MESSAGE);
+      expect(
+        supabase.calls
+          .map(({ name }) => name)
+          .filter((name) => name.includes("decline")),
+      ).toEqual([]);
+    },
+  );
+});
+
 describe("what only an administrator does", () => {
   const APPROVED_AT = "2026-12-20T10:00:00.123456+00:00";
   const decide = (change: Record<string, unknown> = {}) =>
@@ -365,12 +451,15 @@ describe("what only an administrator does", () => {
     expect(supabase.writes).toEqual([]);
   });
 
-  it("records no decision without a declaration, notes, or one of the two answers", async () => {
+  it("records no decision without a declaration, notes, or a completed assessment", async () => {
     supabase.signInAs("admin");
 
     await expect(decide({ declaration: null })).rejects.toThrow(/declar/i);
     await expect(decide({ notes: "  " })).rejects.toThrow(/notes/);
     await expect(decide({ decision: "78" })).rejects.toThrow();
+    await expect(decide({ decision: "declined" })).rejects.toThrow(
+      /takes two people/,
+    );
     expect(supabase.calls).toEqual([]);
   });
 
@@ -446,7 +535,11 @@ describe("opening a ministry's document", () => {
   it("gives nothing to someone who declared a conflict", async () => {
     const { id } = supabase.signInAs("admin");
     supabase.tables.assessment_declarations = [
-      { application_id: APP, declarant_id: id, has_disqualifying_conflict: true },
+      {
+        application_id: APP,
+        declarant_id: id,
+        has_disqualifying_conflict: true,
+      },
     ];
 
     await expect(open()).rejects.toThrow(DECLARED_CONFLICT_MESSAGE);

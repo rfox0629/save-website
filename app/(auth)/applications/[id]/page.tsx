@@ -26,6 +26,7 @@ import {
   LibraryVisibilityToggle,
   MaterialChangeControls,
 } from "@/components/dashboard/publishing-actions";
+import { DeclineControls } from "@/components/dashboard/decline-controls";
 import {
   BriefStatusBadge,
   ValidityDates,
@@ -66,6 +67,7 @@ import { AiTag, EvidenceTag } from "@/components/save/evidence";
 import { StageStrip } from "@/components/save/stage-strip";
 import { parseReviewerSummary } from "@/lib/ai/reviewerSummary";
 import { getAssessmentHistory } from "@/lib/assessment-history";
+import { getDeclineState } from "@/lib/decline";
 import {
   getAssessmentStage,
   getBriefProgress,
@@ -201,15 +203,20 @@ export default async function ApplicationWorkspacePage({
     getViewerContext(),
   ]);
   // Read after the access gate above, never alongside it.
-  const [engagements, history] = await Promise.all([
+  const isAdmin = viewer.realRole === "admin";
+  const [engagements, history, decline] = await Promise.all([
     getDiligenceEngagements(params.id),
     getAssessmentHistory(params.id),
+    getDeclineState(params.id, { id: viewer.userId!, isAdmin }),
   ]);
+  // SAVE can still decide: nothing is decided yet, or the decision was reopened.
+  const canDecide =
+    !data.application.decision ||
+    Boolean(data.application.evidence_reopened_at);
   const relational = getRelationalDiligenceStatus(
     engagements,
     data.application,
   );
-  const isAdmin = viewer.realRole === "admin";
   const validity = getStandingValidity(data.application);
   const roadmapItems = await getRoadmapItems(params.id);
   const roadmapProgress = getRoadmapProgress(roadmapItems);
@@ -1297,7 +1304,10 @@ export default async function ApplicationWorkspacePage({
                 </Callout>
               ) : null}
 
-              {!isInquiryStageStatus(data.application.status) && isAdmin ? (
+              {/* While a decline is proposed, it is answered first. */}
+              {!isInquiryStageStatus(data.application.status) &&
+              isAdmin &&
+              !decline.open ? (
                 <DecisionControls
                   applicationId={params.id}
                   briefApprovedAt={data.brief?.approved_at ?? null}
@@ -1305,6 +1315,7 @@ export default async function ApplicationWorkspacePage({
                   decisionActorEmail={data.application.decision_actor_email}
                   decisionDate={data.application.decision_date}
                   decisionNotes={data.application.decision_notes}
+                  declineProposedBy={decline.lastProposedBy}
                   evidenceReopened={Boolean(
                     data.application.evidence_reopened_at,
                   )}
@@ -1317,6 +1328,17 @@ export default async function ApplicationWorkspacePage({
                     ? ` — ${data.application.decision_notes}`
                     : ""}
                 </Callout>
+              ) : null}
+
+              {decline.open ||
+              (canDecide &&
+                !isInquiryStageStatus(data.application.status) &&
+                data.vetting?.submitted_at) ? (
+                <DeclineControls
+                  applicationId={params.id}
+                  key={decline.open?.id}
+                  proposal={decline.open}
+                />
               ) : null}
 
               {data.portalEmails.length > 0 ? (

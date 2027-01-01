@@ -84,7 +84,7 @@ export type AssessmentStagePosition = {
   completed: AssessmentStageId[];
   /** True once an approved Brief is published and ongoing accountability applies. */
   ongoing: boolean;
-  /** True when SAVE stopped the assessment before its end (inquiry not advanced). */
+  /** True when SAVE stopped the assessment before its end: it declined. */
   stopped: boolean;
 };
 
@@ -169,8 +169,14 @@ function locate({
       }
       return upTo(brief === "draft" ? "approval" : "assessment");
 
-    case "approved":
+    // Declined: there is no result, so the stages not reached stay open.
     case "declined":
+      return {
+        ...locate({ brief, status: "under_review", voiceAlignment }),
+        stopped: true,
+      };
+
+    case "approved":
     case "decided":
       return brief === "published"
         ? { ...upTo(null), ongoing: true }

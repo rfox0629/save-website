@@ -21,16 +21,11 @@ import {
   Btn,
   Callout,
   Field,
-  Select,
   Textarea,
   formatDate,
 } from "@/components/save/primitives";
 import type { BriefApprovalBasis } from "@/lib/brief-review";
-import {
-  SAVE_DECISION_LABEL,
-  SAVE_DECISIONS,
-  type SaveDecision,
-} from "@/lib/decision-shared";
+import { SAVE_DECISION_LABEL, type SaveDecision } from "@/lib/decision-shared";
 
 /**
  * The Brief's review state on the application workspace. Approval itself
@@ -343,7 +338,8 @@ export function LibraryVisibilityToggle({
 }
 
 /**
- * SAVE's formal assessment decision.
+ * SAVE's formal decision that an assessment is complete. Declining an
+ * application instead takes two people (decline-controls.tsx).
  *
  * Deliberately its own action rather than a status change or an inference from
  * the score. The notes reach the ministry, so the field says so — internal
@@ -358,6 +354,7 @@ export function DecisionControls({
   decisionActorEmail,
   decisionDate,
   decisionNotes,
+  declineProposedBy,
   evidenceReopened,
 }: {
   applicationId: string;
@@ -367,10 +364,11 @@ export function DecisionControls({
   decisionActorEmail: string | null;
   decisionDate: string | null;
   decisionNotes: string | null;
+  /** Who proposed it, when SAVE declined the application. */
+  declineProposedBy: string | null;
   evidenceReopened: boolean;
 }) {
   const { error, pending, run } = useAction();
-  const [choice, setChoice] = useState("approved");
   const [notes, setNotes] = useState("");
   const [declaration, setDeclaration] =
     useState<DeclarationState>(EMPTY_DECLARATION);
@@ -380,7 +378,10 @@ export function DecisionControls({
       title={`SAVE decision recorded: ${SAVE_DECISION_LABEL[decision as SaveDecision] ?? decision}`}
       tone={decision === "approved" ? "sage" : "clay"}
     >
-      Recorded by {decisionActorEmail ?? "a SAVE administrator"}
+      {decision === "declined" && declineProposedBy
+        ? `Proposed by ${declineProposedBy}, approved by `
+        : "Recorded by "}
+      {decisionActorEmail ?? "a SAVE administrator"}
       {decisionDate ? ` on ${formatDate(decisionDate)}` : ""}.
       {decisionNotes ? ` “${decisionNotes}”` : ""}
     </Callout>
@@ -402,8 +403,8 @@ export function DecisionControls({
           }
           tone="ink"
         >
-          SAVE records its formal decision once a second reviewer has approved
-          the donor brief. The score does not decide this, and neither does the
+          SAVE completes an assessment once a second reviewer has approved the
+          donor brief. The score does not decide this, and neither does the
           first reviewer&rsquo;s proposed recommendation.
         </Callout>
       </>
@@ -413,26 +414,13 @@ export function DecisionControls({
   return (
     <div>
       {recorded ? <div className="mb-4">{recorded}</div> : null}
-      <Field
-        help={
-          choice === "approved"
-            ? "SAVE stands behind the Brief at the level it gives, Not Recommended included. It can then be published to donors."
-            : "SAVE does not complete this assessment. There is no result and no Brief is published; one already published comes down. This is not a Not Recommended result: for that, choose Assessment completed."
-        }
-        label={recorded ? "New SAVE decision" : "SAVE decision"}
-        required
+      <Callout
+        title={`${recorded ? "New SAVE decision" : "SAVE decision"}: ${SAVE_DECISION_LABEL.approved}`}
+        tone="ink"
       >
-        <Select
-          onChange={(event) => setChoice(event.target.value)}
-          value={choice}
-        >
-          {SAVE_DECISIONS.map((value) => (
-            <option key={value} value={value}>
-              {SAVE_DECISION_LABEL[value]}
-            </option>
-          ))}
-        </Select>
-      </Field>
+        SAVE stands behind the Brief at the level it gives, Not Recommended
+        included. It can then be published to donors.
+      </Callout>
       <div className="mt-3">
         <Field
           help="The ministry reads this. Say what SAVE decided and why, in terms the ministry can act on (at least 10 characters). Internal reasoning belongs in a reviewer note."
@@ -464,7 +452,7 @@ export function DecisionControls({
               postJson(`/api/applications/${applicationId}/decision`, {
                 approved_at: briefApprovedAt,
                 declaration: declarationPayload(declaration),
-                decision: choice,
+                decision: "approved",
                 notes,
               }),
             "Unable to record the decision.",
