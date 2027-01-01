@@ -32,6 +32,9 @@ const LIMIT = 200;
 
 export const HISTORY_TITLE: Record<string, string> = {
   decision_recorded: "Formal decision recorded",
+  decline_proposed: "Proposed: decline the application",
+  decline_sent_back: "Proposed decline sent back",
+  decline_withdrawn: "Proposed decline withdrawn",
   document_opened: "Document opened",
   document_review_cleared: "Document marked unreviewed",
   document_reviewed: "Document marked reviewed",
@@ -106,10 +109,19 @@ function describe(event: StaffAuditEvent): string | null {
       return `${event.subject_label}: ${change(details.from, details.to)}`;
     case "staff_invited":
       return `${event.subject_label}, as ${label(details.role)}`;
-    case "decision_recorded":
+    case "decision_recorded": {
+      const proposer = details.proposed_by as
+        | { email?: string | null; name?: string | null }
+        | undefined;
+
+      if (proposer) {
+        return `${label(details.decision)}. Proposed by ${proposer.name ?? proposer.email ?? "a SAVE reviewer"}`;
+      }
+
       return `${label(details.decision)}, on Brief version ${details.brief_version}${
         details.brief_taken_down ? ". The published Brief was taken down" : ""
       }`;
+    }
     case "score_overridden":
       return `${label(details.category)}: ${details.from} → ${details.to}. Total: ${details.total_from} → ${details.total_to} (${details.indicated_to})`;
     case "evaluation_recorded": {

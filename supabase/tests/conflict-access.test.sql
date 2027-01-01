@@ -89,6 +89,7 @@ begin
     insert into public.brief_approval_events (brief_id, application_id, event) values (v_brief, a, 'changes_requested');
     insert into public.staff_audit_events (application_id, action, actor_id) values (a, 'status_changed', pg_temp.id('reviewer'));
     insert into public.assessment_record_history (application_id, table_name, record_id, operation, previous) values (a, 'scores', v_score, 'changed', '{}');
+    insert into public.decline_proposals (application_id, reasons, basis, proposed_actor_id) values (a, 'E2E fixture reasons', '{}', pg_temp.id('reviewer'));
     insert into public.assessment_declarations (application_id, role, stage, declarant_id, relationships, has_disqualifying_conflict)
       values (a, 'assessment_lead', 'inquiry_approval', pg_temp.id('reviewer'), 'None', false);
   end loop;
@@ -97,7 +98,7 @@ insert into _tables select unnest(array[
   'inquiry_responses', 'vetting_responses', 'documents', 'reviewer_notes', 'scores', 'risk_flags',
   'external_checks', 'inquiry_events', 'diligence_engagements', 'roadmap_items', 'voice_alignment_requests',
   'voice_alignment_summaries', 'donor_briefs', 'brief_versions', 'brief_approval_events', 'staff_audit_events',
-  'assessment_record_history', 'assessment_declarations']);
+  'assessment_record_history', 'assessment_declarations', 'decline_proposals']);
 do $$ declare t text; begin
   for t in select name from _tables loop execute format('grant select on public.%I to authenticated', t); end loop;
   grant select on public.score_components to authenticated;

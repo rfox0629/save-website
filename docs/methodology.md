@@ -137,17 +137,37 @@ Individual Voice Alignment answers are shown
 only to staff who have declared none. Opening them, or a ministry's
 document, is recorded.
 
-**Declined, or Not Recommended.** They are different outcomes:
+**Declined, or Not Recommended.** They are different outcomes, reached in
+different ways:
 
 - **Assessment completed** (`decision = 'approved'`): SAVE stands behind the
   Brief at the level it gives. Not Recommended is one of those levels: donors
-  read it, with its reasons.
+  read it, with its reasons. An administrator records it, on a Brief a second
+  reviewer approved.
 - **Application declined** (`decision = 'declined'`): SAVE does not complete the
-  assessment. There is no level and no Brief. One already published comes down
-  with the decision, and none can be published while it stands. The ministry
-  reads the date and the reasons in its portal; donors and the public are told
-  nothing. The assessment, its versions, approvals and earlier decisions are
-  kept.
+  assessment. There is no level, and none can be published while it stands. The
+  ministry reads the date and the reasons in its portal; donors and the public
+  are told nothing. Whatever was assessed, approved or decided before is kept.
+
+**Declining takes two people, and no Brief** (founder's direction, December 31,
+2026; `20270101120000_declining_takes_two_people`, `lib/decline.ts`). Once the
+Complete Application is in:
+
+1. One staff member proposes it, with the reasons the ministry will read.
+2. A different one approves it, or sends it back with a note for staff. Both
+   declare any conflict of interest. Until the approval nothing is decided, and
+   the ministry is not told that a decline was proposed.
+3. If the application changes in between (the ministry's answers or documents,
+   the score, a check or a risk flag), or the person who proposed it declares a
+   conflict or leaves, it has to be proposed again.
+
+There is no other way to decline: an approved Brief does not let one
+administrator do it. A completed assessment has to be reopened first. AI never
+proposes or approves a decline.
+
+Two defaults stand until the founder decides otherwise: at least one of the two
+people is an administrator, and there is no rule on when a declined ministry may
+apply again.
 
 SAVE sends no email about a decision: staff write to the ministry from the
 assessment page, with a message that names neither the outcome nor the reasons.

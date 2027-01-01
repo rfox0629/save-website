@@ -5,7 +5,7 @@ import { changeAssessment } from "@/lib/assessment-change";
 import { toActorIdentity } from "@/lib/attribution";
 import { toShownApproval } from "@/lib/brief-review";
 import { takeDeclaration } from "@/lib/declarations";
-import { assertSaveDecision } from "@/lib/decision-shared";
+import { assertCompletedAssessment } from "@/lib/decision-shared";
 import { requireReviewerMutationAccess } from "@/lib/review";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -19,9 +19,11 @@ export * from "@/lib/decision-shared";
  * it is not the first reviewer's proposed recommendation on the brief; and it
  * is not `applications.status`, which tracks where the work has got to.
  *
- * `decision_notes` reaches the ministry — the portal shows it as the
- * explanation when an application is declined — so it is written for the
- * ministry to read. Internal reasoning belongs in a reviewer note, not here.
+ * It records a completed assessment, at whichever level the Brief gives.
+ * Declining an application is a different act, by two people (lib/decline.ts).
+ *
+ * `decision_notes` is written for the ministry to read. Internal reasoning
+ * belongs in a reviewer note, not here.
  *
  * It waits for the second reviewer's approval of the Brief as it stands, and
  * closes evidence collection (decision M-11).
@@ -43,7 +45,7 @@ export async function recordSaveDecision(params: {
     );
   }
 
-  const decision = assertSaveDecision(params.decision);
+  const decision = assertCompletedAssessment(params.decision);
   const notes = typeof params.notes === "string" ? params.notes.trim() : "";
 
   if (notes.length === 0) {

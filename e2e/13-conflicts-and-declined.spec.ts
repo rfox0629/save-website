@@ -5,6 +5,7 @@ import { expect, test, type BrowserContext } from "@playwright/test";
 import {
   approvalRequest,
   approveAndPublish,
+  declineWithTwoPeople,
   NO_CONFLICT,
   publicationRequest,
   publicBriefPaths,
@@ -303,32 +304,40 @@ test("a declined application takes its Brief down, and tells only the ministry w
   await approveAndPublish(applicationId, people);
   const published = (await storedBrief(applicationId))!;
 
-  // Around the page, which asks for a reopened assessment first.
-  const declined = await decide("declined", DECLINED_BECAUSE);
-  expect(declined.status(), await declined.text()).toBe(200);
+  // Not on one administrator's word, whatever Brief is approved.
+  const alone = await decide("declined", DECLINED_BECAUSE);
+  expect(alone.status()).toBe(400);
+  expect((await alone.json()).error).toContain("takes two people");
+  await expectReadable(200);
+
+  const reopen = async () => {
+    const response = await reviewer.request.post(staffApi("evidence"), {
+      data: { open: true, reason: "E2E fixture: new evidence has arrived." },
+    });
+    expect(response.status(), await response.text()).toBe(200);
+  };
+  await reopen();
+  await declineWithTwoPeople(applicationId, DECLINED_BECAUSE, people);
   await expectReadable(404);
 
   // What was assessed, approved and published stays on record.
   const kept = (await storedBrief(applicationId))!;
-  expect(kept).toEqual({ ...published, published: false });
+  expect(kept).toMatchObject({
+    headline: published.headline,
+    published: false,
+    recommendation_level: published.recommendation_level,
+  });
+  expect(kept.versions).toEqual(expect.arrayContaining(published.versions));
   const { data: events } = await adminClient()
     .from("brief_approval_events")
-    .select("event, reason, version_id")
+    .select("event, version_id")
     .eq("application_id", applicationId)
     .order("created_at", { ascending: false })
-    .limit(1);
-  expect(events![0]).toEqual({
-    event: "unpublished",
-    reason: "SAVE declined the application.",
-    version_id: published.approved_version_id,
-  });
-
-  // It cannot be published again, by anyone.
-  const again = await lead.request.post("/api/brief", {
-    data: await publicationRequest(applicationId),
-  });
-  expect(again.status()).toBe(400);
-  expect((await again.json()).error).toContain("declined");
+    .limit(2);
+  expect(events).toEqual([
+    { event: "withdrawn", version_id: published.approved_version_id },
+    { event: "published", version_id: published.approved_version_id },
+  ]);
 
   // The ministry reads why, in its portal, and that it is not a rating.
   const portal = await ministry.newPage();
@@ -362,26 +371,27 @@ test("a declined application takes its Brief down, and tells only the ministry w
   expect(email).toContain(`mailto:${state.ministry.email}?`);
   expect(email).not.toMatch(/declin/i);
 
-  // Reassessed, approved again and completed, it can be published again. The
-  // administrator reads what each decision means before recording one.
-  const reopened = await reviewer.request.post(staffApi("evidence"), {
-    data: { open: true, reason: "E2E fixture: the accounts have arrived." },
-  });
-  expect(reopened.status(), await reopened.text()).toBe(200);
+  // Reassessed, approved again and completed, it can be published again.
+  await reopen();
   const approved = await reviewer.request.post("/api/brief/approve", {
     data: await approvalRequest(applicationId),
   });
   expect(approved.status(), await approved.text()).toBe(200);
+  // Approved again is not enough: the decision to decline still stands.
+  const again = await lead.request.post("/api/brief", {
+    data: await publicationRequest(applicationId),
+  });
+  expect(again.status()).toBe(400);
+  expect((await again.json()).error).toContain("declined");
   await page.reload();
   const panel = page.locator("#decision");
-  const choice = panel.getByLabel("New SAVE decision");
-  await expect(choice.locator("option")).toHaveText([
-    "Assessment completed",
-    "Application declined",
-  ]);
+  await expect(
+    panel.getByText("New SAVE decision: Assessment completed"),
+  ).toBeVisible();
   await expect(panel).toContainText("Not Recommended included");
-  await choice.selectOption("declined");
-  await expect(panel).toContainText("one already published comes down");
+  await expect(
+    panel.getByText("Decline this application instead"),
+  ).toBeVisible();
   await page.close();
   const later = await decide("approved", "E2E fixture: completed later.");
   expect(later.status(), await later.text()).toBe(200);

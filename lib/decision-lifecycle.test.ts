@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { toActorIdentity } from "@/lib/attribution";
-import { assertSaveDecision } from "@/lib/decision-shared";
+import { assertCompletedAssessment } from "@/lib/decision-shared";
 
 /**
  * SAVE's formal decision is its own act, in a named person's words. What a
@@ -10,11 +10,15 @@ import { assertSaveDecision } from "@/lib/decision-shared";
  */
 
 describe("formal SAVE decision", () => {
-  it("accepts only an explicit decision", () => {
-    expect(assertSaveDecision("approved")).toBe("approved");
-    expect(assertSaveDecision("declined")).toBe("declined");
-    expect(() => assertSaveDecision("Recommended with Conditions")).toThrow();
-    expect(() => assertSaveDecision(null)).toThrow();
+  it("records a completed assessment, and never a decline", () => {
+    expect(assertCompletedAssessment("approved")).toBe("approved");
+    expect(() => assertCompletedAssessment("declined")).toThrow(
+      /takes two people/,
+    );
+    expect(() =>
+      assertCompletedAssessment("Recommended with Conditions"),
+    ).toThrow();
+    expect(() => assertCompletedAssessment(null)).toThrow();
   });
 
   /**
@@ -22,9 +26,9 @@ describe("formal SAVE decision", () => {
    * judgement — someone has to make it.
    */
   it("cannot be derived from a score", () => {
-    expect(() => assertSaveDecision(78)).toThrow();
-    expect(() => assertSaveDecision("78")).toThrow();
-    expect(() => assertSaveDecision("advance")).toThrow();
+    expect(() => assertCompletedAssessment(78)).toThrow();
+    expect(() => assertCompletedAssessment("78")).toThrow();
+    expect(() => assertCompletedAssessment("advance")).toThrow();
   });
 });
 

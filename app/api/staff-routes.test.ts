@@ -162,6 +162,21 @@ describe("past the door", () => {
     },
   );
 
+  it("a decline names what is done, and the proposal it answers", async () => {
+    supabase.signInAs("admin");
+
+    for (const body of [
+      {},
+      { action: "decide" },
+      { action: "approve" },
+      { action: "withdraw", proposal_id: 1 },
+    ]) {
+      const [answer] = await call("applications/[id]/decline", body);
+      expect(answer.status, JSON.stringify(body)).toBe(400);
+    }
+    expect(supabase.calls).toEqual([]);
+  });
+
   it.each<[string, unknown, string?]>([
     ["applications/[id]/ai-summary", {}],
     ["applications/[id]/roadmap", { title: "E2E fixture" }],

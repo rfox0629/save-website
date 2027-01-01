@@ -107,7 +107,9 @@ export async function approveAsSecondReviewer(
 /** The assessment lead records SAVE's formal decision. */
 export async function recordApproval(page: Page) {
   const decision = page.locator("#decision");
-  await decision.getByLabel("SAVE decision").selectOption("approved");
+  await expect(
+    decision.getByText("SAVE decision: Assessment completed"),
+  ).toBeVisible();
   await decision
     .getByLabel("Decision notes for the ministry")
     .fill("E2E fixture: approved after independent review.");
@@ -115,7 +117,9 @@ export async function recordApproval(page: Page) {
   await expect(record).toBeDisabled();
   await declareNoConflict(decision, "assessment_lead");
   await record.click();
-  await expect(page.getByText(/SAVE decision recorded: Assessment completed/)).toBeVisible({
+  await expect(
+    page.getByText(/SAVE decision recorded: Assessment completed/),
+  ).toBeVisible({
     timeout: 20_000,
   });
 }
@@ -141,4 +145,38 @@ export async function listInLibrary(page: Page, applicationId: string) {
   ).toBeVisible({
     timeout: 20_000,
   });
+}
+
+/** A proposal to decline, and a second person's approval, through the routes. */
+export async function declineWithTwoPeople(
+  applicationId: string,
+  reasons: string,
+  { lead, reviewer }: { lead: APIRequestContext; reviewer: APIRequestContext },
+) {
+  const url = `/api/applications/${applicationId}/decline`;
+  const proposed = await reviewer.post(url, {
+    data: { action: "propose", declaration: NO_CONFLICT, reasons },
+  });
+  expect(proposed.status(), await proposed.text()).toBe(200);
+  const approved = await lead.post(url, {
+    data: {
+      action: "approve",
+      declaration: NO_CONFLICT,
+      proposal_id: (await openProposal(applicationId))!.id,
+    },
+  });
+  expect(approved.status(), await approved.text()).toBe(200);
+}
+
+/** The proposal to decline that waits for a second person. */
+export async function openProposal(applicationId: string) {
+  const { data, error } = await adminClient()
+    .from("decline_proposals")
+    .select("id, reasons, proposed_actor_name")
+    .eq("application_id", applicationId)
+    .is("outcome", null)
+    .maybeSingle();
+  expect(error).toBeNull();
+
+  return data;
 }

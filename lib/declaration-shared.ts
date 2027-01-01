@@ -23,6 +23,9 @@ export type DeclarationStage =
   | "brief_authoring"
   | "brief_approval"
   | "brief_send_back"
+  | "decline_proposal"
+  | "decline_approval"
+  | "decline_send_back"
   | "stepping_aside";
 
 export type DeclarationInput = {
